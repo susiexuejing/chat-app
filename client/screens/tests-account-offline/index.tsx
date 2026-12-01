@@ -87,12 +87,13 @@ export default function QuizAccountOfflineScreen() {
   const resetLogin=()=>{
     setPhoneInput('');setCode('');setChallenge(null);setSendTried(false);setVerifyTried(false);setConsent(false);
   };
-  const adoptRead=(report:Report|null,epoch:number)=>{
+  const adoptRead=(report:Report|null,epoch:number,openReport=true)=>{
     const previous=stateRef.current;
     const m={...ctl.initialState({signedIn:true,savedReport:report}),sequence:previous.sequence};
-    setModel(report?ctl.transition(m,{type:'view-saved'}).state:m);
-    if(report)reveal(epoch);
-    else setNotice('已登录。还没有测试报告，可以开始测试。');
+    setModel(openReport&&report?ctl.transition(m,{type:'view-saved'}).state:m);
+    if(openReport&&report)reveal(epoch);
+    else if(!openReport)setNotice(report?'已登录。可开始测试或回看报告。':'已登录。还没有测试报告，可以开始测试。');
+    else setNotice('这个账号还没有已保存的报告。');
   };
   const requestRead=async(automatic=false)=>{
     const current=stateRef.current;
@@ -171,7 +172,7 @@ export default function QuizAccountOfflineScreen() {
         const epoch=hiddenEpoch.current;
         const read=await quizAccount.read();
         if(epoch!==hiddenEpoch.current)return;
-        if(read.status==='signed-in')adoptRead(read.report??null,epoch);
+        if(read.status==='signed-in'){setIntro(false);adoptRead(read.report??null,epoch,false);}
         else setNotice('暂时无法读取报告，请返回测试首页重试。');
       }else{
         apply({type:'login-confirmed',loginId:stateRef.current.loginId});
@@ -222,7 +223,7 @@ export default function QuizAccountOfflineScreen() {
   return <Screen backgroundColor="#faf9f3"><View style={styles.page}>
     <Text style={styles.kicker}>{publicQuizAccountReal?'EmotionFlow · 性格偏好自测':protectedQuizAccountDev?'EmotionFlow · 受保护 DEV 合成验收':'EmotionFlow · 本机离线验收'}</Text>
     {viewingLogin ? <>
-      <Text accessibilityRole="header" style={styles.heading}>{returning?'手机号登录 / 注册':'手机号验证'}</Text>
+      <Text accessibilityRole="header" style={styles.heading}>{returning?'登录 / 注册':'测试已完成'}</Text>
       <Text style={styles.copy}>{returning?'不用先做测试。新手机号首次验证成功即注册，已有账号会直接登录。':'验证后查看并保存本次答卷。取消不会丢失答案。'}</Text>
       <Text style={styles.copy}>{publicQuizAccountReal?'答题不需要手机号。只有你主动获取验证码时，才会提交手机号用于登录验证。':protectedQuizAccountDev?'仅供获准测试人员使用指定合成身份，请勿输入真实手机号。本验收不发真实短信。':'仅使用本机演示身份。此候选不连真实短信服务。'}</Text>
       <Text style={styles.copy}>{publicQuizAccountReal?'验证码请勿转发。新手机号首次验证成功后会创建账号，报告保存到该账号。':protectedQuizAccountDev?'指定测试号码仅用于模拟验证。首次验证成功会在临时测试环境创建演示账号。':'手机号只用于本机验证。首次验证成功会创建本机演示账号。'}</Text>
@@ -230,18 +231,18 @@ export default function QuizAccountOfflineScreen() {
         placeholder="中国大陆手机号" inputMode="tel" autoComplete="off" value={phoneInput}
         onChangeText={setPhoneInput} editable={!sendTried&&!busy} maxLength={18} style={styles.input}/>
       {publicQuizAccountReal&&consentControl}
-      {!challenge&&<Button label="获取验证码" testID="quiz-account-send" action={()=>void submitPhone()}
-        disabled={busy||sendTried||(publicQuizAccountReal&&!consent)||!normalizedInput||!isQuizAuthPhoneAllowed(normalizedInput)}/>}
-      {challenge&&<>
-        <TextInput accessibilityLabel="六位验证码" testID="quiz-account-code" placeholder="六位验证码"
-          inputMode="numeric" autoComplete="sms-otp" value={code} onChangeText={setCode}
-          editable={!verifyTried&&!busy} maxLength={6} style={styles.input}/>
-        {!publicQuizAccountReal&&consentControl}
-        {!publicQuizAccountReal&&<Text style={styles.copy}>{protectedQuizAccountDev?'仅用于受保护测试环境合成验收，不代表正式用户协议或隐私政策。请勿使用真实手机号。':'仅用于本机流程验收，不代表正式用户协议或隐私政策。请勿使用真实手机号。'}</Text>}
-        <Button label={returning?'验证并登录':'验证并查看结果'} testID="quiz-account-verify" action={()=>void verify()}
-          disabled={busy||verifyTried||!consent||!/^\d{6}$/.test(code)}/>
-      </>}
-      <Button label="取消，返回当前流程" testID="quiz-account-cancel-login" action={cancelLogin} secondary disabled={busy}/>
+      <View style={styles.codeRow}>
+        <TextInput accessibilityLabel="六位验证码" testID="quiz-account-code" placeholder="6 位验证码"
+          inputMode="numeric" autoComplete="sms-otp" value={code}
+          onChangeText={setCode} editable={!!challenge&&!verifyTried&&!busy} maxLength={6} style={[styles.input,styles.codeInput]}/>
+        <Button label={challenge?'验证码已发送':'获取验证码'} testID="quiz-account-send" action={()=>void submitPhone()} secondary
+          disabled={!!challenge||busy||sendTried||(publicQuizAccountReal&&!consent)||!normalizedInput||!isQuizAuthPhoneAllowed(normalizedInput)}/>
+      </View>
+      {challenge&&!publicQuizAccountReal&&consentControl}
+      {challenge&&!publicQuizAccountReal&&<Text style={styles.copy}>{protectedQuizAccountDev?'仅用于受保护测试环境合成验收，不代表正式用户协议或隐私政策。请勿使用真实手机号。':'仅用于本机流程验收，不代表正式用户协议或隐私政策。请勿使用真实手机号。'}</Text>}
+      <Button label={returning?'继续':'继续查看结果'} testID="quiz-account-verify" action={()=>void verify()}
+        disabled={!challenge||busy||verifyTried||!consent||!/^\d{6}$/.test(code)}/>
+      <Button label={returning?'返回测试首页':'返回修改答案'} testID="quiz-account-cancel-login" action={cancelLogin} secondary disabled={busy}/>
     </> : state.view==='list' ? <>
       <Text accessibilityRole="header" style={styles.heading}>{intro?'测试说明':'性格偏好自测'}</Text>
       <Text style={styles.copy}>93 道二选一题。没有标准答案，请选择更接近你的选项。</Text>
@@ -310,6 +311,8 @@ const styles=StyleSheet.create({
   secondaryText:{color:'#244432'},chosen:{backgroundColor:'#e2eddf',borderColor:'#315844'},
   disabled:{opacity:0.46},
   input:{color:'#1f3425',backgroundColor:'#fff',borderColor:'#9eae99',borderWidth:1,borderRadius:10,minHeight:48,padding:12,fontSize:16},
+  codeRow:{flexDirection:'row',gap:8,alignItems:'center'},
+  codeInput:{flex:1,minWidth:0},
   consentRow:{minHeight:44,flexDirection:'row',alignItems:'center',gap:10},
   consentBox:{height:22,width:22,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:'#51664c',borderRadius:4},
   consentSelected:{backgroundColor:'#315844',borderColor:'#315844'},
