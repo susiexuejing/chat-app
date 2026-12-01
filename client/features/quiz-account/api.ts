@@ -41,8 +41,15 @@ async function request(route:string, body?:object):Promise<QuizReply> {
   // control: protected DEV still requires externally authenticated ingress
   // for the document, every asset, and every API request.
   if(fixtureModeConflict)return {status:'try-again'};
+  // The public login document can only issue and verify a challenge.
+  // Its return marker is exact and is not proof of authentication.
+  const publicHome=href===CANONICAL_QUIZ_URL
+    || href===CANONICAL_QUIZ_URL+'?fromLogin=1'
+    || href===CANONICAL_QUIZ_URL.slice(0,-1)+'?fromLogin=1';
+  const publicStandalone=href===CANONICAL_QUIZ_URL+'login/'
+    && (route==='challenge'||route==='verify');
   const targetAllowed=publicQuizAccountReal
-    ? publicBuildReady&&href===CANONICAL_QUIZ_URL
+    ? publicBuildReady&&(publicHome||publicStandalone)
     : protectedQuizAccountDev
     ? offlineQuizAccount&&href===CANONICAL_QUIZ_URL
     : /^http:\/\/localhost:\d+$/.test(origin)&&pathname==='/ceshi/';
