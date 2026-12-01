@@ -48,7 +48,7 @@ async function main() {
     const ctx = await browser.newContext({ viewport:{ width:390, height:844 }, serviceWorkers:'block' });
     const unexpected = [], errors = [], requests = [];
     let signedIn = null, challenge = null;
-    const intents = new Set(), reports = new Map();
+    const intents = new Set(), reports = new Map(), accounts = new Map();
     const report = { id:'1', type:null, sides:Object.entries(expected).map(([dimension,scores]) => ({
       dimension, preferred:scores[0]===scores[1]?null:dimension[scores[0]>scores[1]?0:1], scores,
     })) };
@@ -72,7 +72,9 @@ async function main() {
         }
         if (name === 'verify' && method === 'POST' && !signedIn && challenge && body.consent === true &&
           body.phone === challenge.phone && body.code === fixtureCode && body.challengeId === challenge.id) {
-          signedIn=challenge.phone; challenge=null; return reply(200,{status:'verified'});
+          signedIn=challenge.phone; challenge=null;
+          if(!accounts.has(signedIn)) accounts.set(signedIn,{id:accounts.size+1});
+          return reply(200,{status:'verified'});
         }
         if (name === 'result' && method === 'POST' && signedIn && !reports.has(signedIn) && /^[a-f0-9]{32}$/.test(body.submissionId) &&
           Array.isArray(body.choices) && body.choices.length === 93 && new Set(body.choices.map(c=>c.id)).size === 93 &&
@@ -113,10 +115,15 @@ async function main() {
       await el('verify').click();
     };
     await p.getByRole('button',{name:'登录 / 注册',exact:true}).click();
-    await p.getByRole('heading',{name:'手机号登录 / 注册',exact:true}).waitFor();
+    await p.getByRole('heading',{name:'登录 / 注册',exact:true}).waitFor();
     await el('phone').waitFor();
     assert.deepEqual(requests,['GET result']);
+    assert.equal(await el('code').isEditable(),false);
+    assert.equal(await el('verify').isEnabled(),false);
+    assert.equal(accounts.size,0);
     await login();
+    assert.equal(accounts.size,1);
+    const firstAccount=accounts.get(testPhone);
     await p.getByText('已登录。还没有测试报告，可以开始测试。',{exact:true}).waitFor();
     await el('intro').waitFor();
     await el('report').waitFor({state:'hidden'});
@@ -175,14 +182,19 @@ async function main() {
     await el('phone').waitFor();
     assert.deepEqual(requests,['POST challenge','POST verify','POST result','POST logout','GET result']);
     await login();
+    await p.getByText('已登录。可开始测试或回看报告。',{exact:true}).waitFor();
+    await el('report').waitFor({state:'hidden'});
+    assert.equal(accounts.size,1);
+    assert.equal(accounts.get(testPhone),firstAccount);
+    await p.getByRole('button',{name:'回看报告',exact:true}).click();
     assert.deepEqual(await inspectReport(),saved);
     assert.deepEqual(requests,['POST challenge','POST verify','POST result','POST logout','GET result',
-      'POST challenge','POST verify','GET result']);
+      'POST challenge','POST verify','GET result','GET result']);
     await el('logout').click();
     await el('intro').waitFor();
     await el('report').waitFor({state:'hidden'});
     assert.deepEqual(requests,['POST challenge','POST verify','POST result','POST logout','GET result',
-      'POST challenge','POST verify','GET result','POST logout']);
+      'POST challenge','POST verify','GET result','GET result','POST logout']);
     assert.deepEqual(unexpected,[]);
     assert.deepEqual(errors,[]);
     console.log('Public client browser contract: PASS; standalone registration/login without a quiz write, 93 mixed choices, EI tie, four interpretations retained on same-account readback; no DEV/real SMS/backend tested.');
