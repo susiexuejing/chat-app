@@ -229,7 +229,7 @@ export default function QuizAccountOfflineScreen({
     return <Screen backgroundColor="#faf9f3"><View style={styles.page}>
       <Text accessibilityRole="header" style={styles.heading}>测试预览</Text>
       <Text style={styles.copy}>此预览不发短信、不保存报告。可以返回测试列表直接体验。</Text>
-      <Button label="返回测试列表" action={onStandaloneCancel??(()=>{})}/>
+      {onStandaloneCancel&&<Button label="返回测试列表" action={onStandaloneCancel}/>}
     </View></Screen>;
   }
   const viewingLogin=returning||state.view==='login';
@@ -253,7 +253,7 @@ export default function QuizAccountOfflineScreen({
   } as Record<string,string>)[state.notice??''];
   return <Screen backgroundColor="#faf9f3"><View style={styles.page}>
     <Text style={styles.kicker}>{noSmsQuizPreview?'EmotionFlow · DEV 测试预览':publicQuizAccountReal?'EmotionFlow · 测试':protectedQuizAccountDev?'EmotionFlow · 受保护 DEV 合成验收':'EmotionFlow · 本机离线验收'}</Text>
-    {noSmsQuizPreview&&<Text testID="EF_QUIZ_EXISTING_DEV_CESHI_BUILD" style={styles.copy}>测试预览：无需登录，不发送短信，不保存报告。</Text>}
+    {noSmsQuizPreview&&<Text testID="EF_QUIZ_EXISTING_DEV_CESHI_BUILD" accessibilityLabel="DEV 测试预览：https://dev.douhaoyu.cn。无需登录，不发送短信，不保存报告。" style={styles.copy}>测试预览：无需登录，不发送短信，不保存报告。</Text>}
     {kindness ? <KindnessQuiz onBack={()=>setKindness(false)}/> : viewingLogin ? <>
       <Text accessibilityRole="header" style={styles.heading}>{returning?'登录 / 注册':'测试已完成'}</Text>
       <Text style={styles.copy}>{returning?'不用先做测试。新手机号首次验证成功即注册，已有账号会直接登录。':'验证后查看并保存本次答卷。取消不会丢失答案。'}</Text>
