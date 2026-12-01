@@ -153,8 +153,11 @@ jobs:
           with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED) as result:
               for entry in sorted(source.rglob("*")):
                   name = entry.relative_to(source).as_posix()
-                  if entry.is_symlink() or any(p.startswith(".") for p in name.split("/")):
-                      raise ValueError("unexpected static path")
+                  # Expo can include hidden build metadata. It is never served.
+                  if any(p.startswith(".") for p in name.split("/")):
+                      continue
+                  if entry.is_symlink():
+                      raise ValueError("symlink outside static contract")
                   if entry.is_dir():
                       continue
                   if not entry.is_file() or not re.fullmatch(r"[A-Za-z0-9_+./@-]+", name):
