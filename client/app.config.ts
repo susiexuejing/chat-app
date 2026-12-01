@@ -9,7 +9,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const testsDemo = process.env.EXPO_PUBLIC_TESTS_DEMO === '1';
   const accountOffline = process.env.EXPO_PUBLIC_TESTS_ACCOUNT_OFFLINE === '1';
   const protectedDev = process.env.EXPO_PUBLIC_TESTS_ACCOUNT_PROTECTED_DEV === '1';
+  const noSmsPreview = process.env.EXPO_PUBLIC_TESTS_CESHI_NO_SMS_PREVIEW === '1';
   const publicReal = process.env.EXPO_PUBLIC_TESTS_ACCOUNT_PUBLIC_REAL === '1';
+  if (noSmsPreview && (!testsDemo || testsBasePath !== '/ceshi' || accountOffline || protectedDev || publicReal)) {
+    throw new Error('The existing DEV /ceshi no-SMS preview requires a dedicated tests build');
+  }
   if (publicReal && (accountOffline || protectedDev)) {
     throw new Error('Public quiz account mode cannot be combined with synthetic QA');
   }
@@ -58,7 +62,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         }
       ],
       testsDemo ? [
-        'expo-router', { root: (accountOffline || publicReal) ? './tests-account-app' : './tests-app' }
+        'expo-router', { root: (accountOffline || publicReal || noSmsPreview) ? './tests-account-app' : './tests-app' }
       ] : process.env.EXPO_PUBLIC_BACKEND_BASE_URL ? [
         "expo-router",
         {
@@ -107,3 +111,4 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     }
   }
 }
+

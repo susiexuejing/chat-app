@@ -7,11 +7,13 @@ const PUBLIC_ENDPOINT='/ceshi/api/auth/v1/';
 const CANONICAL_QUIZ_URL='https://dev.douhaoyu.cn/ceshi/';
 export const protectedQuizAccountDev=process.env.EXPO_PUBLIC_TESTS_ACCOUNT_PROTECTED_DEV==='1';
 const offlineQuizAccount=process.env.EXPO_PUBLIC_TESTS_ACCOUNT_OFFLINE==='1';
+export const noSmsQuizPreview=process.env.EXPO_PUBLIC_TESTS_CESHI_NO_SMS_PREVIEW==='1';
 export const publicQuizAccountReal=process.env.EXPO_PUBLIC_TESTS_ACCOUNT_PUBLIC_REAL==='1';
 const publicBuildReady=process.env.EXPO_PUBLIC_TESTS_DEMO==='1' && process.env.EXPO_PUBLIC_TESTS_DEMO_BASE_PATH==='/ceshi';
 const fixtureModeConflict=publicQuizAccountReal&&(protectedQuizAccountDev||offlineQuizAccount);
 const protectedFixturePhones=new Set(['+8613000000000','+8613900000000']);
 export function isQuizAuthPhoneAllowed(phone:string):boolean {
+  if (noSmsQuizPreview) return false;
   if (publicQuizAccountReal) return publicBuildReady&&!fixtureModeConflict&&/^\+861[3-9]\d{9}$/.test(phone);
   return !protectedQuizAccountDev||protectedFixturePhones.has(phone);
 }
@@ -35,7 +37,7 @@ function isReport(r: QuizReport | null | undefined): r is QuizReport {
 }
 
 async function request(route:string, body?:object):Promise<QuizReply> {
-  if (typeof window==='undefined') return {status:'try-again'};
+  if (noSmsQuizPreview || typeof window==='undefined') return {status:'try-again'};
   const {href,origin,pathname}=window.location;
   // Separate build modes. This is only a destination guard, not access
   // control: protected DEV still requires externally authenticated ingress
@@ -87,3 +89,4 @@ export const quizAccount={
   read:()=>request('result'),
   logout:()=>request('logout',{}),
 };
+

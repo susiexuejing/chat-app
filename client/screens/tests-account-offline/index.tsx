@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Screen } from '@/components/Screen';
 import KindnessQuiz from '@/features/kindness-quiz/KindnessQuiz';
-import { createQuizRequestId, isQuizAuthPhoneAllowed, protectedQuizAccountDev, publicQuizAccountReal, quizAccount } from '@/features/quiz-account/api';
+import { createQuizRequestId, isQuizAuthPhoneAllowed, noSmsQuizPreview, protectedQuizAccountDev, publicQuizAccountReal, quizAccount } from '@/features/quiz-account/api';
 import { presentQuizDimension } from '@/features/quiz-account/report-interpretation';
 import { clearQuizReportVeil, useReportVisibility } from '@/features/quiz-account/useReportVisibility';
 
@@ -125,7 +125,7 @@ export default function QuizAccountOfflineScreen({
     finally{end();}
   };
   useEffect(()=>{
-    if(!restoreAfterStandalone||restoredAfterStandalone.current)return;
+    if(noSmsQuizPreview||!restoreAfterStandalone||restoredAfterStandalone.current)return;
     restoredAfterStandalone.current=true;
     // The URL is only a UI hint. The server still verifies the session;
     // never reveal or save a report when confirming the returned session.
@@ -225,6 +225,13 @@ export default function QuizAccountOfflineScreen({
     }finally{end();}
   };
 
+  if (noSmsQuizPreview && standalone) {
+    return <Screen backgroundColor="#faf9f3"><View style={styles.page}>
+      <Text accessibilityRole="header" style={styles.heading}>测试预览</Text>
+      <Text style={styles.copy}>此预览不发短信、不保存报告。可以返回测试列表直接体验。</Text>
+      <Button label="返回测试列表" action={onStandaloneCancel??(()=>{})}/>
+    </View></Screen>;
+  }
   const viewingLogin=returning||state.view==='login';
   const report=!masked&&state.view==='report'?state.savedReport:null;
   const locked=!!state.attempt&&state.attempt.stage!=='rejected';
@@ -245,7 +252,8 @@ export default function QuizAccountOfflineScreen({
     'login-required':'登录已失效。请重新登录后查询已保存的报告。',
   } as Record<string,string>)[state.notice??''];
   return <Screen backgroundColor="#faf9f3"><View style={styles.page}>
-    <Text style={styles.kicker}>{publicQuizAccountReal?'EmotionFlow · 测试':protectedQuizAccountDev?'EmotionFlow · 受保护 DEV 合成验收':'EmotionFlow · 本机离线验收'}</Text>
+    <Text style={styles.kicker}>{noSmsQuizPreview?'EmotionFlow · DEV 测试预览':publicQuizAccountReal?'EmotionFlow · 测试':protectedQuizAccountDev?'EmotionFlow · 受保护 DEV 合成验收':'EmotionFlow · 本机离线验收'}</Text>
+    {noSmsQuizPreview&&<Text testID="EF_QUIZ_EXISTING_DEV_CESHI_BUILD" style={styles.copy}>测试预览：无需登录，不发送短信，不保存报告。</Text>}
     {kindness ? <KindnessQuiz onBack={()=>setKindness(false)}/> : viewingLogin ? <>
       <Text accessibilityRole="header" style={styles.heading}>{returning?'登录 / 注册':'测试已完成'}</Text>
       <Text style={styles.copy}>{returning?'不用先做测试。新手机号首次验证成功即注册，已有账号会直接登录。':'验证后查看并保存本次答卷。取消不会丢失答案。'}</Text>
@@ -278,7 +286,7 @@ export default function QuizAccountOfflineScreen({
       </> : <View testID="quiz-test-catalog" style={styles.catalog}>
         <Text accessibilityRole="header" style={styles.heading}>测试列表</Text>
         <Text style={styles.copy}>选一个感兴趣的测试开始，不需要先登录。</Text>
-        {!state.signedIn&&<Button label="登录 / 注册" testID="quiz-account-read" action={()=>void requestRead()} secondary disabled={busy||logoutUnconfirmed}/>}
+        {!noSmsQuizPreview&&!state.signedIn&&<Button label="登录 / 注册" testID="quiz-account-read" action={()=>void requestRead()} secondary disabled={busy||logoutUnconfirmed}/>}
         <View style={styles.card} testID="quiz-personality-card">
           <Text accessibilityRole="header" style={styles.question}>性格偏好自测</Text>
           <Text style={styles.copy}>93 题 · 了解你的性格偏好</Text>
@@ -303,8 +311,8 @@ export default function QuizAccountOfflineScreen({
       <Button label="放弃本次答题" action={()=>apply({type:'abandon'})} secondary/>
     </> : state.view==='completed' ? <>
       <Text accessibilityRole="header" style={styles.heading}>测试已完成</Text>
-      <Text style={styles.copy}>已答完 93 题。尚未确认保存本次报告。</Text>
-      {state.attempt?.stage==='uncertain' ? <Button label="重试本次保存" testID="quiz-account-retry-save" disabled={busy} action={()=>{
+      <Text style={styles.copy}>{noSmsQuizPreview?'已答完 93 题。此预览不生成或保存报告。':'已答完 93 题。尚未确认保存本次报告。'}</Text>
+      {noSmsQuizPreview ? <Button label="返回测试列表" testID="quiz-nosms-complete" action={()=>apply({type:'abandon'})}/> : state.attempt?.stage==='uncertain' ? <Button label="重试本次保存" testID="quiz-account-retry-save" disabled={busy} action={()=>{
         if(busyRef.current)return;
         const effect=apply({type:'retry-save'});if(effect)void performSave(effect);
       }}/> : state.attempt?.stage==='reauth-needed' ? <>
