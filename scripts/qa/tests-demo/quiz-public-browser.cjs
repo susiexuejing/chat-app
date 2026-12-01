@@ -138,6 +138,33 @@ async function main() {
     assert.equal(reports.size,0);
     assert.equal(new URL(p.url()).pathname.replace(/\/$/,''), prefix.slice(0,-1));
     assert.deepEqual(requests,['POST challenge','POST verify','GET result']);
+    await p.getByRole('heading',{name:'测试列表',exact:true}).waitFor();
+    await p.getByTestId('quiz-personality-card').waitFor();
+    await p.getByTestId('quiz-kindness-card').waitFor();
+    assert.equal(await p.getByTestId('kindness-progress').count(),0);
+    await p.getByTestId('quiz-kindness-start').click();
+    const progress=p.getByTestId('kindness-progress'), go=p.getByTestId('kindness-next');
+    assert.equal(await progress.textContent(),'1 / 5');
+    assert.equal(await go.isEnabled(),false);
+    for(const [i,answer] of ['A','A','B','B','C'].entries()){
+      assert.equal(await progress.textContent(),(i+1)+' / 5');
+      await p.getByTestId('kindness-answer-'+answer).click();
+      await go.click();
+    }
+    await p.getByTestId('kindness-tie').waitFor();
+    await p.getByTestId('kindness-result-A').waitFor();
+    await p.getByTestId('kindness-result-B').waitFor();
+    assert.equal(await p.getByTestId('kindness-result-C').count(),0);
+    assert.equal(await p.getByTestId('kindness-result-D').count(),0);
+    await p.getByTestId('kindness-retake').click();
+    assert.equal(await progress.textContent(),'1 / 5');
+    assert.equal(await go.isEnabled(),false);
+    await p.getByTestId('kindness-return').click();
+    await p.getByRole('heading',{name:'测试列表',exact:true}).waitFor();
+    // The new quiz is local-only. It must not create an account, request SMS, or save a report.
+    assert.equal(accounts.size,1);
+    assert.equal(reports.size,0);
+    assert.deepEqual(requests,['POST challenge','POST verify','GET result']);
     await el('logout').click();
     await p.getByRole('button',{name:'登录 / 注册',exact:true}).waitFor();
     assert.deepEqual(requests,['POST challenge','POST verify','GET result','POST logout']);
@@ -224,3 +251,4 @@ main().catch(error => {
   console.error('EF397_PUBLIC_FAILURE ' + phase + ' ' + reason);
   process.exitCode=1;
 });
+

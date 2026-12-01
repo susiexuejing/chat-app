@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Screen } from '@/components/Screen';
+import KindnessQuiz from '@/features/kindness-quiz/KindnessQuiz';
 import { createQuizRequestId, isQuizAuthPhoneAllowed, protectedQuizAccountDev, publicQuizAccountReal, quizAccount } from '@/features/quiz-account/api';
 import { presentQuizDimension } from '@/features/quiz-account/report-interpretation';
 import { clearQuizReportVeil, useReportVisibility } from '@/features/quiz-account/useReportVisibility';
@@ -58,6 +59,7 @@ export default function QuizAccountOfflineScreen({
   const stateRef=useRef(state);
   const [questionIndex,setQuestionIndex]=useState(0);
   const [intro,setIntro]=useState(false);
+  const [kindness,setKindness]=useState(false);
   const [masked,setMasked]=useState(true);
   const maskedRef=useRef(true);
   const hiddenEpoch=useRef(0);
@@ -243,8 +245,8 @@ export default function QuizAccountOfflineScreen({
     'login-required':'登录已失效。请重新登录后查询已保存的报告。',
   } as Record<string,string>)[state.notice??''];
   return <Screen backgroundColor="#faf9f3"><View style={styles.page}>
-    <Text style={styles.kicker}>{publicQuizAccountReal?'EmotionFlow · 性格偏好自测':protectedQuizAccountDev?'EmotionFlow · 受保护 DEV 合成验收':'EmotionFlow · 本机离线验收'}</Text>
-    {viewingLogin ? <>
+    <Text style={styles.kicker}>{publicQuizAccountReal?'EmotionFlow · 测试':protectedQuizAccountDev?'EmotionFlow · 受保护 DEV 合成验收':'EmotionFlow · 本机离线验收'}</Text>
+    {kindness ? <KindnessQuiz onBack={()=>setKindness(false)}/> : viewingLogin ? <>
       <Text accessibilityRole="header" style={styles.heading}>{returning?'登录 / 注册':'测试已完成'}</Text>
       <Text style={styles.copy}>{returning?'不用先做测试。新手机号首次验证成功即注册，已有账号会直接登录。':'验证后查看并保存本次答卷。取消不会丢失答案。'}</Text>
       <Text style={styles.copy}>{publicQuizAccountReal?'答题不需要手机号。只有你主动获取验证码时，才会提交手机号用于登录验证。':protectedQuizAccountDev?'仅供获准测试人员使用指定合成身份，请勿输入真实手机号。本验收不发真实短信。':'仅使用本机演示身份。此候选不连真实短信服务。'}</Text>
@@ -266,13 +268,29 @@ export default function QuizAccountOfflineScreen({
         disabled={!challenge||busy||verifyTried||!consent||!/^\d{6}$/.test(code)}/>
       <Button label={returning?'返回测试首页':'返回修改答案'} testID="quiz-account-cancel-login" action={cancelLogin} secondary disabled={busy}/>
     </> : state.view==='list' ? <>
-      <Text accessibilityRole="header" style={styles.heading}>{intro?'测试说明':'性格偏好自测'}</Text>
-      <Text style={styles.copy}>93 道二选一题。没有标准答案，请选择更接近你的选项。</Text>
-      <Text style={styles.copy}>先答题，完成后再选择是否登录并保存报告。结果仅供自我探索，不构成诊断。</Text>
-      {intro&&<Text testID="quiz-account-plus86-note" style={styles.copy}>查看和保存报告时才需要验证，当前流程仅支持中国大陆 +86 手机号格式。</Text>}
-      <Button label={intro?'开始测试':'查看测试说明'} testID={intro?'quiz-account-start':'quiz-account-intro'}
-        action={intro?start:()=>setIntro(true)} disabled={busy||logoutUnconfirmed}/>
-      <Button label={state.signedIn?'回看报告':'登录 / 注册'} testID="quiz-account-read" action={()=>void requestRead()} secondary disabled={busy||logoutUnconfirmed}/>
+      {intro ? <>
+        <Text accessibilityRole="header" style={styles.heading}>测试说明</Text>
+        <Text style={styles.copy}>93 道二选一题。没有标准答案，请选择更接近你的选项。</Text>
+        <Text style={styles.copy}>先答题，完成后再选择是否登录并保存报告。结果仅供自我探索，不构成诊断。</Text>
+        <Text testID="quiz-account-plus86-note" style={styles.copy}>查看和保存报告时才需要验证，当前流程仅支持中国大陆 +86 手机号格式。</Text>
+        <Button label="开始测试" testID="quiz-account-start" action={start} disabled={busy||logoutUnconfirmed}/>
+        <Button label="返回测试列表" testID="quiz-account-intro-return" action={()=>setIntro(false)} secondary/>
+      </> : <View testID="quiz-test-catalog" style={styles.catalog}>
+        <Text accessibilityRole="header" style={styles.heading}>测试列表</Text>
+        <Text style={styles.copy}>选一个感兴趣的测试开始，不需要先登录。</Text>
+        {!state.signedIn&&<Button label="登录 / 注册" testID="quiz-account-read" action={()=>void requestRead()} secondary disabled={busy||logoutUnconfirmed}/>}
+        <View style={styles.card} testID="quiz-personality-card">
+          <Text accessibilityRole="header" style={styles.question}>性格偏好自测</Text>
+          <Text style={styles.copy}>93 题 · 了解你的性格偏好</Text>
+          <Button label="查看测试说明" testID="quiz-account-intro" action={()=>setIntro(true)} disabled={busy||logoutUnconfirmed}/>
+          {state.signedIn&&<Button label="回看报告" testID="quiz-account-read" action={()=>void requestRead()} secondary disabled={busy||logoutUnconfirmed}/>}
+        </View>
+        <View style={styles.card} testID="quiz-kindness-card">
+          <Text accessibilityRole="header" style={styles.question}>你是哪种懂事</Text>
+          <Text style={styles.copy}>5 题 · 约 30 秒 · 看看你在人际关系里的第一反应</Text>
+          <Button label="开始 5 题测试" testID="quiz-kindness-start" action={()=>{setNotice('');setKindness(true);}} disabled={busy}/>
+        </View>
+      </View>}
     </> : state.view==='answering' ? <>
       <Text accessibilityRole="header" style={styles.heading}>性格偏好自测</Text>
       <Text testID="quiz-account-progress" style={styles.kicker}>{questionIndex+1} / {questions.length}</Text>
@@ -313,8 +331,8 @@ export default function QuizAccountOfflineScreen({
       </View> : <Button label="重新确认登录并回看" action={()=>void requestRead()} disabled={busy} testID="quiz-account-report-refresh"/>}
       <Button label="重新测试" action={start} secondary disabled={busy||!report} testID="quiz-account-retake"/>
     </>}
-    {!!displayNotice&&<Text accessibilityRole="alert" style={styles.notice}>{displayNotice}</Text>}
-    {!viewingLogin&&(state.signedIn||logoutUnconfirmed)&&<Button label={logoutUnconfirmed?'重试退出':'退出登录'} testID="quiz-account-logout"
+    {!kindness&&!!displayNotice&&<Text accessibilityRole="alert" style={styles.notice}>{displayNotice}</Text>}
+    {!kindness&&!viewingLogin&&(state.signedIn||logoutUnconfirmed)&&<Button label={logoutUnconfirmed?'重试退出':'退出登录'} testID="quiz-account-logout"
       action={()=>void logout()} secondary disabled={busy}/>}
   </View></Screen>;
 }
@@ -340,6 +358,8 @@ const styles=StyleSheet.create({
   consentSelected:{backgroundColor:'#315844',borderColor:'#315844'},
   consentMark:{color:'#fff',fontSize:16,fontWeight:'700'},
   consentLabel:{flex:1,color:'#263a29',fontSize:16},
+  catalog:{gap:12},
   card:{padding:16,backgroundColor:'#fff',borderRadius:12,gap:8},
   notice:{color:'#85491e',fontSize:15,lineHeight:22},
 });
+
