@@ -55,3 +55,15 @@ rollback; isolation permits the new code to stay disabled. Do not declare an
 exact-host pass until the pinned release serves the original link and the
 authorized timed real journey has passed in independent browser QA; only
 then hand the same link to Susie.
+
+## EF-397 standalone sign-in route
+
+Serve the same reviewed SPA entry for exact GET paths /ceshi/login and
+/ceshi/login/. Canonicalize the first to the second if that fits the existing
+private edge; do not add a catch-all, a second provider, or another hostname.
+The flow uses the existing four auth endpoints. Keep other paths closed and
+preserve the post-questionnaire verify-and-save path.
+Only navigate back to the tests homepage after a successful verify response;
+the homepage checks the cookie with the existing read endpoint and does not
+show a saved report or write a new one on return. Cancel returns home without
+issuing a code. Exact-host deployment and real-provider evidence remain separate.

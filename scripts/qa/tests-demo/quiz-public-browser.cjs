@@ -88,7 +88,8 @@ async function main() {
       if (req.method() !== 'GET' || (!['document','script','stylesheet','font','image'].includes(req.resourceType()) && url.pathname !== prefix + 'favicon.ico')) {
         unexpected.push([req.method(), url.pathname, req.resourceType()]); return route.abort();
       }
-      const relative = decodeURIComponent(url.pathname.slice(prefix.length)) || 'index.html';
+      const entryPath = url.pathname === prefix + 'login/' || url.pathname === prefix + 'login';
+      const relative = entryPath ? 'index.html' : decodeURIComponent(url.pathname.slice(prefix.length)) || 'index.html';
       const file = path.resolve(dir, relative);
       if (!file.startsWith(dir + path.sep)) return route.abort();
       try { return await route.fulfill({body:await readFile(file),contentType:types[path.extname(file)] || 'application/octet-stream'}); }
@@ -114,10 +115,11 @@ async function main() {
       }
       await el('verify').click();
     };
-    await p.getByRole('button',{name:'登录 / 注册',exact:true}).click();
+    await p.goto(origin + prefix + 'login/');
     await p.getByRole('heading',{name:'登录 / 注册',exact:true}).waitFor();
     await el('phone').waitFor();
-    assert.deepEqual(requests,['GET result']);
+    assert.equal(new URL(p.url()).pathname.replace(/\/$/,''), prefix + 'login');
+    assert.deepEqual(requests,[]);
     assert.equal(await el('code').isEditable(),false);
     assert.equal(await el('verify').isEnabled(),false);
     assert.equal(accounts.size,0);
@@ -128,10 +130,16 @@ async function main() {
     await el('intro').waitFor();
     await el('report').waitFor({state:'hidden'});
     assert.equal(reports.size,0);
-    assert.deepEqual(requests,['GET result','POST challenge','POST verify','GET result']);
+    assert.equal(new URL(p.url()).pathname.replace(/\/$/,''), prefix.slice(0,-1));
+    assert.deepEqual(requests,['POST challenge','POST verify','GET result']);
     await el('logout').click();
     await p.getByRole('button',{name:'登录 / 注册',exact:true}).waitFor();
-    assert.deepEqual(requests,['GET result','POST challenge','POST verify','GET result','POST logout']);
+    assert.deepEqual(requests,['POST challenge','POST verify','GET result','POST logout']);
+    await p.goto(origin + prefix + 'login/');
+    await el('cancel-login').click();
+    await el('intro').waitFor();
+    assert.equal(new URL(p.url()).pathname.replace(/\/$/,''),prefix.slice(0,-1));
+    assert.deepEqual(requests,['POST challenge','POST verify','GET result','POST logout']);
     requests.length=0;
     await el('intro').click();
     await el('phone').waitFor({state:'hidden'});

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Screen } from '@/components/Screen';
 import { createQuizRequestId, isQuizAuthPhoneAllowed, protectedQuizAccountDev, publicQuizAccountReal, quizAccount } from '@/features/quiz-account/api';
@@ -45,7 +45,15 @@ function Button({label,action,secondary=false,disabled=false,testID,selected}:{
   </Pressable>;
 }
 
-export default function QuizAccountOfflineScreen() {
+type EntryProps = {
+  standalone?: boolean;
+  restoreAfterStandalone?: boolean;
+  onStandaloneComplete?: () => void;
+  onStandaloneCancel?: () => void;
+};
+export default function QuizAccountOfflineScreen({
+  standalone=false, restoreAfterStandalone=false, onStandaloneComplete, onStandaloneCancel,
+}: EntryProps = {}) {
   const [state,setState]=useState(()=>ctl.initialState());
   const stateRef=useRef(state);
   const [questionIndex,setQuestionIndex]=useState(0);
@@ -56,7 +64,8 @@ export default function QuizAccountOfflineScreen() {
   const [busy,setBusy]=useState(false);
   const busyRef=useRef(false);
   const [notice,setNotice]=useState('');
-  const [returning,setReturning]=useState(false);
+  const [returning,setReturning]=useState(standalone);
+  const restoredAfterStandalone=useRef(false);
   const [logoutUnconfirmed,setLogoutUnconfirmed]=useState(false);
   const [phoneInput,setPhoneInput]=useState('');
   const [code,setCode]=useState('');
@@ -95,7 +104,7 @@ export default function QuizAccountOfflineScreen() {
     else if(!openReport)setNotice(report?'已登录。可开始测试或回看报告。':'已登录。还没有测试报告，可以开始测试。');
     else setNotice('这个账号还没有已保存的报告。');
   };
-  const requestRead=async(automatic=false)=>{
+  const requestRead=async(automatic=false, showReport=true)=>{
     const current=stateRef.current;
     if(logoutUnconfirmed||current.attempt||current.answers||!begin())return;
     const epoch=hiddenEpoch.current;
@@ -103,7 +112,7 @@ export default function QuizAccountOfflineScreen() {
     try{
       const r=await quizAccount.read();
       if(epoch!==hiddenEpoch.current)return;
-      if(r.status==='signed-in')adoptRead(r.report??null,epoch);
+      if(r.status==='signed-in')adoptRead(r.report??null,epoch,showReport);
       else if(r.status==='login-required'){
         mask();
         setModel({...ctl.initialState(),sequence:stateRef.current.sequence});
@@ -113,6 +122,15 @@ export default function QuizAccountOfflineScreen() {
     }catch{setNotice('暂时无法读取已保存报告，请稍后重试。');}
     finally{end();}
   };
+  useEffect(()=>{
+    if(!restoreAfterStandalone||restoredAfterStandalone.current)return;
+    restoredAfterStandalone.current=true;
+    // The URL is only a UI hint. The server still verifies the session;
+    // never reveal or save a report when confirming the returned session.
+    void requestRead(true,false);
+  // One check per arrival; re-renders must not repeat the request.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[restoreAfterStandalone]);
   useReportVisibility({
     hasProtectedReport:!!state.savedReport,
     onHide:mask,
@@ -167,7 +185,9 @@ export default function QuizAccountOfflineScreen() {
         setNotice('验证码无效、过期或核验未确认。本次验证码不能再次提交。');return;
       }
       resetLogin();
-      if(returning){
+      if(standalone&&onStandaloneComplete){
+        onStandaloneComplete();
+      }else if(returning){
         setReturning(false);
         const epoch=hiddenEpoch.current;
         const read=await quizAccount.read();
@@ -186,7 +206,9 @@ export default function QuizAccountOfflineScreen() {
   };
   const cancelLogin=()=>{
     if(busyRef.current)return;
-    resetLogin();setNotice('');setReturning(false);
+    resetLogin();setNotice('');
+    if(standalone&&onStandaloneCancel){onStandaloneCancel();return;}
+    setReturning(false);
     apply({type:'cancel-login'});
   };
   const logout=async()=>{
