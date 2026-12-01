@@ -130,6 +130,8 @@ async function main() {
     assert.equal(accounts.size,1);
     const firstAccount=accounts.get(testPhone);
     phase = 'direct-return';
+    await p.waitForURL(url=>url.origin===origin&&url.pathname===prefix&&url.search==='?fromLogin=1');
+    phase = 'home-session-read';
     await p.getByText('已登录。还没有测试报告，可以开始测试。',{exact:true}).waitFor();
     await el('intro').waitFor();
     await el('report').waitFor({state:'hidden'});

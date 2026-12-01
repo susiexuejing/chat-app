@@ -1,7 +1,9 @@
-import { useLocalSearchParams } from 'expo-router';
 import QuizAccountScreen from '@/screens/tests-account-offline';
 
 export default function QuizHome() {
-  const { fromLogin } = useLocalSearchParams<{ fromLogin?: string }>();
-  return <QuizAccountScreen restoreAfterStandalone={fromLogin === '1'} />;
+  // The exact URL marker requests a session read. It is never a login proof.
+  const returningFromLogin = typeof window !== 'undefined'
+    && window.location.pathname === '/ceshi/'
+    && window.location.search === '?fromLogin=1';
+  return <QuizAccountScreen restoreAfterStandalone={returningFromLogin} />;
 }
