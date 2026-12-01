@@ -70,7 +70,7 @@ try {
   phase='verify-and-save';
   await selector(p,'phone').fill('13000000000');
   await click(p,'send');
-  await visible(p,'code');
+  await selector(p,'code').fill('');
   counts(1,0);
   const sawHidden=await hold();
   await p.bringToFront();
@@ -119,7 +119,7 @@ try {
   await p.bringToFront();
   if(reportTabHidden){
     await hidden(p,'report');
-    await p.getByText('登录已失效，请主动登录回看。',{exact:true}).waitFor();
+    await p.getByText('登录已失效，请重新登录后回看报告。',{exact:true}).waitFor();
     flags.crossTabLogout='PASS';
   }
   counts(1,1);
@@ -131,6 +131,9 @@ try {
   assert.equal(await selector(away,'consent').getAttribute('aria-checked'),'false');
   await click(away,'consent');
   await click(away,'verify');
+  await away.getByText('已登录。可开始测试或回看报告。',{exact:true}).waitFor();
+  await hidden(away,'report');
+  await click(away,'read');
   await visible(away,'report');
   assert.match(await selector(away,'report').innerText(),/ESTJ/);
   counts(2,2);
@@ -143,7 +146,7 @@ try {
   assert.equal(await selector(away,'consent').getAttribute('aria-checked'),'false');
   await click(away,'consent');
   await click(away,'verify');
-  await away.getByText('这个账号还没有已保存的报告。',{exact:true}).waitFor();
+  await away.getByText('已登录。还没有测试报告，可以开始测试。',{exact:true}).waitFor();
   await hidden(away,'report');
   counts(3,3);
   phase='network-and-browser-errors';
