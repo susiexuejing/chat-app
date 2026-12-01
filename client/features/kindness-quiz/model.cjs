@@ -1,3 +1,4 @@
+/* global module */
 'use strict';
 const options = Object.freeze(['A','B','C','D']);
 const questions = [
