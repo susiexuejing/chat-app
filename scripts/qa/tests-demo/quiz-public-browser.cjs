@@ -33,6 +33,7 @@ const expectedChoices = new Map(Array.from({length:93},(_,i)=>[questionId(i+1),a
 const testPhone = '+8613200000000'; // Synthetic input, never transmitted.
 const fixtureCode = '482931';
 
+let phase = 'prepare';
 async function main() {
   assert.ok((await stat(path.join(dir, 'index.html'))).isFile());
   const ids = Object.values(keyByDimension).flat().sort((a,b)=>a-b);
@@ -115,6 +116,7 @@ async function main() {
       }
       await el('verify').click();
     };
+    phase = 'direct-load';
     await p.goto(origin + prefix + 'login/');
     await p.getByRole('heading',{name:'登录 / 注册',exact:true}).waitFor();
     await el('phone').waitFor();
@@ -123,9 +125,11 @@ async function main() {
     assert.equal(await el('code').isEditable(),false);
     assert.equal(await el('verify').isEnabled(),false);
     assert.equal(accounts.size,0);
+    phase = 'direct-verify';
     await login();
     assert.equal(accounts.size,1);
     const firstAccount=accounts.get(testPhone);
+    phase = 'direct-return';
     await p.getByText('已登录。还没有测试报告，可以开始测试。',{exact:true}).waitFor();
     await el('intro').waitFor();
     await el('report').waitFor({state:'hidden'});
@@ -135,11 +139,13 @@ async function main() {
     await el('logout').click();
     await p.getByRole('button',{name:'登录 / 注册',exact:true}).waitFor();
     assert.deepEqual(requests,['POST challenge','POST verify','GET result','POST logout']);
+    phase = 'direct-cancel';
     await p.goto(origin + prefix + 'login/');
     await el('cancel-login').click();
     await el('intro').waitFor();
     assert.equal(new URL(p.url()).pathname.replace(/\/$/,''),prefix.slice(0,-1));
     assert.deepEqual(requests,['POST challenge','POST verify','GET result','POST logout']);
+    phase = 'guest-quiz';
     requests.length=0;
     await el('intro').click();
     await el('phone').waitFor({state:'hidden'});
@@ -181,11 +187,13 @@ async function main() {
     };
     assert.deepEqual(requests,[]);
     await login({checkConsent:true});
+    phase = 'quiz-save';
     const saved=await inspectReport();
     assert.deepEqual(requests,['POST challenge','POST verify','POST result']);
     await el('logout').click();
     await el('intro').waitFor();
     await el('report').waitFor({state:'hidden'});
+    phase = 'existing-account';
     await el('read').click();
     await el('phone').waitFor();
     assert.deepEqual(requests,['POST challenge','POST verify','POST result','POST logout','GET result']);
@@ -203,9 +211,14 @@ async function main() {
     await el('report').waitFor({state:'hidden'});
     assert.deepEqual(requests,['POST challenge','POST verify','POST result','POST logout','GET result',
       'POST challenge','POST verify','GET result','GET result','POST logout']);
+    phase = 'browser-integrity';
     assert.deepEqual(unexpected,[]);
     assert.deepEqual(errors,[]);
     console.log('Public client browser contract: PASS; standalone registration/login without a quiz write, 93 mixed choices, EI tie, four interpretations retained on same-account readback; no DEV/real SMS/backend tested.');
   } finally { await browser.close(); }
 }
-main().catch(error => { console.error(error); process.exitCode=1; });
+main().catch(error => {
+  const reason = error?.name === 'TimeoutError' ? 'timeout' : error?.name === 'AssertionError' ? 'assertion' : 'error';
+  console.error('EF397_PUBLIC_FAILURE ' + phase + ' ' + reason);
+  process.exitCode=1;
+});
