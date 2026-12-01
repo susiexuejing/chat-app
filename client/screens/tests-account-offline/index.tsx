@@ -92,7 +92,7 @@ export default function QuizAccountOfflineScreen() {
     const m={...ctl.initialState({signedIn:true,savedReport:report}),sequence:previous.sequence};
     setModel(report?ctl.transition(m,{type:'view-saved'}).state:m);
     if(report)reveal(epoch);
-    else setNotice('这个账号还没有已保存的报告。');
+    else setNotice('已登录。还没有测试报告，可以开始测试。');
   };
   const requestRead=async(automatic=false)=>{
     const current=stateRef.current;
@@ -106,7 +106,7 @@ export default function QuizAccountOfflineScreen() {
       else if(r.status==='login-required'){
         mask();
         setModel({...ctl.initialState(),sequence:stateRef.current.sequence});
-        if(automatic)setNotice('登录已失效，请主动登录回看。');
+        if(automatic)setNotice('登录已失效，请重新登录后回看报告。');
         else {resetLogin();setReturning(true);}
       }else setNotice('暂时无法读取已保存报告，请稍后重试。');
     }catch{setNotice('暂时无法读取已保存报告，请稍后重试。');}
@@ -172,7 +172,7 @@ export default function QuizAccountOfflineScreen() {
         const read=await quizAccount.read();
         if(epoch!==hiddenEpoch.current)return;
         if(read.status==='signed-in')adoptRead(read.report??null,epoch);
-        else setNotice('暂时无法读取报告，请点击「登录回看」重试。');
+        else setNotice('暂时无法读取报告，请返回测试首页重试。');
       }else{
         apply({type:'login-confirmed',loginId:stateRef.current.loginId});
         // The guest already chose 查看结果, then explicitly confirmed that intent
@@ -222,8 +222,8 @@ export default function QuizAccountOfflineScreen() {
   return <Screen backgroundColor="#faf9f3"><View style={styles.page}>
     <Text style={styles.kicker}>{publicQuizAccountReal?'EmotionFlow · 性格偏好自测':protectedQuizAccountDev?'EmotionFlow · 受保护 DEV 合成验收':'EmotionFlow · 本机离线验收'}</Text>
     {viewingLogin ? <>
-      <Text accessibilityRole="header" style={styles.heading}>手机号验证</Text>
-      <Text style={styles.copy}>{returning?'验证后回看这个账号已保存的报告。':'验证后查看并保存本次答卷。取消不会丢失答案。'}</Text>
+      <Text accessibilityRole="header" style={styles.heading}>{returning?'手机号登录 / 注册':'手机号验证'}</Text>
+      <Text style={styles.copy}>{returning?'不用先做测试。新手机号首次验证成功即注册，已有账号会直接登录。':'验证后查看并保存本次答卷。取消不会丢失答案。'}</Text>
       <Text style={styles.copy}>{publicQuizAccountReal?'答题不需要手机号。只有你主动获取验证码时，才会提交手机号用于登录验证。':protectedQuizAccountDev?'仅供获准测试人员使用指定合成身份，请勿输入真实手机号。本验收不发真实短信。':'仅使用本机演示身份。此候选不连真实短信服务。'}</Text>
       <Text style={styles.copy}>{publicQuizAccountReal?'验证码请勿转发。新手机号首次验证成功后会创建账号，报告保存到该账号。':protectedQuizAccountDev?'指定测试号码仅用于模拟验证。首次验证成功会在临时测试环境创建演示账号。':'手机号只用于本机验证。首次验证成功会创建本机演示账号。'}</Text>
       <TextInput accessibilityLabel="中国大陆手机号" testID="quiz-account-phone"
@@ -249,7 +249,7 @@ export default function QuizAccountOfflineScreen() {
       {intro&&<Text testID="quiz-account-plus86-note" style={styles.copy}>查看和保存报告时才需要验证，当前流程仅支持中国大陆 +86 手机号格式。</Text>}
       <Button label={intro?'开始测试':'查看测试说明'} testID={intro?'quiz-account-start':'quiz-account-intro'}
         action={intro?start:()=>setIntro(true)} disabled={busy||logoutUnconfirmed}/>
-      <Button label="登录回看" testID="quiz-account-read" action={()=>void requestRead()} secondary disabled={busy||logoutUnconfirmed}/>
+      <Button label={state.signedIn?'回看报告':'登录 / 注册'} testID="quiz-account-read" action={()=>void requestRead()} secondary disabled={busy||logoutUnconfirmed}/>
     </> : state.view==='answering' ? <>
       <Text accessibilityRole="header" style={styles.heading}>性格偏好自测</Text>
       <Text testID="quiz-account-progress" style={styles.kicker}>{questionIndex+1} / {questions.length}</Text>
