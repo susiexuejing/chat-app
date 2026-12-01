@@ -97,6 +97,35 @@ async function main() {
     p.on('pageerror', err => errors.push(err.name));
     const el = id => p.getByTestId('quiz-account-' + id);
     await p.goto(origin + prefix);
+    const login=async ({checkConsent=false}={})=>{
+      await el('phone').fill(testPhone.slice(3));
+      assert.equal(await el('send').isEnabled(),false);
+      const before=requests.length;
+      await el('consent').click();
+      await el('send').click();
+      await el('code').fill(fixtureCode);
+      if(checkConsent){
+        await el('consent').click();
+        assert.equal(await el('verify').isEnabled(),false);
+        assert.deepEqual(requests.slice(before),['POST challenge']);
+        await el('consent').click();
+      }
+      await el('verify').click();
+    };
+    await p.getByRole('button',{name:'登录 / 注册',exact:true}).click();
+    await p.getByRole('heading',{name:'手机号登录 / 注册',exact:true}).waitFor();
+    await el('phone').waitFor();
+    assert.deepEqual(requests,['GET result']);
+    await login();
+    await p.getByText('已登录。还没有测试报告，可以开始测试。',{exact:true}).waitFor();
+    await el('intro').waitFor();
+    await el('report').waitFor({state:'hidden'});
+    assert.equal(reports.size,0);
+    assert.deepEqual(requests,['GET result','POST challenge','POST verify','GET result']);
+    await el('logout').click();
+    await p.getByRole('button',{name:'登录 / 注册',exact:true}).waitFor();
+    assert.deepEqual(requests,['GET result','POST challenge','POST verify','GET result','POST logout']);
+    requests.length=0;
     await el('intro').click();
     await el('phone').waitFor({state:'hidden'});
     await el('start').click();
@@ -113,21 +142,6 @@ async function main() {
     assert.equal(await el('answer-' + answerFor(93)).getAttribute('aria-pressed'),'true');
     await el('next').click();
     await el('view-result').click();
-    const login=async ({checkConsent=false}={})=>{
-      await el('phone').fill(testPhone.slice(3));
-      assert.equal(await el('send').isEnabled(),false);
-      const before=requests.length;
-      await el('consent').click();
-      await el('send').click();
-      await el('code').fill(fixtureCode);
-      if(checkConsent){
-        await el('consent').click();
-        assert.equal(await el('verify').isEnabled(),false);
-        assert.deepEqual(requests.slice(before),['POST challenge']);
-        await el('consent').click();
-      }
-      await el('verify').click();
-    };
     const inspectReport=async()=>{
       await el('report').waitFor();
       const reportText=await el('report').innerText();
@@ -171,7 +185,7 @@ async function main() {
       'POST challenge','POST verify','GET result','POST logout']);
     assert.deepEqual(unexpected,[]);
     assert.deepEqual(errors,[]);
-    console.log('Public client browser contract: PASS; 93 mixed choices, EI tie, four interpretations retained on same-account readback; no DEV/real SMS/backend tested.');
+    console.log('Public client browser contract: PASS; standalone registration/login without a quiz write, 93 mixed choices, EI tie, four interpretations retained on same-account readback; no DEV/real SMS/backend tested.');
   } finally { await browser.close(); }
 }
 main().catch(error => { console.error(error); process.exitCode=1; });
