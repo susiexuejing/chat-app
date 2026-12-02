@@ -41,8 +41,8 @@ function isReport(r: QuizReport | null | undefined): r is QuizReport {
 
 function isKindnessReport(r:KindnessReport|undefined):r is KindnessReport {
   return !!r&&typeof r.id==='string'&&/^[1-9]\d*$/.test(r.id)&&Array.isArray(r.winners)&&
-    r.winners.every(letter=>typeof letter==='string'&&/^[ABCD]$/.test(letter))&&
-    /^(?:[ABCD]|AB|AC|AD|BC|BD|CD)$/.test(r.winners.join(''))&&
+    r.winners.every(letter=>typeof letter==='string'&&/^[A-D]$/.test(letter))&&
+    /^(?:[A-D]|AB|AC|AD|BC|BD|CD)$/.test(r.winners.join(''))&&
     typeof r.createdAt==='string'&&Number.isFinite(Date.parse(r.createdAt));
 }
 
