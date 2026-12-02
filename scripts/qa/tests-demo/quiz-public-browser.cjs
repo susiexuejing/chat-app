@@ -30,7 +30,8 @@ const interpretationBranch = { EI:'无明显偏向，两种方式选得一样多
 const answerFor = q => (q-1)%3===0 || (q-1)%7===0 || [11,14,17].includes(q) ? 'B' : 'A';
 const questionId = q => 'q' + String(q).padStart(2,'0');
 const expectedChoices = new Map(Array.from({length:93},(_,i)=>[questionId(i+1),answerFor(i+1)]));
-const testPhone = '+8613200000000'; // Synthetic input, never transmitted.
+const testPhone = '+8613200000000'; // Synthetic inputs, never transmitted.
+const otherTestPhone = '+8613300000000';
 const fixtureCode = '482931';
 
 let phase = 'prepare';
@@ -85,7 +86,7 @@ async function main() {
           return reply(503,{status:'try-again'});
         }
         if (name === 'challenge' && method === 'POST' && !signedIn && body.consent === true &&
-          body.phone === testPhone && /^[a-f0-9]{32}$/.test(body.requestId) && !intents.has(body.requestId)) {
+          [testPhone, otherTestPhone].includes(body.phone) && /^[a-f0-9]{32}$/.test(body.requestId) && !intents.has(body.requestId)) {
           intents.add(body.requestId);
           challenge={phone:body.phone,id:String(intents.size).padStart(32,'0')};
           return reply(200,{status:'pending',challengeId:challenge.id});
@@ -120,8 +121,8 @@ async function main() {
     p.on('pageerror', err => errors.push(err.name));
     const el = id => p.getByTestId('quiz-account-' + id);
     await p.goto(origin + prefix);
-    const login=async ({checkConsent=false}={})=>{
-      await el('phone').fill(testPhone.slice(3));
+    const login=async ({checkConsent=false, phone=testPhone}={})=>{
+      await el('phone').fill(phone.slice(3));
       assert.equal(await el('send').isEnabled(),false);
       const before=requests.length;
       await el('consent').click();
@@ -278,9 +279,25 @@ async function main() {
     assert.equal(kindnessWrites.length,2);
     assert.equal(kindnessWrites[0],kindnessWrites[1]);
     assert.equal(accounts.size,1);
+    phase = 'kindness-history-account-switch';
+    requests.length=0;
+    await el('logout').click();
+    await p.getByTestId('quiz-kindness-history').waitFor();
+    assert.equal(await p.getByTestId('kindness-result-A').count(),0);
+    await p.getByTestId('quiz-kindness-history').click();
+    await el('phone').waitFor();
+    await login({phone:otherTestPhone});
+    await p.getByRole('heading',{name:'历史结果：你是哪种懂事'}).waitFor();
+    await p.getByText('这个账号还没有已保存的五题测试结果。',{exact:true}).waitFor();
+    assert.equal(await p.getByRole('button',{name:/查看结果$/}).count(),0);
+    assert.equal(await p.getByTestId('kindness-result-B').count(),0);
+    assert.deepEqual(requests,['POST logout','GET kindness-result','POST challenge','POST verify','GET kindness-result']);
+    assert.equal(accounts.size,2);
+    assert.equal(kindnessByAccount.get(testPhone).length,1);
+    assert.equal(kindnessByAccount.has(otherTestPhone),false);
     assert.deepEqual(unexpected,[]);
     assert.deepEqual(errors,[]);
-    console.log('Public client browser contract: PASS; standalone registration/login without a quiz write, 93 mixed choices, EI tie, four interpretations retained on same-account readback; five-question save retry recovers one report without another SMS, then same-account history works; no DEV/real SMS/backend tested.');
+    console.log('Public client browser contract: PASS; standalone registration/login without a quiz write, 93 mixed choices, EI tie, four interpretations retained on same-account readback; five-question save retry recovers one report without another SMS, then same-account history works and a different account sees an empty history; no DEV/real SMS/backend tested.');
   } finally { await browser.close(); }
 }
 main().catch(error => {
