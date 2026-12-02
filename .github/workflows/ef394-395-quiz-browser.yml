@@ -158,35 +158,36 @@ jobs:
               return hashlib.sha256(data).hexdigest()
 
           tmp = Path(os.environ["RUNNER_TEMP"])
-          source = tmp / "ef396-quiz-nosms-web"
-          target = tmp / "ef397-review-only"
-          target.mkdir()
-          archive = target / "ceshi-static.zip"
-          files = {}
-          with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED) as result:
-              for entry in sorted(source.rglob("*")):
-                  name = entry.relative_to(source).as_posix()
-                  # Expo can include hidden build metadata. It is never served.
-                  if any(p.startswith(".") for p in name.split("/")):
-                      continue
-                  if entry.is_symlink():
-                      raise ValueError("symlink outside static contract")
-                  if entry.is_dir():
-                      continue
-                  if not entry.is_file() or not re.fullmatch(r"[A-Za-z0-9_+./@-]+", name):
-                      raise ValueError("invalid static file")
-                  if name not in {"index.html", "metadata.json", "favicon.ico"} and not name.startswith(("_expo/", "assets/")):
-                      raise ValueError("file outside static namespace")
-                  if entry.suffix in {".map", ".env", ".pem", ".key", ".log"}:
-                      raise ValueError("unexpected static file type")
-                  data = entry.read_bytes()
-                  files[name] = sha(data)
-                  result.writestr(name, data)
-          if not {"index.html", "metadata.json"}.issubset(files) or not 1 <= len(files) <= 120:
-              raise ValueError("incomplete static build")
-          manifest = {"commit": os.environ["EXPECTED_SHA"], "archiveSha256": sha(archive.read_bytes()), "files": files}
-          (target / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-          print(f"Review-only /ceshi artifact: {len(files)} files; no route or provider changes.")
+          def package(source, target):
+              target.mkdir()
+              archive = target / "ceshi-static.zip"
+              files = {}
+              with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED) as result:
+                  for entry in sorted(source.rglob("*")):
+                      name = entry.relative_to(source).as_posix()
+                      # Expo can include hidden build metadata. It is never served.
+                      if any(p.startswith(".") for p in name.split("/")):
+                          continue
+                      if entry.is_symlink():
+                          raise ValueError("symlink outside static contract")
+                      if entry.is_dir():
+                          continue
+                      if not entry.is_file() or not re.fullmatch(r"[A-Za-z0-9_+./@-]+", name):
+                          raise ValueError("invalid static file")
+                      if name not in {"index.html", "metadata.json", "favicon.ico"} and not name.startswith(("_expo/", "assets/")):
+                          raise ValueError("file outside static namespace")
+                      if entry.suffix in {".map", ".env", ".pem", ".key", ".log"}:
+                          raise ValueError("unexpected static file type")
+                      data = entry.read_bytes()
+                      files[name] = sha(data)
+                      result.writestr(name, data)
+              if not {"index.html", "metadata.json"}.issubset(files) or not 1 <= len(files) <= 120:
+                  raise ValueError("incomplete static build")
+              manifest = {"commit": os.environ["EXPECTED_SHA"], "archiveSha256": sha(archive.read_bytes()), "files": files}
+              (target / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+              print(f"Review-only /ceshi artifact: {len(files)} files; no route or provider changes.")
+          package(tmp / "ef396-quiz-nosms-web", tmp / "ef397-review-only")
+          package(tmp / "ef394-395-quiz-public-web", tmp / "ef396-account-review-only")
           PY
       - name: Retain the verified static candidate (no deployment)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -196,3 +197,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Retain verified account-enabled frontend (no deployment)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ef396-ceshi-account-reviewed-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/ef396-account-review-only/
+          if-no-files-found: error
+          retention-days: 7
