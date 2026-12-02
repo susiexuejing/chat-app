@@ -49,6 +49,8 @@ async function main() {
     const ctx = await browser.newContext({ viewport:{ width:390, height:844 }, serviceWorkers:'block' });
     const unexpected = [], errors = [], requests = [];
     let signedIn = null, challenge = null;
+    let kindnessSaveWithoutReceipt = false;
+    const kindnessWrites = [];
     const intents = new Set(), reports = new Map(), kindnessByAccount = new Map(), accounts = new Map();
     const report = { id:'1', type:null, sides:Object.entries(expected).map(([dimension,scores]) => ({
       dimension, preferred:scores[0]===scores[1]?null:dimension[scores[0]>scores[1]?0:1], scores,
@@ -71,9 +73,16 @@ async function main() {
           if(method==='GET')return reply(200,{status:'signed-in',kindnessHistory:history});
           assert.match(body.submissionId,/^[a-f0-9]{32}$/);
           assert.deepEqual(body.answers,['A','A','B','B','C']);
+          kindnessWrites.push(body.submissionId);
+          if (kindnessWrites.length > 1) {
+            assert.equal(body.submissionId, kindnessWrites[0], 'retry must reuse the original submission ID');
+            assert.equal(history.length, 1, 'exactly one saved report before replay');
+            return reply(200,{status:'saved',kindnessReport:history[0]});
+          }
           const report={id:String(history.length+1),winners:['A','B'],createdAt:'2026-12-02T00:00:00.000Z'};
           kindnessByAccount.set(signedIn,[report,...history]);
-          return reply(200,{status:'saved',kindnessReport:report});
+          kindnessSaveWithoutReceipt = true;
+          return reply(503,{status:'try-again'});
         }
         if (name === 'challenge' && method === 'POST' && !signedIn && body.consent === true &&
           body.phone === testPhone && /^[a-f0-9]{32}$/.test(body.requestId) && !intents.has(body.requestId)) {
@@ -244,11 +253,19 @@ async function main() {
     assert.equal(await progress.textContent(),'5 / 5');
     await next.click();
     await el('phone').waitFor();
+    phase = 'kindness-save-retry';
     await login();
+    await p.getByText('暂时无法读取或保存结果。请重试，本次答案仍保留。',{exact:true}).waitFor();
+    assert.equal(kindnessSaveWithoutReceipt,true);
+    assert.equal(await progress.textContent(),'5 / 5');
+    assert.equal(await p.getByTestId('kindness-result-A').count(),0);
+    assert.equal(await p.getByTestId('kindness-answer-C').getAttribute('aria-pressed'),'true');
+    assert.equal(kindnessWrites.length,1,'must not automatically retry the save');
+    await next.click();
     await p.getByTestId('kindness-tie').waitFor();
     await p.getByTestId('kindness-result-A').waitFor();
     await p.getByTestId('kindness-result-B').waitFor();
-    assert.deepEqual(requests,['GET kindness-result','GET kindness-result','POST challenge','POST verify','POST kindness-result']);
+    assert.deepEqual(requests,['GET kindness-result','GET kindness-result','POST challenge','POST verify','POST kindness-result','POST kindness-result']);
     await el('logout').click();
     await p.getByTestId('quiz-kindness-history').click();
     await el('phone').waitFor();
@@ -258,10 +275,12 @@ async function main() {
     await p.getByTestId('kindness-result-A').waitFor();
     await p.getByTestId('kindness-result-B').waitFor();
     assert.equal(kindnessByAccount.get(testPhone).length,1);
+    assert.equal(kindnessWrites.length,2);
+    assert.equal(kindnessWrites[0],kindnessWrites[1]);
     assert.equal(accounts.size,1);
     assert.deepEqual(unexpected,[]);
     assert.deepEqual(errors,[]);
-    console.log('Public client browser contract: PASS; standalone registration/login without a quiz write, 93 mixed choices, EI tie, four interpretations retained on same-account readback; no DEV/real SMS/backend tested.');
+    console.log('Public client browser contract: PASS; standalone registration/login without a quiz write, 93 mixed choices, EI tie, four interpretations retained on same-account readback; five-question save retry recovers one report without another SMS, then same-account history works; no DEV/real SMS/backend tested.');
   } finally { await browser.close(); }
 }
 main().catch(error => {
