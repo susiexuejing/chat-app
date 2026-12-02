@@ -48,7 +48,21 @@ LEFT JOIN LATERAL (
 ) r ON true
 WHERE ${ACTIVE}`;
 
-  return {OPEN,SAVE,READ};
+  const SAVE_KINDNESS = `WITH owner AS (
+  SELECT account_id FROM ${NS}.session WHERE ${ACTIVE} FOR UPDATE
+), saved AS (
+  INSERT INTO ${NS}.kindness_report AS existing(account_id,submission_id,winners)
+  SELECT account_id,$3,$4 FROM owner
+  ON CONFLICT (account_id,submission_id) DO UPDATE SET submission_id=EXCLUDED.submission_id
+  WHERE existing.winners=EXCLUDED.winners
+  RETURNING id,winners,created_at
+)
+SELECT EXISTS (SELECT 1 FROM owner) AS authorized,id,winners,created_at FROM (SELECT 1) p LEFT JOIN saved ON true`;
+  const READ_KINDNESS = `SELECT r.id,r.winners,r.created_at FROM ${NS}.session s
+LEFT JOIN LATERAL (
+  SELECT id,winners,created_at FROM ${NS}.kindness_report WHERE account_id=s.account_id ORDER BY id DESC LIMIT 50
+) r ON true WHERE ${ACTIVE} ORDER BY r.id DESC`;
+  return {OPEN,SAVE,READ,SAVE_KINDNESS,READ_KINDNESS};
 }
 
 export function createOfflineQuizAccount({ sessionKey, accountKey, score, sessionTtlSeconds = 3600,
@@ -60,7 +74,7 @@ export function createOfflineQuizAccount({ sessionKey, accountKey, score, sessio
   if (versioned && (typeof bankRevision !== 'string' || !HEX.test(bankRevision))) {
     throw new TypeError('invalid question bank revision');
   }
-  const {OPEN,SAVE,READ} = queries(NS, versioned);
+  const {OPEN,SAVE,READ,SAVE_KINDNESS,READ_KINDNESS} = queries(NS, versioned);
   if (!Buffer.isBuffer(sessionKey) || sessionKey.length < 32 ||
       !Buffer.isBuffer(accountKey) || accountKey.length < 32 || accountKey.equals(sessionKey) ||
       [challenge.phoneKey, challenge.browserKey].some(key => Buffer.isBuffer(key) && (key.equals(sessionKey) || key.equals(accountKey))) ||
@@ -79,7 +93,32 @@ export function createOfflineQuizAccount({ sessionKey, accountKey, score, sessio
       ? [digest(bindKey, 'ef-quiz-dev-browser', bind), digest(key, 'ef-quiz-session', session)] : null;
   const anonymous = { status: 'login-required' };
   const unavailable = { status: 'try-again' };
+  const kindnessReport = row => ({id:String(row.id),winners:[...row.winners],createdAt:new Date(row.created_at).toISOString()});
   return {
+    async saveKindness(req) {
+      const args = credentials(req);
+      if (!args) return anonymous;
+      const {submissionId,answers}=req;
+      if (typeof submissionId!=='string'||!ID.test(submissionId)||!Array.isArray(answers)||
+          answers.length!==5||[...answers].some(answer=>!['A','B','C','D'].includes(answer))) return {status:'invalid-submission'};
+      const letters=['A','B','C','D'];
+      const counts=letters.map(letter=>answers.filter(answer=>answer===letter).length);
+      const winners=letters.filter((_,i)=>counts[i]===Math.max(...counts)).join('');
+      try {
+        const {rows:[row]}=await db.query(SAVE_KINDNESS,[...args,submissionId,winners]);
+        if(!row.authorized)return anonymous;
+        return row.id==null?{status:'submission-conflict'}:{status:'saved',kindnessReport:kindnessReport(row)};
+      } catch { return unavailable; }
+    },
+    async readKindness(req) {
+      const args=credentials(req);
+      if(!args)return anonymous;
+      try {
+        const {rows}=await db.query(READ_KINDNESS,args);
+        if(!rows.length)return anonymous;
+        return {status:'signed-in',kindnessHistory:rows.filter(row=>row.id!=null).map(kindnessReport)};
+      } catch { return unavailable; }
+    },
     send:flow.send,
     async verify(req) {
       if (req?.consent !== true) return { status:'consent-required' };

@@ -8,7 +8,7 @@ import {TextDecoder} from 'node:util';
 
 export const SOCKET='/run/ef-quiz-account-dev/http.sock', FD_NAME='ef-quiz-account-http';
 const BASE='/ceshi/api/auth/v1/', HOST='dev.douhaoyu.cn', ORIGIN='https://'+HOST;
-const route=new Set(['POST challenge','POST verify','GET result','POST result','POST logout']);
+const route=new Set(['POST challenge','POST verify','GET result','POST result','POST logout','GET kindness-result','POST kindness-result']);
 const bounded=12288, utf8=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
 const fixed={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const inspectHeaders=new Set(['host','origin','sec-fetch-site','cookie','content-type','content-length','transfer-encoding','expect']);

@@ -49,7 +49,7 @@ async function main() {
     const ctx = await browser.newContext({ viewport:{ width:390, height:844 }, serviceWorkers:'block' });
     const unexpected = [], errors = [], requests = [];
     let signedIn = null, challenge = null;
-    const intents = new Set(), reports = new Map(), accounts = new Map();
+    const intents = new Set(), reports = new Map(), kindnessByAccount = new Map(), accounts = new Map();
     const report = { id:'1', type:null, sides:Object.entries(expected).map(([dimension,scores]) => ({
       dimension, preferred:scores[0]===scores[1]?null:dimension[scores[0]>scores[1]?0:1], scores,
     })) };
@@ -65,6 +65,16 @@ async function main() {
         if (name === 'result' && method === 'GET') return signedIn
           ? reply(200,{status:'signed-in',report:reports.get(signedIn)??null}) : reply(401,{status:'login-required'});
         const body = req.postDataJSON() || {};
+        if(name==='kindness-result'){
+          if(!signedIn)return reply(401,{status:'login-required'});
+          const history=kindnessByAccount.get(signedIn)??[];
+          if(method==='GET')return reply(200,{status:'signed-in',kindnessHistory:history});
+          assert.match(body.submissionId,/^[a-f0-9]{32}$/);
+          assert.deepEqual(body.answers,['A','A','B','B','C']);
+          const report={id:String(history.length+1),winners:['A','B'],createdAt:'2026-12-02T00:00:00.000Z'};
+          kindnessByAccount.set(signedIn,[report,...history]);
+          return reply(200,{status:'saved',kindnessReport:report});
+        }
         if (name === 'challenge' && method === 'POST' && !signedIn && body.consent === true &&
           body.phone === testPhone && /^[a-f0-9]{32}$/.test(body.requestId) && !intents.has(body.requestId)) {
           intents.add(body.requestId);
@@ -142,29 +152,6 @@ async function main() {
     await p.getByTestId('quiz-personality-card').waitFor();
     await p.getByTestId('quiz-kindness-card').waitFor();
     assert.equal(await p.getByTestId('kindness-progress').count(),0);
-    await p.getByTestId('quiz-kindness-start').click();
-    const progress=p.getByTestId('kindness-progress'), go=p.getByTestId('kindness-next');
-    assert.equal(await progress.textContent(),'1 / 5');
-    assert.equal(await go.isEnabled(),false);
-    for(const [i,answer] of ['A','A','B','B','C'].entries()){
-      assert.equal(await progress.textContent(),(i+1)+' / 5');
-      await p.getByTestId('kindness-answer-'+answer).click();
-      await go.click();
-    }
-    await p.getByTestId('kindness-tie').waitFor();
-    await p.getByTestId('kindness-result-A').waitFor();
-    await p.getByTestId('kindness-result-B').waitFor();
-    assert.equal(await p.getByTestId('kindness-result-C').count(),0);
-    assert.equal(await p.getByTestId('kindness-result-D').count(),0);
-    await p.getByTestId('kindness-retake').click();
-    assert.equal(await progress.textContent(),'1 / 5');
-    assert.equal(await go.isEnabled(),false);
-    await p.getByTestId('kindness-return').click();
-    await p.getByRole('heading',{name:'测试列表',exact:true}).waitFor();
-    // The new quiz is local-only. It must not create an account, request SMS, or save a report.
-    assert.equal(accounts.size,1);
-    assert.equal(reports.size,0);
-    assert.deepEqual(requests,['POST challenge','POST verify','GET result']);
     await el('logout').click();
     await p.getByRole('button',{name:'登录 / 注册',exact:true}).waitFor();
     assert.deepEqual(requests,['POST challenge','POST verify','GET result','POST logout']);
@@ -241,6 +228,37 @@ async function main() {
     assert.deepEqual(requests,['POST challenge','POST verify','POST result','POST logout','GET result',
       'POST challenge','POST verify','GET result','GET result','POST logout']);
     phase = 'browser-integrity';
+    requests.length=0;
+    await p.getByTestId('quiz-kindness-start').click();
+    const progress=p.getByTestId('kindness-progress'), next=p.getByTestId('kindness-next');
+    for(const [i,answer] of [...'AABBC'].entries()){
+      assert.equal(await progress.textContent(),(i+1)+' / 5');
+      await p.getByTestId('kindness-answer-'+answer).click();
+      if(i===4) assert.deepEqual(requests,[]);
+      await next.click();
+    }
+    await el('phone').waitFor();
+    assert.equal(await p.getByTestId('kindness-result-A').count(),0);
+    assert.deepEqual(requests,['GET kindness-result']);
+    await el('cancel-login').click();
+    assert.equal(await progress.textContent(),'5 / 5');
+    await next.click();
+    await el('phone').waitFor();
+    await login();
+    await p.getByTestId('kindness-tie').waitFor();
+    await p.getByTestId('kindness-result-A').waitFor();
+    await p.getByTestId('kindness-result-B').waitFor();
+    assert.deepEqual(requests,['GET kindness-result','GET kindness-result','POST challenge','POST verify','POST kindness-result']);
+    await el('logout').click();
+    await p.getByTestId('quiz-kindness-history').click();
+    await el('phone').waitFor();
+    await login();
+    await p.getByRole('heading',{name:'历史结果：你是哪种懂事'}).waitFor();
+    await p.getByRole('button',{name:/查看结果$/}).click();
+    await p.getByTestId('kindness-result-A').waitFor();
+    await p.getByTestId('kindness-result-B').waitFor();
+    assert.equal(kindnessByAccount.get(testPhone).length,1);
+    assert.equal(accounts.size,1);
     assert.deepEqual(unexpected,[]);
     assert.deepEqual(errors,[]);
     console.log('Public client browser contract: PASS; standalone registration/login without a quiz write, 93 mixed choices, EI tie, four interpretations retained on same-account readback; no DEV/real SMS/backend tested.');

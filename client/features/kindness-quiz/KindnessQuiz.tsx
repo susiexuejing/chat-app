@@ -17,11 +17,12 @@ function Choice({label,id,press,disabled=false,selected=false,solid=false}:{
     <Text style={[s.controlText,solid&&s.solidText]}>{label}</Text>
   </Pressable>;
 }
-export default function KindnessQuiz({onBack}:{onBack:()=>void}) {
+export default function KindnessQuiz({onBack,onSubmit,result=null,busy=false}:{onBack:()=>void;onSubmit?:(answers:Letter[])=>void;result?:Letter[]|null;busy?:boolean}) {
   const [index,setIndex]=useState(0);
   const [answers,setAnswers]=useState<(Letter|null)[]>(()=>model.questions.map(()=>null));
-  const [done,setDone]=useState<Letter[]|null>(null);
+  const [previewDone,setDone]=useState<Letter[]|null>(null);
   const advancing=useRef<number|null>(null);
+  const done=onSubmit?result:previewDone;
   const q=model.questions[index];
   const last=index===model.questions.length-1;
   return <View testID="kindness-quiz" style={s.body}>
@@ -39,17 +40,18 @@ export default function KindnessQuiz({onBack}:{onBack:()=>void}) {
         </View>;
       })}
       <Text style={s.copy}>这是自我观察练习，不是经验证的心理量表或诊断，不能替代专业帮助。</Text>
-      <Choice label="再测一次" id="kindness-retake" press={()=>{advancing.current=null;setAnswers(model.questions.map(()=>null));setIndex(0);setDone(null);}}/>
+      {!onSubmit&&<Choice label="再测一次" id="kindness-retake" press={()=>{advancing.current=null;setAnswers(model.questions.map(()=>null));setIndex(0);setDone(null);}}/>}
     </> : <>
       <Text accessibilityLiveRegion="polite" testID="kindness-progress" style={s.kicker}>{index+1} / {model.questions.length}</Text>
       <Text style={s.copy}>选最接近你第一反应的那一项。</Text>
       <Text accessibilityRole="header" style={s.resultTitle}>{q[0]}</Text>
       {model.options.map((option,i)=><Choice key={option} label={q[i+1]} id={'kindness-answer-'+option}
         selected={answers[index]===option} press={()=>setAnswers(current=>current.map((value,j)=>j===index?option:value))}/>)}
-      <Choice label={last?'查看结果':'下一题'} id="kindness-next" solid disabled={!answers[index]} press={()=>{
+      <Choice label={last?'查看结果':'下一题'} id="kindness-next" solid disabled={busy||!answers[index]} press={()=>{
         if(!answers[index]||advancing.current===index)return;
+        if(last&&onSubmit){onSubmit(answers as Letter[]);return;}
         advancing.current=index;
-        if(last){const result=model.grade(answers);if(result)setDone(result);}
+        if(last){const graded=model.grade(answers);if(graded)setDone(graded);}
         else setIndex(index+1);
       }}/>
       {index>0&&<Choice label="上一题" id="kindness-prev" press={()=>{advancing.current=null;setIndex(index-1);}}/>}

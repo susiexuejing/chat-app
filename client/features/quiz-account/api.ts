@@ -1,6 +1,8 @@
 export type QuizChoice = {id:string;option:'A'|'B'};
 export type QuizReport = {id:string;type:string|null;sides:{dimension:string;preferred:string|null;scores:[number,number]}[]};
-export type QuizReply = {status:string;challengeId?:string;report?:QuizReport|null};
+export type KindnessLetter='A'|'B'|'C'|'D';
+export type KindnessReport={id:string;winners:KindnessLetter[];createdAt:string};
+export type QuizReply = {status:string;challengeId?:string;report?:QuizReport|null;kindnessReport?:KindnessReport;kindnessHistory?:KindnessReport[]};
 
 const OFFLINE_ENDPOINT='/ceshi/api/v1/quiz-account/';
 const PUBLIC_ENDPOINT='/ceshi/api/auth/v1/';
@@ -21,6 +23,7 @@ const routeStatus:Record<string,ReadonlySet<string>>={
   challenge:new Set(['pending','not-verified','consent-required','try-again']),
   verify:new Set(['verified','not-verified','consent-required','try-again']),
   result:new Set(['signed-in','saved','login-required','invalid-submission','submission-conflict','try-again']),
+  'kindness-result':new Set(['signed-in','saved','login-required','invalid-submission','submission-conflict','try-again']),
   logout:new Set(['signed-out','try-again']),
 };
 
@@ -34,6 +37,13 @@ function isReport(r: QuizReport | null | undefined): r is QuizReport {
       return Number.isInteger(a)&&Number.isInteger(b)&&a>=0&&b>=0&&a+b===total &&
         s.preferred===(a===b?null:a>b?dim[0]:dim[1]);
     }) && r.type===(r.sides.some(x=>x.preferred===null)?null:r.sides.map(x=>x.preferred).join(''));
+}
+
+function isKindnessReport(r:KindnessReport|undefined):r is KindnessReport {
+  return !!r&&typeof r.id==='string'&&/^[1-9]\d*$/.test(r.id)&&Array.isArray(r.winners)&&
+    r.winners.every(letter=>typeof letter==='string'&&/^[ABCD]$/.test(letter))&&
+    /^(?:[ABCD]|AB|AC|AD|BC|BD|CD)$/.test(r.winners.join(''))&&
+    typeof r.createdAt==='string'&&Number.isFinite(Date.parse(r.createdAt));
 }
 
 async function request(route:string, body?:object):Promise<QuizReply> {
@@ -66,7 +76,12 @@ async function request(route:string, body?:object):Promise<QuizReply> {
     });
     const r=await response.json() as QuizReply;
     if (!r || !routeStatus[route]?.has(r.status)) return {status:'try-again'};
-    if (r.status==='login-required' && (route!=='result' || response.status!==401)) return {status:'try-again'};
+    if (r.status==='login-required' && (!['result','kindness-result'].includes(route) || response.status!==401)) return {status:'try-again'};
+    if(route==='kindness-result'){
+      if(r.status==='saved')return response.ok&&isKindnessReport(r.kindnessReport)?{status:r.status,kindnessReport:r.kindnessReport}:{status:'try-again'};
+      if(r.status==='signed-in')return response.ok&&Array.isArray(r.kindnessHistory)&&r.kindnessHistory.length<=50&&r.kindnessHistory.every(isKindnessReport)?{status:r.status,kindnessHistory:r.kindnessHistory}:{status:'try-again'};
+      return {status:r.status};
+    }
     if (r.status==='pending' && (!response.ok||typeof r.challengeId!=='string'||!(/^[a-f0-9]{32}$/.test(r.challengeId)))) return {status:'try-again'};
     if (r.status==='saved' && (!response.ok||!isReport(r.report))) return {status:'try-again'};
     if (r.status==='signed-in' && (!response.ok || !(r.report===null||isReport(r.report)))) return {status:'try-again'};
@@ -87,6 +102,8 @@ export const quizAccount={
     ? request('verify',{phone,code,challengeId,consent}) : Promise.resolve({status:'not-verified'}),
   save:(payload:{submissionId:string;choices:ReadonlyArray<QuizChoice>})=>request('result',payload),
   read:()=>request('result'),
+  saveKindness:(payload:{submissionId:string;answers:KindnessLetter[]})=>request('kindness-result',payload),
+  readKindness:()=>request('kindness-result'),
   logout:()=>request('logout',{}),
 };
 

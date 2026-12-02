@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Screen } from '@/components/Screen';
 import KindnessQuiz from '@/features/kindness-quiz/KindnessQuiz';
+import type { KindnessLetter, KindnessReport } from '@/features/quiz-account/api';
 import { createQuizRequestId, isQuizAuthPhoneAllowed, noSmsQuizPreview, protectedQuizAccountDev, publicQuizAccountReal, quizAccount } from '@/features/quiz-account/api';
 import { presentQuizDimension } from '@/features/quiz-account/report-interpretation';
 import { clearQuizReportVeil, useReportVisibility } from '@/features/quiz-account/useReportVisibility';
@@ -60,6 +61,11 @@ export default function QuizAccountOfflineScreen({
   const [questionIndex,setQuestionIndex]=useState(0);
   const [intro,setIntro]=useState(false);
   const [kindness,setKindness]=useState(false);
+  const [kindnessResult,setKindnessResult]=useState<KindnessReport|null>(null);
+  const [kindnessHistory,setKindnessHistory]=useState<KindnessReport[]|null>(null);
+  const [kindnessLogin,setKindnessLogin]=useState<'result'|'history'|null>(null);
+  const kindnessSaveUnconfirmed=useRef(false);
+  const kindnessPending=useRef<{submissionId:string;answers:KindnessLetter[]}|null>(null);
   const [masked,setMasked]=useState(true);
   const maskedRef=useRef(true);
   const hiddenEpoch=useRef(0);
@@ -88,6 +94,8 @@ export default function QuizAccountOfflineScreen({
   const end=()=>{busyRef.current=false;setBusy(false);};
   const mask=()=>{
     hiddenEpoch.current++;
+    if(kindnessResult||kindnessHistory!==null){setKindness(false);kindnessPending.current=null;kindnessSaveUnconfirmed.current=false;}
+    setKindnessResult(null);setKindnessHistory(null);
     maskedRef.current=true;setMasked(true);
     if(typeof document!=='undefined') document.documentElement.dataset.efQuizReportMasked='1';
   };
@@ -134,7 +142,7 @@ export default function QuizAccountOfflineScreen({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[restoreAfterStandalone]);
   useReportVisibility({
-    hasProtectedReport:!!state.savedReport,
+    hasProtectedReport:!!state.savedReport||!!kindnessResult||kindnessHistory!==null,
     onHide:mask,
     onResume:()=>{if(maskedRef.current&&stateRef.current.view==='report')void requestRead(true);},
   });
@@ -176,9 +184,54 @@ export default function QuizAccountOfflineScreen({
     }catch{setNotice('未能确认验证码发送。本页不会自动重发。');}
     finally{end();}
   };
+  const finishKindness=async(intent:'result'|'history', afterVerify=false)=>{
+    if(!publicQuizAccountReal||logoutUnconfirmed||!begin())return;
+    setNotice('');
+    const epoch=hiddenEpoch.current;
+    try {
+      const pending=kindnessPending.current;
+      let r;
+      if(intent==='result'&&pending){
+        if(!afterVerify&&!stateRef.current.signedIn){
+          r=await quizAccount.readKindness();
+          if(epoch!==hiddenEpoch.current)return;
+          if(r.status==='signed-in')r=await quizAccount.saveKindness(pending);
+        }else r=await quizAccount.saveKindness(pending);
+      }else r=await quizAccount.readKindness();
+      if(intent==='result'&&r.status==='try-again'&&(afterVerify||stateRef.current.signedIn))kindnessSaveUnconfirmed.current=true;
+      if(epoch!==hiddenEpoch.current||typeof document!=='undefined'&&document.visibilityState==='hidden')return;
+      if(r.status==='login-required'){
+        mask();setModel({...ctl.initialState(),sequence:stateRef.current.sequence});
+        if(intent==='result'&&kindnessSaveUnconfirmed.current){
+          kindnessPending.current=null;kindnessSaveUnconfirmed.current=false;setKindness(false);
+          setNotice('未能确认保存。请用原手机号登录，先查看历史结果。');return;
+        }
+        if(afterVerify){setNotice('未能确认登录。请重新打开登录后再试。');return;}
+        resetLogin();setKindnessLogin(intent);
+      }else if(intent==='result'&&r.status==='saved'&&r.kindnessReport){
+        if(!stateRef.current.signedIn)setModel({...ctl.initialState({signedIn:true,savedReport:null}),sequence:stateRef.current.sequence});
+        reveal(epoch);kindnessSaveUnconfirmed.current=false;setKindnessHistory(null);setKindnessResult(r.kindnessReport);
+      }else if(intent==='history'&&r.status==='signed-in'&&r.kindnessHistory){
+        if(!stateRef.current.signedIn)setModel({...ctl.initialState({signedIn:true,savedReport:null}),sequence:stateRef.current.sequence});
+        reveal(epoch);setKindnessResult(null);setKindnessHistory(r.kindnessHistory);
+      }else setNotice('暂时无法读取或保存结果。请重试，本次答案仍保留。');
+    }finally{end();}
+  };
+  const submitKindness=(answers:KindnessLetter[])=>{
+    if(busyRef.current||logoutUnconfirmed)return;
+    try{
+      if(kindnessPending.current?.answers.join('')!==answers.join(''))kindnessPending.current={submissionId:createQuizRequestId(),answers};
+      void finishKindness('result');
+    }catch{setNotice('无法准备提交，请重试。');}
+  };
+  const exitKindness=()=>{
+    if(busyRef.current)return;
+    kindnessPending.current=null;kindnessSaveUnconfirmed.current=false;setKindness(false);setKindnessResult(null);setKindnessHistory(null);setNotice('');
+  };
   const verify=async()=>{
     if(!challenge||!/^\d{6}$/.test(code)||!consent||verifyTried||!begin())return;
     let nextSave:Effect|null=null;
+    let nextKindness:typeof kindnessLogin=null;
     setVerifyTried(true);setNotice('');
     try{
       const r=await quizAccount.verify(challenge.phone,code,challenge.id,consent);
@@ -189,6 +242,9 @@ export default function QuizAccountOfflineScreen({
       resetLogin();
       if(standalone&&onStandaloneComplete){
         onStandaloneComplete();
+      }else if(kindnessLogin){
+        nextKindness=kindnessLogin;setKindnessLogin(null);
+        if(!stateRef.current.signedIn)adoptRead(null,hiddenEpoch.current,false);
       }else if(returning){
         setReturning(false);
         const epoch=hiddenEpoch.current;
@@ -205,17 +261,19 @@ export default function QuizAccountOfflineScreen({
     }catch{setCode('');setNotice('核验或读取尚未确认，请返回再试。');}
     finally{end();}
     if(nextSave)void performSave(nextSave);
+    if(nextKindness)void finishKindness(nextKindness,true);
   };
   const cancelLogin=()=>{
     if(busyRef.current)return;
     resetLogin();setNotice('');
     if(standalone&&onStandaloneCancel){onStandaloneCancel();return;}
+    if(kindnessLogin){setKindnessLogin(null);return;}
     setReturning(false);
     apply({type:'cancel-login'});
   };
   const logout=async()=>{
     if(!begin())return;
-    mask();apply({type:'signed-out'});resetLogin();setReturning(false);setIntro(false);setNotice('');
+    mask();kindnessPending.current=null;kindnessSaveUnconfirmed.current=false;setKindness(false);setKindnessLogin(null);apply({type:'signed-out'});resetLogin();setReturning(false);setIntro(false);setNotice('');
     try{
       const r=await quizAccount.logout();
       setLogoutUnconfirmed(r.status!=='signed-out');
@@ -232,7 +290,7 @@ export default function QuizAccountOfflineScreen({
       {onStandaloneCancel&&<Button label="返回测试列表" action={onStandaloneCancel}/>}
     </View></Screen>;
   }
-  const viewingLogin=returning||state.view==='login';
+  const viewingLogin=returning||state.view==='login'||kindnessLogin!==null;
   const report=!masked&&state.view==='report'?state.savedReport:null;
   const locked=!!state.attempt&&state.attempt.stage!=='rejected';
   const q=questions[questionIndex];
@@ -254,9 +312,12 @@ export default function QuizAccountOfflineScreen({
   return <Screen backgroundColor="#faf9f3"><View style={styles.page}>
     <Text style={styles.kicker}>{noSmsQuizPreview?'EmotionFlow · DEV 测试预览':publicQuizAccountReal?'EmotionFlow · 测试':protectedQuizAccountDev?'EmotionFlow · 受保护 DEV 合成验收':'EmotionFlow · 本机离线验收'}</Text>
     {noSmsQuizPreview&&<Text testID="EF_QUIZ_EXISTING_DEV_CESHI_BUILD" accessibilityLabel="DEV 测试预览：https://dev.douhaoyu.cn。无需登录，不发送短信，不保存报告。" style={styles.copy}>测试预览：无需登录，不发送短信，不保存报告。</Text>}
-    {kindness ? <KindnessQuiz onBack={()=>setKindness(false)}/> : viewingLogin ? <>
-      <Text accessibilityRole="header" style={styles.heading}>{returning?'登录 / 注册':'测试已完成'}</Text>
-      <Text style={styles.copy}>{returning?'不用先做测试。新手机号首次验证成功即注册，已有账号会直接登录。':'验证后查看并保存本次答卷。取消不会丢失答案。'}</Text>
+    {kindness && <View nativeID={kindnessResult?'ef-quiz-protected-report':undefined} style={viewingLogin?{display:'none'}:undefined}>
+      <KindnessQuiz onBack={exitKindness} onSubmit={publicQuizAccountReal?submitKindness:undefined} result={kindnessResult?.winners} busy={busy}/>
+    </View>}
+    {kindness&&!viewingLogin ? null : viewingLogin ? <>
+      <Text accessibilityRole="header" style={styles.heading}>{returning||kindnessLogin==='history'?'登录 / 注册':'测试已完成'}</Text>
+      <Text style={styles.copy}>{kindnessLogin==='history'?'登录后查看该账号的历史结果。':returning?'不用先做测试。新手机号首次验证成功即注册，已有账号会直接登录。':'验证后查看并保存本次结果。取消不会丢失答案。'}</Text>
       <Text style={styles.copy}>{publicQuizAccountReal?'答题不需要手机号。只有你主动获取验证码时，才会提交手机号用于登录验证。':protectedQuizAccountDev?'仅供获准测试人员使用指定合成身份，请勿输入真实手机号。本验收不发真实短信。':'仅使用本机演示身份。此候选不连真实短信服务。'}</Text>
       <Text style={styles.copy}>{publicQuizAccountReal?'验证码请勿转发。新手机号首次验证成功后会创建账号，报告保存到该账号。':protectedQuizAccountDev?'指定测试号码仅用于模拟验证。首次验证成功会在临时测试环境创建演示账号。':'手机号只用于本机验证。首次验证成功会创建本机演示账号。'}</Text>
       <TextInput accessibilityLabel="中国大陆手机号" testID="quiz-account-phone"
@@ -272,10 +333,15 @@ export default function QuizAccountOfflineScreen({
       </View>
       {challenge&&!publicQuizAccountReal&&consentControl}
       {challenge&&!publicQuizAccountReal&&<Text style={styles.copy}>{protectedQuizAccountDev?'仅用于受保护测试环境合成验收，不代表正式用户协议或隐私政策。请勿使用真实手机号。':'仅用于本机流程验收，不代表正式用户协议或隐私政策。请勿使用真实手机号。'}</Text>}
-      <Button label={returning?'继续':'继续查看结果'} testID="quiz-account-verify" action={()=>void verify()}
+      <Button label={returning?'继续':kindnessLogin==='history'?'继续查看历史结果':'继续查看结果'} testID="quiz-account-verify" action={()=>void verify()}
         disabled={!challenge||busy||verifyTried||!consent||!/^\d{6}$/.test(code)}/>
-      <Button label={returning?'返回测试首页':'返回修改答案'} testID="quiz-account-cancel-login" action={cancelLogin} secondary disabled={busy}/>
-    </> : state.view==='list' ? <>
+      <Button label={returning||kindnessLogin==='history'?'返回测试列表':'返回修改答案'} testID="quiz-account-cancel-login" action={cancelLogin} secondary disabled={busy}/>
+    </> : kindnessHistory!==null ? <View nativeID="ef-quiz-protected-report" style={styles.catalog}>
+      <Text accessibilityRole="header" style={styles.heading}>历史结果：你是哪种懂事</Text>
+      {kindnessHistory.length===0&&<Text style={styles.copy}>这个账号还没有已保存的五题测试结果。</Text>}
+      {kindnessHistory.map(item=><Button key={item.id} label={new Date(item.createdAt).toLocaleString('zh-CN')+' · 查看结果'} action={()=>{setKindnessResult(item);setKindness(true);}} secondary/>)}
+      <Button label="返回测试列表" action={exitKindness} secondary/>
+    </View> : state.view==='list' ? <>
       {intro ? <>
         <Text accessibilityRole="header" style={styles.heading}>测试说明</Text>
         <Text style={styles.copy}>93 道二选一题。没有标准答案，请选择更接近你的选项。</Text>
@@ -296,6 +362,7 @@ export default function QuizAccountOfflineScreen({
         <View style={styles.card} testID="quiz-kindness-card">
           <Text accessibilityRole="header" style={styles.question}>你是哪种懂事</Text>
           <Text style={styles.copy}>5 题 · 约 30 秒 · 看看你在人际关系里的第一反应</Text>
+          {publicQuizAccountReal&&<Button label="历史结果" testID="quiz-kindness-history" action={()=>void finishKindness('history')} secondary disabled={busy||logoutUnconfirmed}/>}
           <Button label="开始 5 题测试" testID="quiz-kindness-start" action={()=>{setNotice('');setKindness(true);}} disabled={busy}/>
         </View>
       </View>}
@@ -339,8 +406,8 @@ export default function QuizAccountOfflineScreen({
       </View> : <Button label="重新确认登录并回看" action={()=>void requestRead()} disabled={busy} testID="quiz-account-report-refresh"/>}
       <Button label="重新测试" action={start} secondary disabled={busy||!report} testID="quiz-account-retake"/>
     </>}
-    {!kindness&&!!displayNotice&&<Text accessibilityRole="alert" style={styles.notice}>{displayNotice}</Text>}
-    {!kindness&&!viewingLogin&&(state.signedIn||logoutUnconfirmed)&&<Button label={logoutUnconfirmed?'重试退出':'退出登录'} testID="quiz-account-logout"
+    {!!displayNotice&&<Text accessibilityRole="alert" style={styles.notice}>{displayNotice}</Text>}
+    {!viewingLogin&&(state.signedIn||logoutUnconfirmed)&&<Button label={logoutUnconfirmed?'重试退出':'退出登录'} testID="quiz-account-logout"
       action={()=>void logout()} secondary disabled={busy}/>}
   </View></Screen>;
 }
