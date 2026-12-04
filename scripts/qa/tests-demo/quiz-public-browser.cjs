@@ -321,6 +321,31 @@ async function main() {
     await p.getByTestId('kindness-result-A').waitFor();
     await p.getByTestId('kindness-result-B').waitFor();
     assert.deepEqual(requests,['POST challenge','POST verify','GET result','GET result','GET kindness-result']);
+    // Model returning to a page restored by the browser, not a real device switch.
+    const returnFromInterruption = () => p.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true}));
+      window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}));
+    });
+    const reopenCue = p.getByText('为了保护隐私，已隐藏五题测试记录。可在「你是哪种懂事」卡片点击「历史结果」继续查看。',{exact:true});
+    for (const protectedView of ['report','history']) {
+      phase = 'kindness-foreground-after-' + protectedView;
+      if (protectedView === 'history') {
+        await p.getByTestId('quiz-kindness-history').click();
+        await p.getByRole('heading',{name:'历史结果：你是哪种懂事'}).waitFor();
+      }
+      requests.length=0;
+      await returnFromInterruption();
+      await p.getByRole('heading',{name:'测试列表',exact:true}).waitFor();
+      await reopenCue.waitFor();
+      assert.equal(await p.getByTestId('kindness-result-A').count(),0);
+      assert.equal(await p.getByRole('heading',{name:'历史结果：你是哪种懂事'}).count(),0);
+      assert.deepEqual(requests,[]);
+      await p.getByTestId('quiz-kindness-history').click();
+      await savedKindness.click();
+      await p.getByTestId('kindness-result-A').waitFor();
+      await p.getByTestId('kindness-result-B').waitFor();
+      assert.deepEqual(requests,['GET kindness-result']);
+    }
     assert.equal(kindnessWrites.length,2);
     assert.equal(kindnessByAccount.get(testPhone).length,1);
     assert.deepEqual(unexpected,[]);
