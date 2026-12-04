@@ -328,8 +328,9 @@ async function main() {
     });
     const reopenCue = p.getByText('为了保护隐私，已隐藏五题测试记录。可在「你是哪种懂事」卡片点击「历史结果」继续查看。',{exact:true});
     for (const protectedView of ['report','history']) {
-      phase = 'kindness-foreground-after-' + protectedView;
+      phase = 'browser-integrity';
       if (protectedView === 'history') {
+        await p.getByTestId('kindness-return').click();
         await p.getByTestId('quiz-kindness-history').click();
         await p.getByRole('heading',{name:'历史结果：你是哪种懂事'}).waitFor();
       }
@@ -350,7 +351,7 @@ async function main() {
     assert.equal(kindnessByAccount.get(testPhone).length,1);
     assert.deepEqual(unexpected,[]);
     assert.deepEqual(errors,[]);
-    console.log('Public client browser contract: PASS; standalone registration/login without a quiz write, 93 mixed choices, EI tie, four interpretations retained on same-account readback; five-question save retry recovers one report without another SMS, then same-account history works and a different account sees an empty history; no DEV/real SMS/backend tested.');
+    console.log('Public client browser contract: PASS; standalone registration/login without a quiz write, 93 mixed choices, EI tie, four interpretations retained on same-account readback; five-question save retry recovers one report without another SMS, then same-account history works, a different account sees an empty history, and browser restoration hides report/history with a read-only reopening path; no DEV/real SMS/backend tested.');
   } finally { await browser.close(); }
 }
 main().catch(error => {
