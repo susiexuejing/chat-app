@@ -224,7 +224,7 @@ async function main() {
     await el('phone').waitFor();
     assert.deepEqual(requests,['POST challenge','POST verify','POST result','POST logout','GET result']);
     await login();
-    await p.getByText('已登录。可开始测试或回看报告。',{exact:true}).waitFor();
+    await p.getByText('已登录。可开始测试，也可在对应的测试卡片查看已保存结果。',{exact:true}).waitFor();
     await el('report').waitFor({state:'hidden'});
     assert.equal(accounts.size,1);
     assert.equal(accounts.get(testPhone),firstAccount);
