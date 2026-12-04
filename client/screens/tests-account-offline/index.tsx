@@ -111,7 +111,7 @@ export default function QuizAccountOfflineScreen({
     const m={...ctl.initialState({signedIn:true,savedReport:report}),sequence:previous.sequence};
     setModel(openReport&&report?ctl.transition(m,{type:'view-saved'}).state:m);
     if(openReport&&report)reveal(epoch);
-    else if(!openReport)setNotice(report?'已登录。可开始测试或回看报告。':'已登录。还没有测试报告，可以开始测试。');
+    else if(!openReport)setNotice('已登录。可开始测试，也可在对应的测试卡片查看已保存结果。');
     else setNotice('这个账号还没有已保存的报告。');
   };
   const requestRead=async(automatic=false, showReport=true)=>{
