@@ -143,7 +143,12 @@ export default function QuizAccountOfflineScreen({
   },[restoreAfterStandalone]);
   useReportVisibility({
     hasProtectedReport:!!state.savedReport||!!kindnessResult||kindnessHistory!==null,
-    onHide:mask,
+    onHide:()=>{
+      if(kindnessResult||kindnessHistory!==null){
+        setNotice('为了保护隐私，已隐藏五题测试记录。可在「你是哪种懂事」卡片点击「历史结果」继续查看。');
+      }
+      mask();
+    },
     onResume:()=>{if(maskedRef.current&&stateRef.current.view==='report')void requestRead(true);},
   });
 
