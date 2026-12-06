@@ -1,3 +1,4 @@
+import {readStandingDevPlan} from './standing-plan.mjs';
 import {getEcsSmsCredentials} from './ecs-credentials.mjs';
 import './dev-sms-lease.test.mjs';
 import './daily-sms-budget.test.mjs';
@@ -331,4 +332,54 @@ test('approved metadata adapter uses token and refuses any other role before cre
   seen.length=0;
   await assert.rejects(getEcsSmsCredentials(loader('unexpected-fixture-role'),()=>now),/unavailable or expired/);
   assert.equal(seen.length,2);
+});
+
+test('standing DEV: independent one-day plan, one recipient, three sends and timed QA preserved',async(t)=>{
+  const db=new PGlite();
+  t.after(async()=>db.close());
+  await db.exec('CREATE ROLE ef_quiz_account_qa_runtime;');
+  for(const migration of ['migration.candidate.sql','kindness-history.candidate.sql','daily-sms-budget.candidate.sql','standing-run-budget.candidate.sql'])
+    await db.exec(await readFile(new URL('./'+migration,import.meta.url),'utf8'));
+  let now=Date.now();
+  const from=Math.floor((now+28800000)/86400000)*86400000-28800000;
+  const until=from+86400000;
+  const day=new Date(from+28800000).toISOString().slice(0,10).replaceAll('-','');
+  const original=envAt(now), seed=JSON.parse(original.EF_QUIZ_DEV_QA_PLAN);
+  const plan={from,until,runId:'standing-dev-'+day,release:seed.release,
+    subjects:[{...seed.subjects[0],limit:3}]};
+  assert.equal(readStandingDevPlan(JSON.stringify(plan),()=>now).isActive(),true);
+  assert.throws(()=>readStandingDevPlan(JSON.stringify({...plan,until:until+1}),()=>now),/invalid/);
+  assert.throws(()=>readStandingDevPlan(JSON.stringify({...plan,subjects:seed.subjects}),()=>now),/invalid/);
+  await assert.rejects(db.query(`INSERT INTO ef_quiz_account_dev.run_budget
+    (run_id,release_id,subject_digest,operation,starts_ms,ends_ms,max_calls) VALUES ($1,$2,$3,'send',$4,$5,3)`,
+    ['qa-legacy-long',plan.release,plan.subjects[0].digest,from,until]),/check constraint/);
+  for(const op of ['send','verify'])await db.query(`INSERT INTO ef_quiz_account_dev.run_budget
+    (run_id,release_id,subject_digest,operation,starts_ms,ends_ms,max_calls) VALUES ($1,$2,$3,$4,$5,$6,3)`,
+    [plan.runId,plan.release,plan.subjects[0].digest,op,from,until]);
+  await db.exec('SET ROLE ef_quiz_account_qa_runtime');
+  const env={...original,EF_QUIZ_ACCOUNT_MODE:'standing-dev',EF_QUIZ_DEV_DAILY_SMS_BUDGET:'1',
+    EF_QUIZ_PNVS_SOURCE:'ecs-role',EF_QUIZ_DEV_STANDING_PLAN:JSON.stringify(plan)};
+  delete env.EF_QUIZ_DEV_QA_PLAN;
+  for(const k of ['ID','SECRET','TOKEN'])delete env['EF_QUIZ_PNVS_STS_'+k];
+  const {EF_QUIZ_PNVS_STS_ID:keyId,EF_QUIZ_PNVS_STS_SECRET:keySecret,EF_QUIZ_PNVS_STS_TOKEN:token}=original;
+  let sent=0,leases=0;
+  const runtime=await createPublicQuizRuntime({
+    env,now:()=>now,connect:async()=>({query:(q,args)=>q.includes('current_database()')?Promise.resolve({rows:[{ready:true}]}):db.query(q,args),end:async()=>{}}),
+    loadRoleLease:async()=>{leases++;return {keyId,keySecret,token,expiresAt:now+600000};},
+    providerFactory:()=>({send:async({outId})=>{sent++;return {status:'accepted',outId};},verify:async({outId})=>({status:'pass',outId})}),
+  });
+  assert.equal(runtime.enabled,true);
+  assert.equal(leases,0);
+  const send=(phone,extras={})=>runtime.dispatch(req('challenge',{phone,requestId:hex(),consent:true},undefined,extras),true);
+  assert.equal((await send(fixturePhone,{origin:'https://chat.douhaoyu.cn'})).http,403);
+  assert.equal((await send(otherFixture)).http,422);
+  assert.equal(leases,0);
+  for(let i=0;i<3;i++)assert.equal((await send(fixturePhone)).http,200);
+  assert.equal((await send(fixturePhone)).http,422);
+  assert.equal(sent,3);
+  assert.equal(leases,1);
+  now=until;
+  assert.equal((await send(fixturePhone)).http,404);
+  assert.equal(sent,3);
+  await runtime.close();
 });

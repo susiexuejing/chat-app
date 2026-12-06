@@ -8,6 +8,7 @@ import {createAliyunPnvs,isPnvsScheme} from './pnvs.mjs';
 import {withDevDailySmsBudget} from './daily-sms-budget.mjs';
 import {createDevSmsLeaseProvider} from './dev-sms-lease.mjs';
 import {getEcsSmsCredentials} from './ecs-credentials.mjs';
+import {readStandingDevPlan,createStandingPreflight} from './standing-plan.mjs';
 
 const ORIGIN='https://dev.douhaoyu.cn';
 const storage='devAccount';
@@ -41,19 +42,27 @@ async function openPostgres() {
     statement_timeout:1800,query_timeout:2200,application_name:'ef-quiz-account-dev'});
 }
 
-function config(env,now) {
+function config(env,now,standing) {
   if(env.EF_QUIZ_DEV_DAILY_SMS_BUDGET !== undefined && env.EF_QUIZ_DEV_DAILY_SMS_BUDGET !== '1')
     throw new Error('invalid daily SMS budget setting');
   const dailySmsBudget=env.EF_QUIZ_DEV_DAILY_SMS_BUDGET==='1';
-  const planRaw=env.EF_QUIZ_DEV_QA_PLAN;
+  let plan,active;
+  if(standing) {
+    if(!dailySmsBudget || Object.hasOwn(env,'EF_QUIZ_DEV_QA_PLAN'))throw new Error('standing DEV scope mismatch');
+    ({plan,isActive:active}=readStandingDevPlan(env.EF_QUIZ_DEV_STANDING_PLAN,now));
+  } else {
+    if(Object.hasOwn(env,'EF_QUIZ_DEV_STANDING_PLAN'))throw new Error('unexpected standing DEV plan');
+    const planRaw=env.EF_QUIZ_DEV_QA_PLAN;
   if(typeof planRaw!=='string'||planRaw.length>1024)throw new Error('invalid plan');
   const raw=JSON.parse(planRaw);
   if(!raw||Object.keys(raw).length!==planFields.length||planFields.some(k=>!Object.hasOwn(raw,k))||
      !Array.isArray(raw.subjects)||raw.subjects.some(s=>!s||Object.keys(s).length!==2||!Object.hasOwn(s,'digest')||!Object.hasOwn(s,'limit')))
     throw new Error('invalid plan');
   if(dailySmsBudget && raw.subjects.length!==1)throw new Error('daily DEV budget expects one QA recipient');
-  const plan={...raw, enabled:true,environment:'development',origin:ORIGIN,prefix:'/ceshi/'};
-  const active=()=>Number.isSafeInteger(now())&&now()>=plan.from&&now()<plan.until;
+    if(typeof raw.runId==='string'&&raw.runId.startsWith('standing-dev-'))throw new Error('invalid timed DEV plan');
+    plan={...raw, enabled:true,environment:'development',origin:ORIGIN,prefix:'/ceshi/'};
+    active=()=>Number.isSafeInteger(now())&&now()>=plan.from&&now()<plan.until;
+  }
   if(!active()||!valid(env.EF_QUIZ_CONSENT_VERSION,/^dev-qa-[a-z0-9-]{3,50}$/))throw new Error('inactive plan or policy');
   const keyNames=['PHONE','BROWSER','ACCOUNT','SESSION'];
   const values=keyNames.map(k=>env['EF_QUIZ_'+k+'_HMAC']);
@@ -66,7 +75,7 @@ function config(env,now) {
     EF_QUIZ_PNVS_STS_TOKEN: token,
   } = env;
   const providerMode=env.EF_QUIZ_PNVS_SOURCE??'sts-env';
-  if(!['sts-env','ecs-role'].includes(providerMode))throw new Error('unknown SMS credential source');
+  if((standing&&providerMode!=='ecs-role')||!['sts-env','ecs-role'].includes(providerMode))throw new Error('unknown SMS credential source');
   if(providerMode==='ecs-role'&&(!dailySmsBudget||
      ['EF_QUIZ_PNVS_STS_ID','EF_QUIZ_PNVS_STS_SECRET','EF_QUIZ_PNVS_STS_TOKEN'].some(k=>Object.hasOwn(env,k))))
     throw new Error('DEV role requires the approved daily cap and no mixed credentials');
@@ -87,13 +96,16 @@ export async function createPublicQuizRuntime({
   env=process.env, now=Date.now, connect=openPostgres, providerFactory=createAliyunPnvs, loadRoleLease=getEcsSmsCredentials,
 }={}) {
   const off={enabled:false,dispatch:hidden,close:async()=>{}};
-  if(env.EF_QUIZ_ACCOUNT_MODE!=='qa-live-dev')return off;
+  const standing=env.EF_QUIZ_ACCOUNT_MODE==='standing-dev';
+  if(!standing&&env.EF_QUIZ_ACCOUNT_MODE!=='qa-live-dev')return off;
   let db;
   try {
-    const c=config(env,now);
+    const c=config(env,now,standing);
     // Validate the complete plan, including bounds, before opening the DB.
     let reserve;
-    const preflight=createPreflight({plan:c.plan,phoneKey:c.phoneKey,now,reserve:p=>reserve(p)});
+    const preflight=standing
+      ? createStandingPreflight({plan:c.plan,phoneKey:c.phoneKey,isActive:c.active,reserve:p=>reserve(p)})
+      : createPreflight({plan:c.plan,phoneKey:c.phoneKey,now,reserve:p=>reserve(p)});
     db=await connect(target);
     db.on?.('error',()=>{}); // no error or credentials serialized
     const check=await db.query(identitySql,[target.database,target.user]);

@@ -5,6 +5,7 @@ import {dirname} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {TextDecoder} from 'node:util';
+import {readStandingDevPlan} from './standing-plan.mjs';
 
 export const SOCKET='/run/ef-quiz-account-dev/http.sock', FD_NAME='ef-quiz-account-http';
 const BASE='/ceshi/api/auth/v1/', HOST='dev.douhaoyu.cn', ORIGIN='https://'+HOST;
@@ -161,7 +162,9 @@ export async function listenActivated(createRuntime, isActive=()=>false) {
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url) {
   if(process.argv.length!==2)throw new Error('No adapter arguments permitted');
   try {
-    const isActive=dispatchWindow(process.env.EF_QUIZ_DEV_QA_PLAN);
+    const isActive=process.env.EF_QUIZ_ACCOUNT_MODE==='standing-dev'
+      ?readStandingDevPlan(process.env.EF_QUIZ_DEV_STANDING_PLAN).isActive
+      :dispatchWindow(process.env.EF_QUIZ_DEV_QA_PLAN);
     const app=await listenActivated(async()=>{
       const {createPublicQuizRuntime}=await import('./runtime.mjs');
       return createPublicQuizRuntime();
