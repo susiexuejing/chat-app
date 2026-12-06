@@ -17,7 +17,7 @@ function Choice({label,id,press,disabled=false,selected=false,solid=false}:{
     <Text style={[s.controlText,solid&&s.solidText]}>{label}</Text>
   </Pressable>;
 }
-export default function KindnessQuiz({onBack,onSubmit,result=null,busy=false}:{onBack:()=>void;onSubmit?:(answers:Letter[])=>void;result?:Letter[]|null;busy?:boolean}) {
+export default function KindnessQuiz({onBack,onSubmit,result=null,busy=false,backLabel='返回测试列表'}:{onBack:()=>void;backLabel?:string;onSubmit?:(answers:Letter[])=>void;result?:Letter[]|null;busy?:boolean}) {
   const [index,setIndex]=useState(0);
   const [answers,setAnswers]=useState<(Letter|null)[]>(()=>model.questions.map(()=>null));
   const [previewDone,setDone]=useState<Letter[]|null>(null);
@@ -35,8 +35,8 @@ export default function KindnessQuiz({onBack,onSubmit,result=null,busy=false}:{o
         return <View key={letter} testID={'kindness-result-'+letter} style={s.card}>
           <Text accessibilityRole="header" style={s.resultTitle}>{title}</Text>
           <Text style={s.quote}>{lead}</Text>
-          {[behavior,protect,cost].map(line=><Text key={line} style={s.copy}>{line}</Text>)}
           <Text style={s.tip}>一个可以试的小动作：{action}</Text>
+          {[behavior,protect,cost].map(line=><Text key={line} style={s.copy}>{line}</Text>)}
         </View>;
       })}
       <Text style={s.copy}>这是自我观察练习，不是经验证的心理量表或诊断，不能替代专业帮助。</Text>
@@ -56,7 +56,7 @@ export default function KindnessQuiz({onBack,onSubmit,result=null,busy=false}:{o
       }}/>
       {index>0&&<Choice label="上一题" id="kindness-prev" press={()=>{advancing.current=null;setIndex(index-1);}}/>}
     </>}
-    <Choice label="返回测试列表" id="kindness-return" press={onBack}/>
+    <Choice label={backLabel} id="kindness-return" press={onBack}/>
   </View>;
 }
 const s=StyleSheet.create({
