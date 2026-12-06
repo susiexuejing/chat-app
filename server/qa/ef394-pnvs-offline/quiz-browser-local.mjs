@@ -70,7 +70,7 @@ try {
   phase='verify-and-save';
   await selector(p,'phone').fill('13000000000');
   await click(p,'send');
-  await selector(p,'code').fill('');
+  await visible(p,'code');
   counts(1,0);
   const sawHidden=await hold();
   await p.bringToFront();
