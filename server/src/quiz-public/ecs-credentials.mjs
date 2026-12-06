@@ -9,11 +9,11 @@ export async function getEcsSmsCredentials(request=fetch,now=Date.now){
     return r;
   };
   try{
-    const token=(await (await read('/api/token',{
+    const metadataToken=(await (await read('/api/token',{
       method:'PUT',headers:{'X-aliyun-ecs-metadata-token-ttl-seconds':'60'},
     })).text()).trim();
-    if(!token||token.length>4096||/[\r\n]/.test(token))throw new Error();
-    const options={headers:{'X-aliyun-ecs-metadata-token':token}};
+    if(!metadataToken||metadataToken.length>4096||/[\r\n]/.test(metadataToken))throw new Error();
+    const options={headers:{'X-aliyun-ecs-metadata-token':metadataToken}};
     const base='/meta-data/ram/security-credentials/';
     if((await(await read(base,options)).text()).trim()!==role)throw new Error();
     const data=await(await read(base+role,options)).json();
