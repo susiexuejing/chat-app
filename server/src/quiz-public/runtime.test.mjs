@@ -1,3 +1,4 @@
+import {enrollStandingDay,makeStandingDay} from './standing-enroll.mjs';
 import {readStandingDevPlan} from './standing-plan.mjs';
 import {getEcsSmsCredentials} from './ecs-credentials.mjs';
 import './dev-sms-lease.test.mjs';
@@ -382,4 +383,25 @@ test('standing DEV: independent one-day plan, one recipient, three sends and tim
   assert.equal((await send(fixturePhone)).http,404);
   assert.equal(sent,3);
   await runtime.close();
+});
+
+test('standing enrollment is idempotent and never resets spent, revoked or another binding',async(t)=>{
+  const db=new PGlite();
+  t.after(async()=>db.close());
+  await db.exec('CREATE ROLE ef_quiz_account_qa_runtime;');
+  for(const m of ['migration.candidate.sql','standing-run-budget.candidate.sql'])
+    await db.exec(await readFile(new URL('./'+m,import.meta.url),'utf8'));
+  const options={release:'a'.repeat(64),recipientDigest:'b'.repeat(64)};
+  let at=Date.parse('2026-12-06T15:59:59.000Z');
+  assert.equal(makeStandingDay({...options,now:()=>at}).runId,'standing-dev-20261206');
+  at+=1000;
+  assert.equal(makeStandingDay({...options,now:()=>at}).runId,'standing-dev-20261207');
+  const p=await enrollStandingDay(db,options);
+  await db.query("UPDATE ef_quiz_account_dev.run_budget SET spent=2 WHERE run_id=$1 AND operation='send'",[p.runId]);
+  assert.deepEqual(await enrollStandingDay(db,options),p);
+  await assert.rejects(enrollStandingDay(db,{...options,recipientDigest:'c'.repeat(64)}),/already bound/);
+  const {rows}=await db.query("SELECT spent FROM ef_quiz_account_dev.run_budget WHERE run_id=$1 AND operation='send'",[p.runId]);
+  assert.equal(rows[0].spent,2);
+  await db.query("UPDATE ef_quiz_account_dev.run_budget SET revoked=true WHERE run_id=$1",[p.runId]);
+  await assert.rejects(enrollStandingDay(db,options),/revoked/);
 });
