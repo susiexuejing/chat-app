@@ -14,6 +14,5 @@ ALTER TABLE ef_quiz_account_dev.run_budget
   );
 CREATE UNIQUE INDEX run_budget_standing_scope_once
   ON ef_quiz_account_dev.run_budget (run_id, operation)
-  WHERE run_id ~ '^standing-dev-[0-9]{8}
-;
+  WHERE run_id ~ '^standing-dev-[0-9]{8}$';
 COMMIT;
