@@ -1,3 +1,4 @@
+import './dev-sms-lease.test.mjs';
 import './daily-sms-budget.test.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
