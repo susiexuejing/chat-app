@@ -1,3 +1,4 @@
+import {getEcsSmsCredentials} from './ecs-credentials.mjs';
 import './dev-sms-lease.test.mjs';
 import './daily-sms-budget.test.mjs';
 import test from 'node:test';
@@ -262,9 +263,15 @@ test('DEV daily cap persists across approved windows and does not block saved hi
     await db.query('INSERT INTO ef_quiz_account_dev.run_budget (run_id,release_id,subject_digest,operation,starts_ms,ends_ms,max_calls) VALUES ($1,$2,$3,$4,$5,$6,$7)',
       [plan.runId,plan.release,plan.subjects[0].digest,operation,plan.from,plan.until,2]);
   await db.exec('SET ROLE ef_quiz_account_qa_runtime');
-  let sent=0,verified=0;
+  let sent=0,verified=0,leaseReads=0;
+  const credentials=envAt(now);
   const open=env=>createPublicQuizRuntime({
     env,now:()=>now,
+    loadRoleLease:async()=>{
+      leaseReads++;
+      return {expiresAt:now+600000,keyId:credentials.EF_QUIZ_PNVS_STS_ID,
+        keySecret:credentials.EF_QUIZ_PNVS_STS_SECRET,token:credentials.EF_QUIZ_PNVS_STS_TOKEN};
+    },
     connect:async()=>({query:(q,args)=>q.includes('current_database()')?Promise.resolve({rows:[{ready:true}]}):db.query(q,args),end:async()=>{}}),
     providerFactory:()=>({
       send:async({outId})=>{sent++;return {status:'accepted',outId};},
@@ -289,8 +296,11 @@ test('DEV daily cap persists across approved windows and does not block saved hi
   assert.equal(sent,2);
   await first.close();
 
-  const second=await open(qaWindows[1].env);
+  const roleEnv={...qaWindows[1].env,EF_QUIZ_PNVS_SOURCE:'ecs-role'};
+  for(const key of ['ID','SECRET','TOKEN'])delete roleEnv['EF_QUIZ_PNVS_STS_'+key];
+  const second=await open(roleEnv);
   assert.equal(second.enabled,true);
+  assert.equal(leaseReads,0,'start should not fetch credentials');
   const last=await challenge(second);
   assert.equal(last.http,200);
   assert.equal((await challenge(second)).http,422);
@@ -301,5 +311,24 @@ test('DEV daily cap persists across approved windows and does not block saved hi
   assert.equal(history.http,200,'existing session can still load history at cap');
   assert.deepEqual(history.body.kindnessHistory.map(r=>r.id),[saved.body.kindnessReport.id]);
   assert.equal(verified,2);
+  assert.equal(leaseReads,1,'reuse only the valid scoped temporary credential');
   await second.close();
+});
+
+test('approved metadata adapter uses token and refuses any other role before credentials',async()=>{
+  const now=100000, seen=[];
+  const input={Code:'Success',Expiration:new Date(now+600000).toISOString(),AccessKeyId:'fixture-a',AccessKeySecret:'fixture-b',SecurityToken:'fixture-c'};
+  const loader=role=>async(url,options)=>{
+    seen.push([url,options]);assert.equal(options.redirect,'error');
+    if(url.endsWith('/api/token')){assert.equal(options.method,'PUT');return new Response('fixture-token');}
+    assert.equal(options.headers['X-aliyun-ecs-metadata-token'],'fixture-token');
+    if(url.endsWith('/security-credentials/'))return new Response(role);
+    assert.ok(url.endsWith('/ef397-dev-ecs-sms'));
+    return Response.json(input);
+  };
+  assert.equal((await getEcsSmsCredentials(loader('ef397-dev-ecs-sms'),()=>now)).expiresAt,now+600000);
+  assert.equal(seen.length,3);
+  seen.length=0;
+  await assert.rejects(getEcsSmsCredentials(loader('unexpected-fixture-role'),()=>now),/unavailable or expired/);
+  assert.equal(seen.length,2);
 });

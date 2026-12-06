@@ -6,6 +6,8 @@ import {createDevAccountTransport} from '../../qa/ef394-pnvs-offline/quiz-http-o
 import {approvedBankRevision,approvedScore} from '../../qa/ef394-pnvs-offline/approved-quiz93.mjs';
 import {createAliyunPnvs,isPnvsScheme} from './pnvs.mjs';
 import {withDevDailySmsBudget} from './daily-sms-budget.mjs';
+import {createDevSmsLeaseProvider} from './dev-sms-lease.mjs';
+import {getEcsSmsCredentials} from './ecs-credentials.mjs';
 
 const ORIGIN='https://dev.douhaoyu.cn';
 const storage='devAccount';
@@ -63,12 +65,18 @@ function config(env,now) {
     EF_QUIZ_PNVS_STS_SECRET: keySecret,
     EF_QUIZ_PNVS_STS_TOKEN: token,
   } = env;
+  const providerMode=env.EF_QUIZ_PNVS_SOURCE??'sts-env';
+  if(!['sts-env','ecs-role'].includes(providerMode))throw new Error('unknown SMS credential source');
+  if(providerMode==='ecs-role'&&(!dailySmsBudget||
+     ['EF_QUIZ_PNVS_STS_ID','EF_QUIZ_PNVS_STS_SECRET','EF_QUIZ_PNVS_STS_TOKEN'].some(k=>Object.hasOwn(env,k))))
+    throw new Error('DEV role requires the approved daily cap and no mixed credentials');
   const scheme=env.EF_QUIZ_PNVS_SCHEME,sign=env.EF_QUIZ_PNVS_SIGN,template=env.EF_QUIZ_PNVS_TEMPLATE;
-  if(!valid(keyId,providerKeyId)||!valid(keySecret,/^[a-zA-Z0-9/+_=.-]{16,256}$/)||
-     !valid(token,/^[a-zA-Z0-9/+_=.-]{32,4096}$/)||
+  if(providerMode==='sts-env'&&(!valid(keyId,providerKeyId)||!valid(keySecret,/^[a-zA-Z0-9/+_=.-]{16,256}$/)||
+     !valid(token,/^[a-zA-Z0-9/+_=.-]{32,4096}$/)))throw new Error('invalid temporary SMS credentials');
+  if(
      !Object.hasOwn(env,'EF_QUIZ_PNVS_SCHEME')||!isPnvsScheme(scheme)||!valid(sign,/^[^\p{C}\s][^\p{C}]{0,63}$/u)||
      !valid(template,/^[A-Za-z0-9_]{4,64}$/))throw new Error('invalid provider configuration');
-  return {plan,active,dailySmsBudget,phoneKey,browserKey,accountKey,sessionKey,consentVersion:env.EF_QUIZ_CONSENT_VERSION,
+  return {plan,active,dailySmsBudget,providerMode,phoneKey,browserKey,accountKey,sessionKey,consentVersion:env.EF_QUIZ_CONSENT_VERSION,
     pnvs:{keyId,keySecret,token,scheme,sign,template,active}};
 }
 
@@ -76,7 +84,7 @@ function config(env,now) {
 // A dedicated reviewed Unix-only ingress must supply the second boolean from
 // its own transport boundary, not from forwarded/client headers.
 export async function createPublicQuizRuntime({
-  env=process.env, now=Date.now, connect=openPostgres, providerFactory=createAliyunPnvs,
+  env=process.env, now=Date.now, connect=openPostgres, providerFactory=createAliyunPnvs, loadRoleLease=getEcsSmsCredentials,
 }={}) {
   const off={enabled:false,dispatch:hidden,close:async()=>{}};
   if(env.EF_QUIZ_ACCOUNT_MODE!=='qa-live-dev')return off;
@@ -105,7 +113,15 @@ export async function createPublicQuizRuntime({
         return subjects.some(s=>timingSafeEqual(s,digest));
       } catch {return false;}
     };
-    const upstream=c.active()?providerFactory(c.pnvs):null;
+    const upstream=!c.active()?null:c.providerMode==='ecs-role'?createDevSmsLeaseProvider({
+      now,isActive:c.active,
+      readLease:async()=>{
+        const {expiresAt,keyId,keySecret,token}=await loadRoleLease(undefined,now);
+        if(!valid(keyId,providerKeyId)||!valid(keySecret,/^[a-zA-Z0-9/+_=.-]{16,256}$/)||
+           !valid(token,/^[a-zA-Z0-9/+_=.-]{32,4096}$/))throw new Error('invalid role lease');
+        return {expiresAt,credentials:{...c.pnvs,keyId,keySecret,token}};
+      },createProvider:providerFactory,
+    }):providerFactory(c.pnvs);
     if(!upstream)throw new Error('inactive provider');
     const provider=c.dailySmsBudget?withDevDailySmsBudget({db,provider:upstream,isAllowed:allowed,isActive:c.active}):upstream;
     const service=createOfflineQuizAccount({storage,db,preflight,provider,score:approvedScore,bankRevision:approvedBankRevision,
