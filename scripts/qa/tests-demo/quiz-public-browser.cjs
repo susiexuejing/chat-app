@@ -142,8 +142,8 @@ async function main() {
     await el('phone').waitFor();
     assert.equal(new URL(p.url()).pathname.replace(/\/$/,''), prefix + 'login');
     assert.deepEqual(requests,[]);
-    assert.equal(await el('code').isEditable(),false);
-    assert.equal(await el('verify').isEnabled(),false);
+    assert.equal(await el('code').count(),0);
+    assert.equal(await el('verify').count(),0);
     assert.equal(accounts.size,0);
     phase = 'direct-verify';
     await login();
@@ -175,7 +175,24 @@ async function main() {
     requests.length=0;
     await el('intro').click();
     await el('phone').waitFor({state:'hidden'});
+    assert.deepEqual(await p.locator('[data-testid$="-card"]').evaluateAll(nodes=>nodes
+      .map(node=>node.getAttribute('data-testid')).filter(id=>['quiz-kindness-card','quiz-personality-card'].includes(id))),
+      ['quiz-kindness-card','quiz-personality-card']);
+    assert.equal(await p.getByTestId('quiz-kindness-card').getByRole('button').first().innerText(),'开始测试');
     await el('start').click();
+    await el('answer-' + answerFor(1)).click();
+    await el('next').click();
+    await el('exit-answers').click();
+    await p.getByText('退出后，本次答案不会保留。',{exact:true}).waitFor();
+    await el('keep-answering').click();
+    assert.equal((await el('progress').innerText()).trim(),'2 / 93');
+    await p.getByRole('button',{name:'上一题',exact:true}).click();
+    assert.equal(await el('answer-' + answerFor(1)).getAttribute('aria-pressed'),'true');
+    await el('exit-answers').click();
+    await el('discard').click();
+    await el('intro').click();
+    await el('start').click();
+    assert.equal(await el('next').isEnabled(),false);
     for (let q=1; q<=93; q++) { await el('answer-' + answerFor(q)).click(); await el('next').click(); }
     await el('view-result').waitFor();
     await el('phone').waitFor({state:'hidden'});
@@ -228,7 +245,7 @@ async function main() {
     await el('report').waitFor({state:'hidden'});
     assert.equal(accounts.size,1);
     assert.equal(accounts.get(testPhone),firstAccount);
-    await p.getByRole('button',{name:'回看报告',exact:true}).click();
+    await el('latest').click();
     assert.deepEqual(await inspectReport(),saved);
     assert.deepEqual(requests,['POST challenge','POST verify','POST result','POST logout','GET result',
       'POST challenge','POST verify','GET result','GET result']);
@@ -237,6 +254,16 @@ async function main() {
     await el('report').waitFor({state:'hidden'});
     assert.deepEqual(requests,['POST challenge','POST verify','POST result','POST logout','GET result',
       'POST challenge','POST verify','GET result','GET result','POST logout']);
+    await el('latest').click();
+    await p.getByText('验证后打开「性格偏好自测」最近一次保存的报告。',{exact:true}).waitFor();
+    await login();
+    assert.deepEqual(await inspectReport(),saved);
+    assert.deepEqual(requests.slice(-4),['GET result','POST challenge','POST verify','GET result']);
+    assert.equal(requests.filter(x=>x==='POST result').length,1,'reading an existing report must not save one');
+    await el('return-list').click();
+    await el('intro').waitFor();
+    await el('logout').click();
+    await el('report').waitFor({state:'hidden'});
     phase = 'browser-integrity';
     requests.length=0;
     await p.getByTestId('quiz-kindness-start').click();
@@ -275,6 +302,9 @@ async function main() {
     await p.getByRole('button',{name:/查看结果$/}).click();
     await p.getByTestId('kindness-result-A').waitFor();
     await p.getByTestId('kindness-result-B').waitFor();
+    await p.getByRole('button',{name:'返回历史结果',exact:true}).click();
+    await p.getByRole('heading',{name:'历史结果：你是哪种懂事'}).waitFor();
+    assert.equal(await p.getByTestId('kindness-result-A').count(),0);
     assert.equal(kindnessByAccount.get(testPhone).length,1);
     assert.equal(kindnessWrites.length,2);
     assert.equal(kindnessWrites[0],kindnessWrites[1]);
@@ -311,8 +341,8 @@ async function main() {
     assert.equal(await progress.count(),0);
     assert.equal(await el('report').count(),0);
     assert.deepEqual(requests,['POST challenge','POST verify','GET result']);
-    await el('read').click();
-    await p.getByText('这个账号还没有已保存的报告。',{exact:true}).waitFor();
+    await el('latest').click();
+    await p.getByText('这个账号还没有保存过「性格偏好自测」的报告。',{exact:true}).waitFor();
     await p.getByTestId('quiz-kindness-history').click();
     await p.getByRole('heading',{name:'历史结果：你是哪种懂事'}).waitFor();
     const savedKindness = p.getByRole('button',{name:/查看结果$/});
@@ -330,8 +360,7 @@ async function main() {
     for (const protectedView of ['report','history']) {
       phase = 'browser-integrity';
       if (protectedView === 'history') {
-        await p.getByTestId('kindness-return').click();
-        await p.getByTestId('quiz-kindness-history').click();
+        await p.getByRole('button',{name:'返回历史结果',exact:true}).click();
         await p.getByRole('heading',{name:'历史结果：你是哪种懂事'}).waitFor();
       }
       requests.length=0;
@@ -359,4 +388,3 @@ main().catch(error => {
   console.error('EF397_PUBLIC_FAILURE ' + phase + ' ' + reason);
   process.exitCode=1;
 });
-
