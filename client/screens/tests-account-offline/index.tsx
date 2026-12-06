@@ -38,11 +38,11 @@ const normalizePhone = (input: string) => {
   return /^1[3-9]\d{9}$/.test(value) ? '+86'+value : /^\+861[3-9]\d{9}$/.test(value) ? value : null;
 };
 
-function Button({label,action,secondary=false,disabled=false,testID,selected}:{
-  label:string;action:()=>void;secondary?:boolean;disabled?:boolean;testID?:string;selected?:boolean;
+function Button({label,action,secondary=false,disabled=false,testID,selected,compact=false}:{
+  label:string;action:()=>void;secondary?:boolean;disabled?:boolean;testID?:string;selected?:boolean;compact?:boolean;
 }) {
   return <Pressable accessibilityRole="button" accessibilityState={{disabled, selected}} aria-pressed={selected} testID={testID}
-    onPress={action} disabled={disabled} style={[styles.button,secondary&&styles.secondary,selected&&styles.chosen,disabled&&styles.disabled]}>
+    onPress={action} disabled={disabled} style={[styles.button,secondary&&styles.secondary,compact&&styles.compact,selected&&styles.chosen,disabled&&styles.disabled]}>
     <Text style={[styles.buttonText,secondary&&styles.secondaryText]}>{label}</Text>
   </Pressable>;
 }
@@ -60,6 +60,8 @@ export default function QuizAccountOfflineScreen({
   const stateRef=useRef(state);
   const [questionIndex,setQuestionIndex]=useState(0);
   const [intro,setIntro]=useState(false);
+  const [confirmAbandon,setConfirmAbandon]=useState(false);
+  const [latestLogin,setLatestLogin]=useState(false);
   const [kindness,setKindness]=useState(false);
   const [kindnessResult,setKindnessResult]=useState<KindnessReport|null>(null);
   const [kindnessHistory,setKindnessHistory]=useState<KindnessReport[]|null>(null);
@@ -112,9 +114,9 @@ export default function QuizAccountOfflineScreen({
     setModel(openReport&&report?ctl.transition(m,{type:'view-saved'}).state:m);
     if(openReport&&report)reveal(epoch);
     else if(!openReport)setNotice('已登录。可开始测试，也可在对应的测试卡片查看已保存结果。');
-    else setNotice('这个账号还没有已保存的报告。');
+    else setNotice('这个账号还没有保存过「性格偏好自测」的报告。');
   };
-  const requestRead=async(automatic=false, showReport=true)=>{
+  const requestRead=async(automatic=false, showReport=true, latest=false)=>{
     const current=stateRef.current;
     if(logoutUnconfirmed||current.attempt||current.answers||!begin())return;
     const epoch=hiddenEpoch.current;
@@ -127,7 +129,7 @@ export default function QuizAccountOfflineScreen({
         mask();
         setModel({...ctl.initialState(),sequence:stateRef.current.sequence});
         if(automatic)setNotice('登录已失效，请重新登录后回看报告。');
-        else {resetLogin();setReturning(true);}
+        else {resetLogin();setLatestLogin(latest);setReturning(!latest);}
       }else setNotice('暂时无法读取已保存报告，请稍后重试。');
     }catch{setNotice('暂时无法读取已保存报告，请稍后重试。');}
     finally{end();}
@@ -176,7 +178,7 @@ export default function QuizAccountOfflineScreen({
   };
   const start=()=>{
     if(busyRef.current||logoutUnconfirmed)return;
-    setIntro(false);setQuestionIndex(0);setNotice('');apply({type:'start'});
+    setIntro(false);setConfirmAbandon(false);setQuestionIndex(0);setNotice('');apply({type:'start'});
   };
   const submitPhone=async()=>{
     const phone=normalizePhone(phoneInput);
@@ -250,12 +252,12 @@ export default function QuizAccountOfflineScreen({
       }else if(kindnessLogin){
         nextKindness=kindnessLogin;setKindnessLogin(null);
         if(!stateRef.current.signedIn)adoptRead(null,hiddenEpoch.current,false);
-      }else if(returning){
-        setReturning(false);
+      }else if(returning||latestLogin){
+        setReturning(false);setLatestLogin(false);
         const epoch=hiddenEpoch.current;
         const read=await quizAccount.read();
         if(epoch!==hiddenEpoch.current)return;
-        if(read.status==='signed-in'){setIntro(false);adoptRead(read.report??null,epoch,false);}
+        if(read.status==='signed-in'){setIntro(false);adoptRead(read.report??null,epoch,latestLogin);}
         else setNotice('暂时无法读取报告，请返回测试首页重试。');
       }else{
         apply({type:'login-confirmed',loginId:stateRef.current.loginId});
@@ -273,12 +275,12 @@ export default function QuizAccountOfflineScreen({
     resetLogin();setNotice('');
     if(standalone&&onStandaloneCancel){onStandaloneCancel();return;}
     if(kindnessLogin){setKindnessLogin(null);return;}
-    setReturning(false);
+    setReturning(false);setLatestLogin(false);
     apply({type:'cancel-login'});
   };
   const logout=async()=>{
     if(!begin())return;
-    mask();kindnessPending.current=null;kindnessSaveUnconfirmed.current=false;setKindness(false);setKindnessLogin(null);apply({type:'signed-out'});resetLogin();setReturning(false);setIntro(false);setNotice('');
+    mask();kindnessPending.current=null;kindnessSaveUnconfirmed.current=false;setKindness(false);setKindnessLogin(null);apply({type:'signed-out'});resetLogin();setReturning(false);setLatestLogin(false);setConfirmAbandon(false);setIntro(false);setNotice('');
     try{
       const r=await quizAccount.logout();
       setLogoutUnconfirmed(r.status!=='signed-out');
@@ -295,7 +297,13 @@ export default function QuizAccountOfflineScreen({
       {onStandaloneCancel&&<Button label="返回测试列表" action={onStandaloneCancel}/>}
     </View></Screen>;
   }
-  const viewingLogin=returning||state.view==='login'||kindnessLogin!==null;
+  const viewingLogin=returning||latestLogin||state.view==='login'||kindnessLogin!==null;
+  const viewingPrior=latestLogin||kindnessLogin==='history';
+  const exitAnswers=()=>{
+    if(busyRef.current)return;
+    if(Object.keys(stateRef.current.answers??{}).length>0)setConfirmAbandon(true);
+    else apply({type:'abandon'});
+  };
   const report=!masked&&state.view==='report'?state.savedReport:null;
   const locked=!!state.attempt&&state.attempt.stage!=='rejected';
   const q=questions[questionIndex];
@@ -318,29 +326,28 @@ export default function QuizAccountOfflineScreen({
     <Text style={styles.kicker}>{noSmsQuizPreview?'EmotionFlow · DEV 测试预览':publicQuizAccountReal?'EmotionFlow · 测试':protectedQuizAccountDev?'EmotionFlow · 受保护 DEV 合成验收':'EmotionFlow · 本机离线验收'}</Text>
     {noSmsQuizPreview&&<Text testID="EF_QUIZ_EXISTING_DEV_CESHI_BUILD" accessibilityLabel="DEV 测试预览：https://dev.douhaoyu.cn。无需登录，不发送短信，不保存报告。" style={styles.copy}>测试预览：无需登录，不发送短信，不保存报告。</Text>}
     {kindness && <View nativeID={kindnessResult?'ef-quiz-protected-report':undefined} style={viewingLogin?{display:'none'}:undefined}>
-      <KindnessQuiz onBack={exitKindness} onSubmit={publicQuizAccountReal?submitKindness:undefined} result={kindnessResult?.winners} busy={busy}/>
+      <KindnessQuiz onBack={kindnessHistory!==null&&kindnessResult?()=>{setKindness(false);setKindnessResult(null);setNotice('');}:exitKindness}
+        backLabel={kindnessHistory!==null&&kindnessResult?'返回历史结果':undefined} onSubmit={publicQuizAccountReal?submitKindness:undefined} result={kindnessResult?.winners} busy={busy}/>
     </View>}
     {kindness&&!viewingLogin ? null : viewingLogin ? <>
-      <Text accessibilityRole="header" style={styles.heading}>{returning||kindnessLogin==='history'?'登录 / 注册':'测试已完成'}</Text>
-      <Text style={styles.copy}>{kindnessLogin==='history'?'登录后查看该账号的历史结果。':returning?'不用先做测试。新手机号首次验证成功即注册，已有账号会直接登录。':'验证后查看并保存本次结果。取消不会丢失答案。'}</Text>
-      <Text style={styles.copy}>{publicQuizAccountReal?'答题不需要手机号。只有你主动获取验证码时，才会提交手机号用于登录验证。':protectedQuizAccountDev?'仅供获准测试人员使用指定合成身份，请勿输入真实手机号。本验收不发真实短信。':'仅使用本机演示身份。此候选不连真实短信服务。'}</Text>
-      <Text style={styles.copy}>{publicQuizAccountReal?'验证码请勿转发。新手机号首次验证成功后会创建账号，报告保存到该账号。':protectedQuizAccountDev?'指定测试号码仅用于模拟验证。首次验证成功会在临时测试环境创建演示账号。':'手机号只用于本机验证。首次验证成功会创建本机演示账号。'}</Text>
+      <Text accessibilityRole="header" style={styles.heading}>{returning?'登录 / 注册':viewingPrior?'验证手机号，查看已保存结果':'验证手机号，查看免费结果'}</Text>
+      <Text style={styles.copy}>{kindnessLogin==='history'?'验证后回到「你是哪种懂事」的历史结果。':latestLogin?'验证后打开「性格偏好自测」最近一次保存的报告。':returning?'无需答题。新手机号首次验证即注册，已有账号直接登录。':'答题已完成。验证后查看并保存本次结果，返回修改不会丢失答案。'}</Text>
+      {!publicQuizAccountReal&&<Text style={styles.copy}>{protectedQuizAccountDev?'仅用指定合成身份，不发真实短信。':'仅用本机演示身份，不发真实短信。'}</Text>}
       <TextInput accessibilityLabel="中国大陆手机号" testID="quiz-account-phone"
         placeholder="中国大陆手机号" inputMode="tel" autoComplete="off" value={phoneInput}
         onChangeText={setPhoneInput} editable={!sendTried&&!busy} maxLength={18} style={styles.input}/>
       {publicQuizAccountReal&&consentControl}
-      <View style={styles.codeRow}>
-        <TextInput accessibilityLabel="六位验证码" testID="quiz-account-code" placeholder="6 位验证码"
+      <Button label={challenge?'验证码已发送':'获取验证码'} testID="quiz-account-send" action={()=>void submitPhone()}
+        disabled={!!challenge||busy||sendTried||(publicQuizAccountReal&&!consent)||!normalizedInput||!isQuizAuthPhoneAllowed(normalizedInput)}/>
+      {challenge&&<>
+        <TextInput accessibilityLabel="六位验证码" testID="quiz-account-code" placeholder="输入 6 位验证码"
           inputMode="numeric" autoComplete="sms-otp" value={code}
-          onChangeText={setCode} editable={!!challenge&&!verifyTried&&!busy} maxLength={6} style={[styles.input,styles.codeInput]}/>
-        <Button label={challenge?'验证码已发送':'获取验证码'} testID="quiz-account-send" action={()=>void submitPhone()} secondary
-          disabled={!!challenge||busy||sendTried||(publicQuizAccountReal&&!consent)||!normalizedInput||!isQuizAuthPhoneAllowed(normalizedInput)}/>
-      </View>
-      {challenge&&!publicQuizAccountReal&&consentControl}
-      {challenge&&!publicQuizAccountReal&&<Text style={styles.copy}>{protectedQuizAccountDev?'仅用于受保护测试环境合成验收，不代表正式用户协议或隐私政策。请勿使用真实手机号。':'仅用于本机流程验收，不代表正式用户协议或隐私政策。请勿使用真实手机号。'}</Text>}
-      <Button label={returning?'继续':kindnessLogin==='history'?'继续查看历史结果':'继续查看结果'} testID="quiz-account-verify" action={()=>void verify()}
-        disabled={!challenge||busy||verifyTried||!consent||!/^\d{6}$/.test(code)}/>
-      <Button label={returning||kindnessLogin==='history'?'返回测试列表':'返回修改答案'} testID="quiz-account-cancel-login" action={cancelLogin} secondary disabled={busy}/>
+          onChangeText={setCode} editable={!verifyTried&&!busy} maxLength={6} style={styles.input}/>
+        {publicQuizAccountReal?<Text style={styles.copy}>验证码请勿转发。</Text>:consentControl}
+        <Button label={returning?'登录 / 注册':kindnessLogin==='history'?'查看历史结果':latestLogin?'查看最近一次结果':'查看免费结果'} testID="quiz-account-verify" action={()=>void verify()}
+          disabled={busy||verifyTried||!consent||!/^\d{6}$/.test(code)}/>
+      </>}
+      <Button label={returning||viewingPrior?'返回测试列表':'返回修改答案'} testID="quiz-account-cancel-login" action={cancelLogin} secondary disabled={busy}/>
     </> : kindnessHistory!==null ? <View nativeID="ef-quiz-protected-report" style={styles.catalog}>
       <Text accessibilityRole="header" style={styles.heading}>历史结果：你是哪种懂事</Text>
       {kindnessHistory.length===0&&<Text style={styles.copy}>这个账号还没有已保存的五题测试结果。</Text>}
@@ -355,23 +362,30 @@ export default function QuizAccountOfflineScreen({
         <Button label="开始测试" testID="quiz-account-start" action={start} disabled={busy||logoutUnconfirmed}/>
         <Button label="返回测试列表" testID="quiz-account-intro-return" action={()=>setIntro(false)} secondary/>
       </> : <View testID="quiz-test-catalog" style={styles.catalog}>
-        <Text accessibilityRole="header" style={styles.heading}>测试列表</Text>
-        <Text style={styles.copy}>选一个感兴趣的测试开始，不需要先登录。</Text>
-        {!noSmsQuizPreview&&!state.signedIn&&<Button label="登录 / 注册" testID="quiz-account-read" action={()=>void requestRead()} secondary disabled={busy||logoutUnconfirmed}/>}
-        <View style={styles.card} testID="quiz-personality-card">
-          <Text accessibilityRole="header" style={styles.question}>性格偏好自测</Text>
-          <Text style={styles.copy}>93 题 · 了解你的性格偏好</Text>
-          <Button label="查看测试说明" testID="quiz-account-intro" action={()=>setIntro(true)} disabled={busy||logoutUnconfirmed}/>
-          {state.signedIn&&<Button label="回看报告" testID="quiz-account-read" action={()=>void requestRead()} secondary disabled={busy||logoutUnconfirmed}/>}
+        <View style={styles.catalogHeader}>
+          <Text accessibilityRole="header" style={styles.heading}>测试列表</Text>
+          {!noSmsQuizPreview&&!state.signedIn&&<Button label="登录 / 注册" testID="quiz-account-read" action={()=>void requestRead(false,false)} compact secondary disabled={busy||logoutUnconfirmed}/>}
         </View>
+        <Text style={styles.copy}>答题不用登录，查看结果免费。</Text>
         <View style={styles.card} testID="quiz-kindness-card">
           <Text accessibilityRole="header" style={styles.question}>你是哪种懂事</Text>
           <Text style={styles.copy}>5 题 · 约 30 秒 · 看看你在人际关系里的第一反应</Text>
+          <Button label="开始测试" testID="quiz-kindness-start" action={()=>{setNotice('');setKindness(true);}} disabled={busy}/>
           {publicQuizAccountReal&&<Button label="历史结果" testID="quiz-kindness-history" action={()=>void finishKindness('history')} secondary disabled={busy||logoutUnconfirmed}/>}
-          <Button label="开始 5 题测试" testID="quiz-kindness-start" action={()=>{setNotice('');setKindness(true);}} disabled={busy}/>
+        </View>
+        <View style={styles.card} testID="quiz-personality-card">
+          <Text accessibilityRole="header" style={styles.question}>性格偏好自测</Text>
+          <Text style={styles.copy}>93 题 · 建议留一段完整时间作答</Text>
+          <Button label="查看测试说明" testID="quiz-account-intro" action={()=>setIntro(true)} disabled={busy||logoutUnconfirmed}/>
+          {(publicQuizAccountReal||state.signedIn)&&<Button label="查看最近一次结果" testID="quiz-account-latest" action={()=>void requestRead(false,true,true)} secondary disabled={busy||logoutUnconfirmed}/>}
         </View>
       </View>}
-    </> : state.view==='answering' ? <>
+    </> : confirmAbandon ? <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.heading}>要退出这次测试吗？</Text>
+      <Text style={styles.copy}>退出后，本次答案不会保留。</Text>
+      <Button label="继续答题" testID="quiz-account-keep-answering" action={()=>setConfirmAbandon(false)}/>
+      <Button label="退出并清除本次答案" testID="quiz-account-discard" secondary action={()=>{setConfirmAbandon(false);apply({type:'abandon'});}}/>
+    </View> : state.view==='answering' ? <>
       <Text accessibilityRole="header" style={styles.heading}>性格偏好自测</Text>
       <Text testID="quiz-account-progress" style={styles.kicker}>{questionIndex+1} / {questions.length}</Text>
       <Text style={styles.question}>{q.prompt}</Text>
@@ -380,7 +394,7 @@ export default function QuizAccountOfflineScreen({
       <Button label={questionIndex===92?'完成测试':'下一题'} testID="quiz-account-next"
         disabled={!state.answers?.[q.id]} action={()=>questionIndex===92?apply({type:'complete'}):setQuestionIndex(questionIndex+1)}/>
       <Button label="上一题" action={()=>setQuestionIndex(Math.max(0,questionIndex-1))} disabled={questionIndex===0} secondary/>
-      <Button label="放弃本次答题" action={()=>apply({type:'abandon'})} secondary/>
+      <Button label="退出答题" testID="quiz-account-exit-answers" action={exitAnswers} secondary/>
     </> : state.view==='completed' ? <>
       <Text accessibilityRole="header" style={styles.heading}>测试已完成</Text>
       <Text style={styles.copy}>{noSmsQuizPreview?'已答完 93 题。此预览不生成或保存报告。':'已答完 93 题。尚未确认保存本次报告。'}</Text>
@@ -393,11 +407,12 @@ export default function QuizAccountOfflineScreen({
       </> : <Button label="查看结果" testID="quiz-account-view-result" action={viewResult} disabled={busy||!!state.attempt}/>}
       {!locked&&<><Button label="返回修改答案" testID="quiz-account-edit" secondary action={()=>{
         setQuestionIndex(92);apply({type:'edit'});
-      }}/><Button label="放弃本次答题" testID="quiz-account-abandon" secondary action={()=>apply({type:'abandon'})}/></>}
+      }}/><Button label="退出答题" testID="quiz-account-abandon" secondary action={exitAnswers}/></>}
     </> : <>
       <Text accessibilityRole="header" style={styles.heading}>我的性格偏好报告</Text>
       {report ? <View nativeID="ef-quiz-protected-report" testID="quiz-account-report" style={styles.card}>
         <Text style={styles.question}>{report.type??'本次包含无明显偏好的维度'}</Text>
+        <Text style={styles.copy}>试着挑一个维度，想想最近哪件事让你用到了这种方式。</Text>
         {report.sides.map(side=>{
           const dimension=presentQuizDimension(side);
           if(!dimension)return null;
@@ -409,6 +424,7 @@ export default function QuizAccountOfflineScreen({
         })}
         <Text style={styles.copy}>已保存 · 仅供自我探索，不构成诊断。</Text>
       </View> : <Button label="重新确认登录并回看" action={()=>void requestRead()} disabled={busy} testID="quiz-account-report-refresh"/>}
+      <Button label="返回测试列表" action={()=>{if(!busyRef.current){setNotice('');setModel({...stateRef.current,view:'list'});}}} secondary disabled={busy} testID="quiz-account-return-list"/>
       <Button label="重新测试" action={start} secondary disabled={busy||!report} testID="quiz-account-retake"/>
     </>}
     {!!displayNotice&&<Text accessibilityRole="alert" style={styles.notice}>{displayNotice}</Text>}
@@ -431,8 +447,8 @@ const styles=StyleSheet.create({
   secondaryText:{color:'#244432'},chosen:{backgroundColor:'#e2eddf',borderColor:'#315844'},
   disabled:{opacity:0.46},
   input:{color:'#1f3425',backgroundColor:'#fff',borderColor:'#9eae99',borderWidth:1,borderRadius:10,minHeight:48,padding:12,fontSize:16},
-  codeRow:{flexDirection:'row',gap:8,alignItems:'center'},
-  codeInput:{flex:1,minWidth:0},
+  compact:{minHeight:44,paddingHorizontal:10},
+  catalogHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap'},
   consentRow:{minHeight:44,flexDirection:'row',alignItems:'center',gap:10},
   consentBox:{height:22,width:22,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:'#51664c',borderRadius:4},
   consentSelected:{backgroundColor:'#315844',borderColor:'#315844'},
@@ -442,4 +458,3 @@ const styles=StyleSheet.create({
   card:{padding:16,backgroundColor:'#fff',borderRadius:12,gap:8},
   notice:{color:'#85491e',fontSize:15,lineHeight:22},
 });
-
