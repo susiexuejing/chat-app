@@ -242,3 +242,63 @@ test('daily DEV cap rejects multiple recipients and missing ledger privileges be
   assert.equal(queries,2);
   assert.equal(closed,1);
 });
+
+test('DEV daily cap persists across approved windows and does not block saved history',async(t)=>{
+  const db=new PGlite();
+  t.after(async()=>db.close());
+  await db.exec('CREATE ROLE ef_quiz_account_qa_runtime;');
+  for(const migration of ['migration.candidate.sql','kindness-history.candidate.sql','daily-sms-budget.candidate.sql'])
+    await db.exec(await readFile(new URL('./'+migration,import.meta.url),'utf8'));
+  const now=Date.now();
+  const qaWindows=['qa-day-window-one','qa-day-window-two'].map(runId=>{
+    const env={...envAt(now),EF_QUIZ_DEV_DAILY_SMS_BUDGET:'1'};
+    const plan=JSON.parse(env.EF_QUIZ_DEV_QA_PLAN);
+    plan.runId=runId;plan.subjects=plan.subjects.slice(0,1);
+    env.EF_QUIZ_DEV_QA_PLAN=JSON.stringify(plan);
+    return {plan,env};
+  });
+  for(const {plan} of qaWindows) for(const operation of ['send','verify'])
+    await db.query('INSERT INTO ef_quiz_account_dev.run_budget (run_id,release_id,subject_digest,operation,starts_ms,ends_ms,max_calls) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+      [plan.runId,plan.release,plan.subjects[0].digest,operation,plan.from,plan.until,2]);
+  await db.exec('SET ROLE ef_quiz_account_qa_runtime');
+  let sent=0,verified=0;
+  const open=env=>createPublicQuizRuntime({
+    env,now:()=>now,
+    connect:async()=>({query:(q,args)=>q.includes('current_database()')?Promise.resolve({rows:[{ready:true}]}):db.query(q,args),end:async()=>{}}),
+    providerFactory:()=>({
+      send:async({outId})=>{sent++;return {status:'accepted',outId};},
+      verify:async({outId})=>{verified++;return {status:'pass',outId};},
+    }),
+  });
+  const challenge=(runtime,phone=fixturePhone,requestId=hex(),cookie)=>runtime.dispatch(req('challenge',{phone,requestId,consent:true},cookie),true);
+  const verify=(runtime,res)=>runtime.dispatch(req('verify',{phone:fixturePhone,challengeId:res.body.challengeId,code:'123456',consent:true},cookies(res)),true);
+  const first=await open(qaWindows[0].env);
+  assert.equal(first.enabled,true);
+  const requestId=hex();
+  const a=await challenge(first,fixturePhone,requestId);
+  assert.equal(a.http,200);
+  assert.equal((await challenge(first,fixturePhone,requestId,cookies(a))).body.challengeId,a.body.challengeId);
+  assert.equal(sent,1);
+  const signed=await verify(first,a);
+  assert.equal(signed.http,200);
+  const session=cookies(signed);
+  const saved=await first.dispatch(req('kindness-result',{submissionId:hex(),answers:['A','A','A','B','C']},session),true);
+  assert.equal(saved.http,200);
+  assert.equal((await challenge(first)).http,200);
+  assert.equal(sent,2);
+  await first.close();
+
+  const second=await open(qaWindows[1].env);
+  assert.equal(second.enabled,true);
+  const last=await challenge(second);
+  assert.equal(last.http,200);
+  assert.equal((await challenge(second)).http,422);
+  assert.equal((await challenge(second,otherFixture)).http,422);
+  assert.equal(sent,3);
+  assert.equal((await verify(second,last)).http,200,'a sent code remains verifiable after the send cap');
+  const history=await second.dispatch(req('kindness-result',undefined,session),true);
+  assert.equal(history.http,200,'existing session can still load history at cap');
+  assert.deepEqual(history.body.kindnessHistory.map(r=>r.id),[saved.body.kindnessReport.id]);
+  assert.equal(verified,2);
+  await second.close();
+});
