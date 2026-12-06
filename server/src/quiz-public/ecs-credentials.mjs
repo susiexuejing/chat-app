@@ -21,6 +21,7 @@ export async function getEcsSmsCredentials(request=fetch,now=Date.now){
     const required=['AccessKeyId','AccessKeySecret','SecurityToken'];
     if(data.Code!=='Success'||!Number.isSafeInteger(t)||!Number.isSafeInteger(expiresAt)||expiresAt-t<=120000||
        required.some(k=>typeof data[k]!=='string'||!data[k].trim()))throw new Error();
-    return {keyId:data.AccessKeyId,keySecret:data.AccessKeySecret,token:data.SecurityToken,expiresAt};
+    const {AccessKeyId:keyId,AccessKeySecret:keySecret,SecurityToken:token}=data;
+    return {keyId,keySecret,token,expiresAt};
   }catch{throw new Error('DEV SMS role credentials unavailable or expired');}
 }

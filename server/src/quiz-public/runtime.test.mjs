@@ -269,8 +269,8 @@ test('DEV daily cap persists across approved windows and does not block saved hi
     env,now:()=>now,
     loadRoleLease:async()=>{
       leaseReads++;
-      return {expiresAt:now+600000,keyId:credentials.EF_QUIZ_PNVS_STS_ID,
-        keySecret:credentials.EF_QUIZ_PNVS_STS_SECRET,token:credentials.EF_QUIZ_PNVS_STS_TOKEN};
+      const {EF_QUIZ_PNVS_STS_ID:keyId,EF_QUIZ_PNVS_STS_SECRET:keySecret,EF_QUIZ_PNVS_STS_TOKEN:token}=credentials;
+      return {expiresAt:now+600000,keyId,keySecret,token};
     },
     connect:async()=>({query:(q,args)=>q.includes('current_database()')?Promise.resolve({rows:[{ready:true}]}):db.query(q,args),end:async()=>{}}),
     providerFactory:()=>({
