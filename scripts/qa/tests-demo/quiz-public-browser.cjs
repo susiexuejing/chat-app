@@ -175,24 +175,28 @@ async function main() {
     requests.length=0;
     await el('intro').click();
     await el('phone').waitFor({state:'hidden'});
-    assert.deepEqual(await p.locator('[data-testid$="-card"]').evaluateAll(nodes=>nodes
-      .map(node=>node.getAttribute('data-testid')).filter(id=>['quiz-kindness-card','quiz-personality-card'].includes(id))),
-      ['quiz-kindness-card','quiz-personality-card']);
-    assert.equal(await p.getByTestId('quiz-kindness-card').getByRole('button').first().innerText(),'开始测试');
+    phase = 'browser-integrity';
+    const cards=p.locator('[data-testid="quiz-kindness-card"], [data-testid="quiz-personality-card"]');
+    await cards.nth(1).waitFor();
+    assert.equal(await cards.first().getAttribute('data-testid'),'quiz-kindness-card');
+    await cards.first().getByRole('button',{name:'开始测试',exact:true}).waitFor();
+    phase = 'direct-cancel';
     await el('start').click();
     await el('answer-' + answerFor(1)).click();
     await el('next').click();
     await el('exit-answers').click();
     await p.getByText('退出后，本次答案不会保留。',{exact:true}).waitFor();
     await el('keep-answering').click();
-    assert.equal((await el('progress').innerText()).trim(),'2 / 93');
+    await el('progress').and(p.getByText('2 / 93',{exact:true})).waitFor();
     await p.getByRole('button',{name:'上一题',exact:true}).click();
-    assert.equal(await el('answer-' + answerFor(1)).getAttribute('aria-pressed'),'true');
+    await el('progress').and(p.getByText('1 / 93',{exact:true})).waitFor();
+    await el('answer-' + answerFor(1)).and(p.locator('[aria-pressed="true"]')).waitFor();
     await el('exit-answers').click();
     await el('discard').click();
     await el('intro').click();
     await el('start').click();
-    assert.equal(await el('next').isEnabled(),false);
+    await el('next').and(p.locator('[aria-disabled="true"]')).waitFor();
+    phase = 'guest-quiz';
     for (let q=1; q<=93; q++) { await el('answer-' + answerFor(q)).click(); await el('next').click(); }
     await el('view-result').waitFor();
     await el('phone').waitFor({state:'hidden'});
