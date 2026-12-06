@@ -5,6 +5,7 @@ import {createOfflineQuizAccount} from '../../qa/ef394-pnvs-offline/quiz-account
 import {createDevAccountTransport} from '../../qa/ef394-pnvs-offline/quiz-http-offline.mjs';
 import {approvedBankRevision,approvedScore} from '../../qa/ef394-pnvs-offline/approved-quiz93.mjs';
 import {createAliyunPnvs,isPnvsScheme} from './pnvs.mjs';
+import {withDevDailySmsBudget} from './daily-sms-budget.mjs';
 
 const ORIGIN='https://dev.douhaoyu.cn';
 const storage='devAccount';
@@ -39,12 +40,16 @@ async function openPostgres() {
 }
 
 function config(env,now) {
+  if(env.EF_QUIZ_DEV_DAILY_SMS_BUDGET !== undefined && env.EF_QUIZ_DEV_DAILY_SMS_BUDGET !== '1')
+    throw new Error('invalid daily SMS budget setting');
+  const dailySmsBudget=env.EF_QUIZ_DEV_DAILY_SMS_BUDGET==='1';
   const planRaw=env.EF_QUIZ_DEV_QA_PLAN;
   if(typeof planRaw!=='string'||planRaw.length>1024)throw new Error('invalid plan');
   const raw=JSON.parse(planRaw);
   if(!raw||Object.keys(raw).length!==planFields.length||planFields.some(k=>!Object.hasOwn(raw,k))||
      !Array.isArray(raw.subjects)||raw.subjects.some(s=>!s||Object.keys(s).length!==2||!Object.hasOwn(s,'digest')||!Object.hasOwn(s,'limit')))
     throw new Error('invalid plan');
+  if(dailySmsBudget && raw.subjects.length!==1)throw new Error('daily DEV budget expects one QA recipient');
   const plan={...raw, enabled:true,environment:'development',origin:ORIGIN,prefix:'/ceshi/'};
   const active=()=>Number.isSafeInteger(now())&&now()>=plan.from&&now()<plan.until;
   if(!active()||!valid(env.EF_QUIZ_CONSENT_VERSION,/^dev-qa-[a-z0-9-]{3,50}$/))throw new Error('inactive plan or policy');
@@ -63,7 +68,7 @@ function config(env,now) {
      !valid(token,/^[a-zA-Z0-9/+_=.-]{32,4096}$/)||
      !Object.hasOwn(env,'EF_QUIZ_PNVS_SCHEME')||!isPnvsScheme(scheme)||!valid(sign,/^[^\p{C}\s][^\p{C}]{0,63}$/u)||
      !valid(template,/^[A-Za-z0-9_]{4,64}$/))throw new Error('invalid provider configuration');
-  return {plan,active,phoneKey,browserKey,accountKey,sessionKey,consentVersion:env.EF_QUIZ_CONSENT_VERSION,
+  return {plan,active,dailySmsBudget,phoneKey,browserKey,accountKey,sessionKey,consentVersion:env.EF_QUIZ_CONSENT_VERSION,
     pnvs:{keyId,keySecret,token,scheme,sign,template,active}};
 }
 
@@ -85,6 +90,13 @@ export async function createPublicQuizRuntime({
     db.on?.('error',()=>{}); // no error or credentials serialized
     const check=await db.query(identitySql,[target.database,target.user]);
     if(check.rows?.length!==1||check.rows[0].ready!==true||!c.active())throw new Error('wrong database');
+    if(c.dailySmsBudget){
+      const grant=await db.query(`SELECT
+        pg_catalog.has_function_privilege(current_user,'ef_quiz_account_dev.reserve_daily_sms()','EXECUTE')
+        AND NOT pg_catalog.has_table_privilege(current_user,'ef_quiz_account_dev.daily_sms_budget','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+        AS ready`);
+      if(grant.rows?.length!==1||grant.rows[0].ready!==true||!c.active())throw new Error('daily SMS budget unavailable');
+    }
     reserve=postgresReservation(db,storage);
     const subjects=c.plan.subjects.map(s=>Buffer.from(s.digest,'hex'));
     const allowed=number=>{
@@ -93,8 +105,9 @@ export async function createPublicQuizRuntime({
         return subjects.some(s=>timingSafeEqual(s,digest));
       } catch {return false;}
     };
-    const provider=c.active()?providerFactory(c.pnvs):null;
-    if(!provider)throw new Error('inactive provider');
+    const upstream=c.active()?providerFactory(c.pnvs):null;
+    if(!upstream)throw new Error('inactive provider');
+    const provider=c.dailySmsBudget?withDevDailySmsBudget({db,provider:upstream,isAllowed:allowed,isActive:c.active}):upstream;
     const service=createOfflineQuizAccount({storage,db,preflight,provider,score:approvedScore,bankRevision:approvedBankRevision,
       runId:c.plan.runId,releaseId:c.plan.release,consentVersion:c.consentVersion,
       phoneKey:c.phoneKey,browserKey:c.browserKey,accountKey:c.accountKey,sessionKey:c.sessionKey,

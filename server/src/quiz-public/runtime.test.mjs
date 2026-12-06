@@ -1,3 +1,4 @@
+import './daily-sms-budget.test.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -202,4 +203,42 @@ test('PNVS provider sends fixed request controls and matches correlation without
   outId=id;exposure='123456'; assert.equal(await send({phone:fixturePhone,outId:id,ttlSeconds:300}),null);
   active=false; assert.equal(await send({phone:fixturePhone,outId:id,ttlSeconds:300}),null);
   assert.equal(reqs.length,5);
+});
+
+test('daily SMS SQL caps the approved DEV ledger at three and runtime cannot edit it',async()=>{
+  const db=new PGlite();
+  try {
+    await db.exec('CREATE ROLE ef_quiz_account_qa_runtime; CREATE SCHEMA ef_quiz_account_dev; GRANT USAGE ON SCHEMA ef_quiz_account_dev TO ef_quiz_account_qa_runtime;');
+    await db.exec(await readFile(new URL('./daily-sms-budget.candidate.sql',import.meta.url),'utf8'));
+    await db.exec(`INSERT INTO ef_quiz_account_dev.daily_sms_budget(beijing_day,reserved)
+      VALUES ((clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date - 1,3)`);
+    await db.exec('SET ROLE ef_quiz_account_qa_runtime');
+    const results=await Promise.all(Array.from({length:5},()=>db.query('SELECT ef_quiz_account_dev.reserve_daily_sms() AS ok')));
+    assert.equal(results.filter(r=>r.rows[0].ok).length,3);
+    await assert.rejects(db.query('DELETE FROM ef_quiz_account_dev.daily_sms_budget'),/permission denied/);
+    await db.exec('RESET ROLE');
+    const rows=(await db.query('SELECT reserved FROM ef_quiz_account_dev.daily_sms_budget ORDER BY beijing_day')).rows;
+    assert.deepEqual(rows.map(r=>r.reserved),[3,3]);
+  } finally {await db.close();}
+});
+
+test('daily DEV cap rejects multiple recipients and missing ledger privileges before vendor initialization',async()=>{
+  const now=Date.now();
+  const env={...envAt(now),EF_QUIZ_DEV_DAILY_SMS_BUDGET:'1'};
+  const blocked=await createPublicQuizRuntime({
+    env,now:()=>now,connect(){assert.fail('multiple subjects must fail before DB');},
+    providerFactory(){assert.fail('vendor loaded');}
+  });
+  assert.equal(blocked.enabled,false);
+  const plan=JSON.parse(env.EF_QUIZ_DEV_QA_PLAN);plan.subjects=plan.subjects.slice(0,1);
+  env.EF_QUIZ_DEV_QA_PLAN=JSON.stringify(plan);
+  let queries=0,closed=0;
+  const missing=await createPublicQuizRuntime({
+    env,now:()=>now,
+    connect:async()=>({query:async()=>({rows:[{ready:++queries===1}]}),end:async()=>{closed++;}}),
+    providerFactory(){assert.fail('vendor loaded without the daily ledger');}
+  });
+  assert.equal(missing.enabled,false);
+  assert.equal(queries,2);
+  assert.equal(closed,1);
 });
