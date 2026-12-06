@@ -91,6 +91,11 @@ try {
   assert.match(await selector(p,'report').innerText(),/ESTJ/);
   counts(1,1);
 
+  const openSaved=async(page)=>{
+    if(!await selector(page,'latest').isVisible())await click(page,'read');
+    await click(page,'latest');
+    await visible(page,'report');
+  };
   phase='back-navigation';
   // Real cross-document navigation, then Back. Only label actual persisted reads BFCache.
   await p.goto(app.url+'qa-away.html');
@@ -101,8 +106,7 @@ try {
     await visible(p,'report');
     flags.actualBfcache='PASS (valid session)';
   }else{
-    await click(p,'read');
-    await visible(p,'report');
+    await openSaved(p);
     flags.ordinaryBack='PASS (no cached restore)';
   }
   counts(1,1);
@@ -112,8 +116,7 @@ try {
   await away.goto(app.url);
   await away.bringToFront();
   const reportTabHidden=await p.evaluate(()=>document.visibilityState==='hidden');
-  await click(away,'read');
-  await visible(away,'report');
+  await openSaved(away);
   await click(away,'logout');
   await visible(away,'intro');
   await p.bringToFront();
@@ -133,8 +136,7 @@ try {
   await click(away,'verify');
   await away.getByText('已登录。可开始测试，也可在对应的测试卡片查看已保存结果。',{exact:true}).waitFor();
   await hidden(away,'report');
-  await click(away,'read');
-  await visible(away,'report');
+  await openSaved(away);
   assert.match(await selector(away,'report').innerText(),/ESTJ/);
   counts(2,2);
   phase='account-isolation';
