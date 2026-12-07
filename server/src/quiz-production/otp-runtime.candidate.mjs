@@ -17,6 +17,11 @@ const finish='SELECT ef_quiz_otp_prod.finish($1,$2,$3,$4) AS ok';
 const redeem=`WITH consumed AS MATERIALIZED
  (SELECT ef_quiz_otp_prod.finish($1,$2,$3,true) AS ok)
  SELECT CASE WHEN ok THEN ef_quiz_accounts_prod.open_verified_session($4,$5,$6) ELSE false END AS ok FROM consumed`;
+export function productionSessionDigest(key,token,binding){
+ if(!Buffer.isBuffer(key)||key.length!==32||typeof token!=='string'||!HEX64.test(token)||
+    typeof binding!=='string'||!HEX64.test(binding))return null;
+ return createHmac('sha256',key).update('ef-quiz-prod:session\0'+token+'\0'+binding).digest('hex');
+}
 export function createProductionOtp({db, upstream, active, policy, keys, bytes=randomBytes}){
  const names=['phone','browser','account','session','budget'];
  const values=names.map(name=>keys?.[name]);
@@ -28,7 +33,6 @@ export function createProductionOtp({db, upstream, active, policy, keys, bytes=r
  const digestPhone=value=>digest(phoneKey,'challenge-phone',value);
  const digestBrowser=value=>digest(browserKey,'browser',value);
  const digestAccount=value=>digest(accountKey,'account',value);
- const digestSession=value=>digest(sessionKey,'session',value);
  const randomHex=n=>bytes(n).toString('hex');
  const provider=withProductionSmsBudget({db,provider:upstream,budgetKey,isActive:active});
  if(!POLICY.test(policy)||[active,randomHex,digestPhone,digestBrowser,digestAccount,digestSession].some(f=>typeof f!=='function')||
@@ -52,7 +56,7 @@ export function createProductionOtp({db, upstream, active, policy, keys, bytes=r
   async verify(r){
    try{
     if(!valid(r)||!hex(CODE,r.code)||!hex(HEX32,r.challengeId))return rejected();
-    const [p,b]=pair(r),ch=r.challengeId,lease=randomHex(16),token=randomHex(32),t=digestSession(token),account=digestAccount(r.phone);
+    const [p,b]=pair(r),ch=r.challengeId,lease=randomHex(16),token=randomHex(32),t=productionSessionDigest(sessionKey,token,r.bind),account=digestAccount(r.phone);
     if(![p,b,token,t,account].every(v=>hex(HEX64,v))||!hex(HEX32,lease)||!await okay(claim,[p,b,ch,policy,lease]))return rejected();
     let v=null;try{if(live())v=await provider.verify({phone:r.phone,code:r.code,outId:ch});}catch{}
     if(!live()||v?.status!=='pass'||v.outId!==ch){
