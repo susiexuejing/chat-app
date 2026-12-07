@@ -135,6 +135,18 @@ jobs:
             exit 1
           fi
           echo "Intercepted public quiz browser contract: PASS. DEV and SMS: Not Run."
+      - name: Build and validate the production quiz frontend with intercepted traffic only
+        env:
+          EXPO_PUBLIC_APP_ENV: production
+          EXPO_PUBLIC_TESTS_ACCOUNT_PUBLIC_TARGET: production
+          EXPO_PUBLIC_TESTS_ACCOUNT_PUBLIC_REAL: '1'
+          EXPO_PUBLIC_TESTS_ACCOUNT_OFFLINE: '0'
+          EXPO_PUBLIC_TESTS_ACCOUNT_PROTECTED_DEV: '0'
+          QUIZ_BROWSER_TARGET: production
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/ef394-395-quiz-browser-deps/node_modules/playwright"
+          pnpm --dir client exec expo export --platform web --output-dir "$RUNNER_TEMP/ef397-production-quiz-web"
+          node scripts/qa/tests-demo/quiz-public-browser.cjs "$RUNNER_TEMP/ef397-production-quiz-web"
       - name: Build and exercise the existing DEV no-SMS static preview
         env:
           EXPO_PUBLIC_TESTS_ACCOUNT_OFFLINE: '0'
@@ -188,6 +200,7 @@ jobs:
               print(f"Review-only /ceshi artifact: {len(files)} files; no route or provider changes.")
           package(tmp / "ef396-quiz-nosms-web", tmp / "ef397-review-only")
           package(tmp / "ef394-395-quiz-public-web", tmp / "ef396-account-review-only")
+          package(tmp / "ef397-production-quiz-web", tmp / "ef397-production-quiz-review-only")
           PY
       - name: Retain the verified static candidate (no deployment)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -202,5 +215,13 @@ jobs:
         with:
           name: ef396-ceshi-account-reviewed-${{ github.event.pull_request.head.sha }}
           path: ${{ runner.temp }}/ef396-account-review-only/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Retain the verified production quiz frontend without activation
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ceshi-production-frontend-reviewed-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/ef397-production-quiz-review-only/
           if-no-files-found: error
           retention-days: 7
