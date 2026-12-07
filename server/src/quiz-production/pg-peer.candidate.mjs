@@ -3,7 +3,6 @@ import {productionTarget} from './bootstrap.candidate.mjs';
 
 const load=createRequire(new URL('./pg-deps/package.json',import.meta.url));
 const PIN='8.17.2';
-const refusePasswordAuth=async()=>{throw new Error('local peer authentication required');};
 
 // This returns a factory for the local production peer only. It does not
 // open a connection on import, apply a migration, or use a DEV credential.
@@ -16,7 +15,7 @@ export function createProductionPeerConnector({env=process.env,loadModule=load}=
   const {Pool}=loadModule('pg');
   return new Pool({host:target.host,port:target.port,database:target.database,user:target.user,
    ssl:false,
-   password: refusePasswordAuth,
+   async password(){throw new Error('local peer authentication required');},
    max:3,connectionTimeoutMillis:2000,idleTimeoutMillis:10000,
    statement_timeout:2000,query_timeout:2500,application_name:'ef-ceshi-production'});
  };
