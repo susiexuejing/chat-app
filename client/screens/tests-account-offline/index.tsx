@@ -190,7 +190,7 @@ export default function QuizAccountOfflineScreen({
     const phone=normalizePhone(phoneInput);
     if(!phone||!isQuizAuthPhoneAllowed(phone)||(publicQuizAccountReal&&!consent)||
        (sendTried&&(!recovery||!productionRecovery))||logoutUnconfirmed||busyRef.current)return;
-    if(productionRecovery&&Date.now()<nextUserSendAt.current){
+    if(productionRecovery&&recovery&&Date.now()<nextUserSendAt.current){
       setNotice('请稍等，再重新获取验证码。');
       return;
     }
