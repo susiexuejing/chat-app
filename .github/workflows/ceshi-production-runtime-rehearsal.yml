@@ -1,0 +1,134 @@
+name: Ceshi Production Runtime Rehearsal
+
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'server/src/quiz-production/**'
+      - 'server/src/quiz-public/**'
+      - '.github/workflows/ceshi-production-runtime-rehearsal.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  production-runtime-rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify reviewed checkout
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9.0.0
+          run_install: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.23.0'
+      - name: Check locked drivers and exercise mock OTP, login, and reports on Node LTS
+        env:
+          npm_config_registry: https://registry.npmjs.org
+        run: |
+          set -euo pipefail
+          test "$(node --version)" = v24.23.0
+          base="$RUNNER_TEMP/ceshi-runtime-fixture"
+          pg="server/src/quiz-production/pg-deps"
+          pnvs="server/src/quiz-public/pnvs-deps"
+          mkdir -p "$base/pg" "$base/pnvs" "$base/qa"
+          cp "$pg"/{package.json,pnpm-lock.yaml} "$base/pg/"
+          cp "$pnvs"/{package.json,package-lock.json} "$base/pnvs/"
+          pnpm --dir "$base/pg" install --frozen-lockfile --ignore-scripts
+          npm --prefix "$base/pnvs" ci --ignore-scripts --no-audit --no-fund
+          printf '{"private":true}\n' > "$base/qa/package.json"
+          npm --prefix "$base/qa" install --save-exact --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.5.17
+          ln -s "$base/pnvs/node_modules" "$pnvs/node_modules"
+          ln -s "$base/qa/node_modules" server/qa/ef394-pnvs-offline/node_modules
+          node - "$base" <<'NODE'
+          const assert = require('node:assert/strict');
+          const {createRequire} = require('node:module');
+          const pg = createRequire(process.argv[2]+'/pg/package.json');
+          assert.equal(pg('pg/package.json').version, '8.17.2');
+          assert.equal(typeof pg('pg').Pool, 'function');
+          NODE
+          EF_QUIZ_REQUIRE_UNIX_SMOKE=1 node --test \
+            server/src/quiz-production/{release-check,account-store.postgres,sms-budget.postgres}.test.mjs \
+            server/src/quiz-public/{runtime,unix-http,pnvs-sdk}.test.mjs
+      - name: Restore anonymous fixture reports using PostgreSQL 16 server and backup tools
+        run: |
+          #!/usr/bin/env bash
+          # Synthetic GitHub-hosted runner only. No production inputs or TCP listener.
+          set -euo pipefail
+          [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
+          umask 077
+          bin=/usr/lib/postgresql/16/bin
+          for exe in initdb pg_ctl postgres pg_dump pg_restore psql createdb; do test -x "$bin/$exe"; done
+          for exe in postgres pg_dump pg_restore; do "$bin/$exe" --version | grep -Eq ' 16[.]'; done
+          dir=$(mktemp -d /tmp/ceshi-restore.XXXXXXXX)
+          trap 'for part in source restore; do "$bin/pg_ctl" -D "$dir/$part" -m immediate -w stop >/dev/null 2>&1 || true; done; rm -rf -- "$dir"' EXIT
+          unset PGHOST PGHOSTADDR PGPORT PGUSER PGPASSWORD PGPASSFILE PGDATABASE PGSERVICE PGSERVICEFILE PGOPTIONS PGSSLMODE
+          export PGUSER="$(id -un)" PGPORT=55440
+          for part in source restore; do
+            mkdir -m 700 "$dir/$part-sock"
+            "$bin/initdb" -D "$dir/$part" --auth-local=peer --auth-host=reject >/dev/null
+            "$bin/pg_ctl" -D "$dir/$part" -l "$dir/$part.log" -o "-c listen_addresses='' -c unix_socket_directories=$dir/$part-sock -p 55440" -w start >/dev/null
+            export PGHOST="$dir/$part-sock"
+            "$bin/psql" -X -v ON_ERROR_STOP=1 -d postgres -q -c 'CREATE ROLE ef_quiz_prod_owner NOLOGIN; CREATE ROLE ef_quiz_prod_runtime NOLOGIN;'
+            "$bin/createdb" -O ef_quiz_prod_owner ef_quiz_prod
+          done
+          export PGHOST="$dir/source-sock"
+          migrations=server/src/quiz-production
+          "$bin/psql" -X -d ef_quiz_prod -q -v ON_ERROR_STOP=1 -c 'SET ROLE ef_quiz_prod_owner' \
+            -f "$migrations/account-store.candidate.sql" -f "$migrations/otp-challenge.candidate.sql" -f "$migrations/sms-budget.candidate.sql"
+          db(){ "$bin/psql" -X -d ef_quiz_prod -qAt -v ON_ERROR_STOP=1 "$@"; }
+          a=$(db <<'SQL'
+          SET ROLE ef_quiz_prod_runtime;
+          DO $ BEGIN
+            IF NOT ef_quiz_accounts_prod.open_verified_session(repeat('a',64),repeat('1',64),'prod-quiz-fixture') OR
+               NOT ef_quiz_accounts_prod.open_verified_session(repeat('b',64),repeat('2',64),'prod-quiz-fixture') THEN
+              RAISE EXCEPTION 'fixture session refused';
+            END IF;
+          END $;
+          SELECT ef_quiz_accounts_prod.store_report(repeat('1',64),'personality',repeat('c',32),
+            jsonb_build_object('scores','{"EI":[12,12],"SN":[20,3],"TF":[12,11],"JP":[10,13]}'::jsonb,'bankRevision',repeat('a',64)));
+          SELECT ef_quiz_accounts_prod.store_report(repeat('1',64),'kindness',repeat('d',32),'{"winners":["A","B"]}');
+          SQL
+          )
+          mapfile -t ids <<< "$a"
+          [[ ${#ids[@]} == 2 && ${ids[0]} =~ ^[1-9][0-9]*$ && ${ids[1]} =~ ^[1-9][0-9]*$ && ${ids[0]} != "${ids[1]}" ]]
+          "$bin/pg_dump" -Fc -d ef_quiz_prod -f "$dir/quiz-fixture.dump"
+          "$bin/pg_ctl" -D "$dir/source" -m fast -w stop >/dev/null
+          export PGHOST="$dir/restore-sock"
+          "$bin/pg_restore" --exit-on-error --single-transaction -d ef_quiz_prod "$dir/quiz-fixture.dump"
+          b=$(db <<'SQL'
+          SET ROLE ef_quiz_prod_runtime;
+          DO $ BEGIN
+            BEGIN
+              PERFORM 1 FROM ef_quiz_accounts_prod.report;
+              RAISE EXCEPTION 'runtime can read private rows directly';
+            EXCEPTION WHEN insufficient_privilege THEN NULL;
+            END;
+            IF NOT ef_quiz_accounts_prod.open_verified_session(repeat('a',64),repeat('3',64),'prod-quiz-fixture') OR
+               NOT ef_quiz_accounts_prod.open_verified_session(repeat('b',64),repeat('4',64),'prod-quiz-fixture') THEN
+              RAISE EXCEPTION 'restored fixture session refused';
+            END IF;
+            IF EXISTS (SELECT 1 FROM ef_quiz_accounts_prod.read_reports(repeat('4',64),'personality'))
+               OR EXISTS (SELECT 1 FROM ef_quiz_accounts_prod.read_reports(repeat('4',64),'kindness')) THEN
+              RAISE EXCEPTION 'restored account isolation failed';
+            END IF;
+          END $;
+          SELECT report_id FROM ef_quiz_accounts_prod.read_reports(repeat('3',64),'personality');
+          SELECT report_id FROM ef_quiz_accounts_prod.read_reports(repeat('3',64),'kindness');
+          SQL
+          )
+          [[ "$a" == "$b" ]]
+          echo "Native PostgreSQL 16 restore preserved both synthetic report IDs and account isolation."
+
