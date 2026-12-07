@@ -60,7 +60,7 @@ jobs:
           assert.equal(typeof pg('pg').Pool, 'function');
           NODE
           EF_QUIZ_REQUIRE_UNIX_SMOKE=1 node --test \
-            server/src/quiz-production/{release-check,account-store.postgres,sms-budget.postgres}.test.mjs \
+            server/src/quiz-production/{release-check,account-store.postgres,sms-budget.postgres,rotating-sms.candidate}.test.mjs \
             server/src/quiz-public/{runtime,unix-http,pnvs-sdk}.test.mjs
       - name: Restore anonymous fixture reports using PostgreSQL 16 server and backup tools
         run: |
