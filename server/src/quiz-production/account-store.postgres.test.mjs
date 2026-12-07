@@ -1,3 +1,5 @@
+import {createProductionQuizTransport} from './http-transport.candidate.mjs';
+import {questions} from '../../qa/ef394-pnvs-offline/approved-quiz93.mjs';
 import {createProductionReports} from './report-runtime.candidate.mjs';
 import {createHash} from 'node:crypto';
 import {createProductionOtp} from './otp-runtime.candidate.mjs';
@@ -149,5 +151,53 @@ test('production fixture denies raw rows and enforces same account, idempotency,
   assert.deepEqual(await reports.logout(browser),{status:'signed-out'});
   assert.deepEqual(await reports.read(browser),{status:'login-required'});
   assert.deepEqual(await reports.readKindness(browser),{status:'login-required'});
+
+  // Exercise the real quiz request/response shapes in memory. No native
+  // listener is mounted; true stands in for the trusted production edge.
+  await db.exec('RESET ROLE; UPDATE ef_quiz_sms_prod.policy SET global_limit=4; SET ROLE ef_quiz_prod_runtime');
+  verifyMode='pass';
+  const dispatch=createProductionQuizTransport({enabled:true,service:{...runtime,...reports}});
+  const host='ceshi.douhaoyu.cn', origin='https://'+host;
+  const base='/ceshi/api/auth/v1/';
+  const data={phone:'+8613800000004',requestId:'d'.repeat(32),consent:true};
+  const api=(method,route,payload={},opts={})=>{
+   const {verified=true,path=base+route,extra={},sessionCookie,raw}=opts;
+   return dispatch({method,path,headers:{host,origin,'sec-fetch-site':'same-origin','content-type':'application/json',
+    ...(sessionCookie?{cookie:sessionCookie}:{}),...extra},rawBody:raw??(method==='POST'?JSON.stringify(payload):'')},verified);
+  };
+  assert.equal((await api('POST','challenge',data,{verified:false,extra:{'x-forwarded-proto':'https'}})).http,404);
+  assert.equal((await api('POST','challenge',data,{extra:{host:'dev.douhaoyu.cn'}})).http,404);
+  assert.equal((await api('POST','challenge',data,{extra:{origin:'https://dev.douhaoyu.cn'}})).http,403);
+  assert.equal((await api('POST','challenge',data,{extra:{'sec-fetch-site':'same-site'}})).http,403);
+  assert.equal((await api('POST','challenge',data,{path:base+'challenge?foo=bar'})).http,404);
+  assert.equal((await api('POST','challenge',data,{raw:'x'.repeat(12289)})).http,400);
+  assert.equal((await api('POST','challenge',{...data,consent:false})).http,400);
+  assert.equal((await api('GET','kindness-result')).http,401);
+  assert.equal(sends,3);
+  const start=await api('POST','challenge',data);
+  assert.equal(start.http,200);
+  assert.equal(sends,4);
+  assert.equal(start.headers['Cache-Control'],'no-store');
+  const cookiePair=lines=>lines.map(l=>l.split(';')[0]).join('; ');
+  const sendCookies=start.headers['Set-Cookie'];
+  assert.ok(sendCookies.every(c=>c.includes('Secure; HttpOnly; SameSite=Strict')));
+  const form={phone:data.phone,code:'654321',challengeId:start.body.challengeId,consent:true};
+  assert.equal((await api('POST','verify',form)).http,422);
+  const login=await api('POST','verify',form,{sessionCookie:cookiePair(sendCookies)});
+  assert.deepEqual(login.body,{status:'verified'});
+  const ck=cookiePair(login.headers['Set-Cookie']);
+  assert.equal((await api('POST','verify',form,{sessionCookie:ck})).http,422);
+  const savedViaHttp=await api('POST','kindness-result',{submissionId:five.submissionId,answers:five.answers},{sessionCookie:ck});
+  assert.equal(savedViaHttp.http,200);
+  const seen=await api('GET','kindness-result',{}, {sessionCookie:ck});
+  assert.deepEqual(seen.body.kindnessHistory,[savedViaHttp.body.kindnessReport]);
+  const choices=questions.map(q=>({id:q.id,option:'A'}));
+  const personalityHttp=await api('POST','result',{submissionId:'e'.repeat(32),choices},{sessionCookie:ck});
+  assert.equal(personalityHttp.http,200);
+  assert.deepEqual((await api('GET','result',{}, {sessionCookie:ck})).body.report,personalityHttp.body.report);
+  const logout=await api('POST','logout',{}, {sessionCookie:ck});
+  assert.equal(logout.http,200);
+  assert.ok(logout.headers['Set-Cookie'].every(c=>c.includes('Max-Age=0')));
+  assert.equal((await api('GET','kindness-result',{}, {sessionCookie:ck})).http,401);
  }finally{if(db)await db.close();if(setup)await setup.close();await rm(dir,{force:true,recursive:true});}
 });
