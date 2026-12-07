@@ -106,9 +106,24 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $bo
  WHERE s.token_digest=p_token AND s.end_at>clock_timestamp() AND r.test_key=p_test
  ORDER BY r.id DESC LIMIT CASE WHEN p_test='personality' THEN 1 ELSE 50 END
 $body$;
+
+-- Reads expose session existence and a saved receipt only to the authenticated
+-- session that owns it; the caller still cannot access base tables.
+CREATE FUNCTION ef_quiz_accounts_prod.session_active(p_token text)
+RETURNS boolean LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $body$
+ SELECT EXISTS (SELECT FROM ef_quiz_accounts_prod.session WHERE token_digest=p_token AND end_at>clock_timestamp())
+$body$;
+CREATE FUNCTION ef_quiz_accounts_prod.read_receipt(p_token text,p_test text,p_id bigint)
+RETURNS TABLE(report_id bigint,content jsonb,created_at timestamptz)
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $body$
+ SELECT r.id,r.content,r.created_at FROM ef_quiz_accounts_prod.report r
+ JOIN ef_quiz_accounts_prod.session s ON s.account_id=r.account_id
+ WHERE s.token_digest=p_token AND s.end_at>clock_timestamp() AND r.test_key=p_test AND r.id=p_id
+$body$;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA ef_quiz_accounts_prod FROM PUBLIC;
 GRANT USAGE ON SCHEMA ef_quiz_accounts_prod TO ef_quiz_prod_runtime;
 GRANT EXECUTE ON FUNCTION ef_quiz_accounts_prod.open_verified_session(text,text,text),
  ef_quiz_accounts_prod.close_session(text),ef_quiz_accounts_prod.store_report(text,text,text,jsonb),
- ef_quiz_accounts_prod.read_reports(text,text) TO ef_quiz_prod_runtime;
+ ef_quiz_accounts_prod.read_reports(text,text), ef_quiz_accounts_prod.session_active(text),
+ ef_quiz_accounts_prod.read_receipt(text,text,bigint) TO ef_quiz_prod_runtime;
 COMMIT;
