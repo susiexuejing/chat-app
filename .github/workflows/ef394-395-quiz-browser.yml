@@ -64,7 +64,7 @@ jobs:
           ln -s "$qa_deps/node_modules" server/qa/ef394-pnvs-offline/node_modules
           node "$qa_deps/node_modules/playwright/cli.js" install --with-deps chromium
       - name: Exercise disabled production SMS quota candidate without provider or real database
-        run: node --test server/src/quiz-production/sms-budget.test.mjs server/src/quiz-production/sms-budget.postgres.test.mjs
+        run: node --test server/src/quiz-production/sms-budget.test.mjs server/src/quiz-production/sms-budget.postgres.test.mjs server/src/quiz-production/account-store.postgres.test.mjs
       - name: Verify kindness result persistence and account isolation
         run: node --test server/qa/ef394-pnvs-offline/kindness-history.test.mjs
       - name: Build tests-only localhost Expo bundle
