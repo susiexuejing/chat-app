@@ -63,6 +63,29 @@ jobs:
             @electric-sql/pglite@0.5.17 playwright@1.56.1
           ln -s "$qa_deps/node_modules" server/qa/ef394-pnvs-offline/node_modules
           node "$qa_deps/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Verify frozen quiz production dependencies without network calls from the service
+        env:
+          npm_config_registry: https://registry.npmjs.org
+        run: |
+          isolated="$(mktemp -d "$RUNNER_TEMP/ceshi-production-deps.XXXXXX")"
+          trap 'rm -rf -- "$isolated"' EXIT
+          mkdir -p "$isolated/pg" "$isolated/pnvs"
+          cp server/src/quiz-production/pg-deps/{package.json,pnpm-lock.yaml} "$isolated/pg/"
+          cp server/src/quiz-public/pnvs-deps/{package.json,package-lock.json} "$isolated/pnvs/"
+          pnpm --dir "$isolated/pg" install --frozen-lockfile --ignore-scripts
+          npm --prefix "$isolated/pnvs" ci --ignore-scripts --no-audit --no-fund
+          node - "$isolated" <<'NODE'
+          const assert = require('node:assert/strict');
+          const { createRequire } = require('node:module');
+          const dir = process.argv[2];
+          const pg = createRequire(dir+'/pg/package.json');
+          const sms = createRequire(dir+'/pnvs/package.json');
+          assert.equal(pg('pg/package.json').version,'8.17.2');
+          assert.equal(typeof pg('pg').Pool,'function');
+          assert.equal(sms('@alicloud/dypnsapi20170525/package.json').version,'2.0.0');
+          assert.equal(typeof sms('@alicloud/dypnsapi20170525').default,'function');
+          NODE
+          node --test server/src/quiz-production/release-check.test.mjs
       - name: Exercise disabled production SMS quota candidate without provider or real database
         run: node --test server/src/quiz-production/sms-budget.test.mjs server/src/quiz-production/sms-budget.postgres.test.mjs server/src/quiz-production/account-store.postgres.test.mjs
       - name: Verify kindness result persistence and account isolation
