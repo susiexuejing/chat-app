@@ -10,7 +10,8 @@ const config = getDefaultConfig(__dirname);
 if (process.env.EXPO_PUBLIC_TESTS_CESHI_NO_SMS_PREVIEW === '1') {
   config.cacheVersion = `${config.cacheVersion}|ef396-existing-ceshi-no-sms`;
 } else if (process.env.EXPO_PUBLIC_TESTS_ACCOUNT_PUBLIC_REAL === '1') {
-  config.cacheVersion = `${config.cacheVersion}|ef394-account-public-real`;
+  const target = process.env.EXPO_PUBLIC_TESTS_ACCOUNT_PUBLIC_TARGET === 'production' ? 'production' : 'dev';
+  config.cacheVersion = `${config.cacheVersion}|ef394-account-public-real-${target}`;
 } else if (process.env.EXPO_PUBLIC_TESTS_ACCOUNT_OFFLINE === '1') {
   const target = process.env.EXPO_PUBLIC_TESTS_ACCOUNT_PROTECTED_DEV === '1' ? 'protected-dev' : 'localhost';
   config.cacheVersion = `${config.cacheVersion}|ef394-account-${target}`;
