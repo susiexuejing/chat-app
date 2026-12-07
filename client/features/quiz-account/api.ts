@@ -6,12 +6,18 @@ export type QuizReply = {status:string;challengeId?:string;report?:QuizReport|nu
 
 const OFFLINE_ENDPOINT='/ceshi/api/v1/quiz-account/';
 const PUBLIC_ENDPOINT='/ceshi/api/auth/v1/';
-const CANONICAL_QUIZ_URL='https://dev.douhaoyu.cn/ceshi/';
+const DEV_QUIZ_URL='https://dev.douhaoyu.cn/ceshi/';
+const PRODUCTION_QUIZ_URL='https://ceshi.douhaoyu.cn/ceshi/';
+const publicTarget=process.env.EXPO_PUBLIC_TESTS_ACCOUNT_PUBLIC_TARGET || 'dev';
+const productionEnvironment=process.env.EXPO_PUBLIC_APP_ENV==='production';
+const publicTargetReady=(publicTarget==='dev'&&!productionEnvironment)
+  || (publicTarget==='production'&&productionEnvironment);
+const CANONICAL_QUIZ_URL=publicTarget==='production' ? PRODUCTION_QUIZ_URL : DEV_QUIZ_URL;
 export const protectedQuizAccountDev=process.env.EXPO_PUBLIC_TESTS_ACCOUNT_PROTECTED_DEV==='1';
 const offlineQuizAccount=process.env.EXPO_PUBLIC_TESTS_ACCOUNT_OFFLINE==='1';
 export const noSmsQuizPreview=process.env.EXPO_PUBLIC_TESTS_CESHI_NO_SMS_PREVIEW==='1';
 export const publicQuizAccountReal=process.env.EXPO_PUBLIC_TESTS_ACCOUNT_PUBLIC_REAL==='1';
-const publicBuildReady=process.env.EXPO_PUBLIC_TESTS_DEMO==='1' && process.env.EXPO_PUBLIC_TESTS_DEMO_BASE_PATH==='/ceshi';
+const publicBuildReady=publicTargetReady && process.env.EXPO_PUBLIC_TESTS_DEMO==='1' && process.env.EXPO_PUBLIC_TESTS_DEMO_BASE_PATH==='/ceshi';
 const fixtureModeConflict=publicQuizAccountReal&&(protectedQuizAccountDev||offlineQuizAccount);
 const protectedFixturePhones=new Set(['+8613000000000','+8613900000000']);
 export function isQuizAuthPhoneAllowed(phone:string):boolean {
@@ -63,7 +69,7 @@ async function request(route:string, body?:object):Promise<QuizReply> {
   const targetAllowed=publicQuizAccountReal
     ? publicBuildReady&&(publicHome||publicStandalone)
     : protectedQuizAccountDev
-    ? offlineQuizAccount&&href===CANONICAL_QUIZ_URL
+    ? offlineQuizAccount&&href===DEV_QUIZ_URL
     : /^http:\/\/localhost:\d+$/.test(origin)&&pathname==='/ceshi/';
   if(!targetAllowed)return {status:'try-again'};
   const controller=new AbortController();
