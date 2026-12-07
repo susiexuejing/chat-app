@@ -34,3 +34,14 @@ test('provider failure does not retry, refund, or expose details',async()=>{
   assert.equal((await f.budget.verify(input)).status,'verified');
   assert.equal(f.queries.length,1);
 });
+
+test('an activation turned off during reservation prevents provider dispatch',async()=>{
+  let active=true,dispatches=0;
+  const budget=withProductionSmsBudget({
+    db:{async query(){active=false;return {rows:[{reserved:true}]};}},
+    provider:{async send(){dispatches++;},async verify(){}},
+    budgetKey:Buffer.alloc(32,125),isActive:()=>active,
+  });
+  assert.deepEqual(await budget.send(input),{status:'not-verified'});
+  assert.equal(dispatches,0);
+});
