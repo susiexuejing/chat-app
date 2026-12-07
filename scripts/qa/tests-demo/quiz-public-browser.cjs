@@ -7,7 +7,10 @@ const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
 const dir = path.resolve(process.argv[2] || 'dist/tests-public');
-const origin = 'https://dev.douhaoyu.cn';
+const candidateTarget=process.env.QUIZ_BROWSER_TARGET||'dev';
+assert.ok(['dev','production'].includes(candidateTarget));
+const origin=candidateTarget==='production'?'https://ceshi.douhaoyu.cn':'https://dev.douhaoyu.cn';
+const otherOrigin=candidateTarget==='production'?'https://dev.douhaoyu.cn':'https://ceshi.douhaoyu.cn';
 const prefix = '/ceshi/';
 const api = prefix + 'api/auth/v1/';
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css',
@@ -49,6 +52,7 @@ async function main() {
   try {
     const ctx = await browser.newContext({ viewport:{ width:390, height:844 }, serviceWorkers:'block' });
     const unexpected = [], errors = [], requests = [];
+    let otherOriginApiCalls = 0;
     let signedIn = null, challenge = null;
     let kindnessSaveWithoutReceipt = false;
     const kindnessWrites = [];
@@ -59,7 +63,11 @@ async function main() {
     await ctx.route('**/*', async route => {
       const req = route.request(), url = new URL(req.url());
       const reply = (status, json) => route.fulfill({ status, json });
-      if (url.origin !== origin || !url.pathname.startsWith(prefix)) {
+      if (url.origin===otherOrigin && url.pathname.startsWith(api)) {
+        otherOriginApiCalls++;
+        return route.abort();
+      }
+      if (![origin,otherOrigin].includes(url.origin) || !url.pathname.startsWith(prefix)) {
         unexpected.push([req.method(), url.origin, url.pathname]); return route.abort();
       }
       if (url.pathname.startsWith(api)) {
@@ -382,6 +390,12 @@ async function main() {
     }
     assert.equal(kindnessWrites.length,2);
     assert.equal(kindnessByAccount.get(testPhone).length,1);
+    const other=await ctx.newPage();
+    await other.goto(otherOrigin+prefix);
+    await other.getByTestId('quiz-account-read').click();
+    await other.getByRole('alert').filter({hasText:'暂时无法读取已保存报告'}).waitFor();
+    assert.equal(otherOriginApiCalls,0,'a quiz frontend must never call its API on the other deployment hostname');
+    await other.close();
     assert.deepEqual(unexpected,[]);
     assert.deepEqual(errors,[]);
     console.log('Public client browser contract: PASS; standalone registration/login without a quiz write, 93 mixed choices, EI tie, four interpretations retained on same-account readback; five-question save retry recovers one report without another SMS, then same-account history works, a different account sees an empty history, and browser restoration hides report/history with a read-only reopening path; no DEV/real SMS/backend tested.');
