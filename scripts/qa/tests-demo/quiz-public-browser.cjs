@@ -54,6 +54,7 @@ async function main() {
     const unexpected = [], errors = [], requests = [];
     let otherOriginApiCalls = 0;
     let signedIn = null, challenge = null, uncertainNextSend=false, expireNextCode=false;
+    let providerAttemptCount=0,dailySendBudgetExhausted=false;
     let kindnessSaveWithoutReceipt = false;
     const kindnessWrites = [];
     const intents = new Set(), reports = new Map(), kindnessByAccount = new Map(), accounts = new Map();
@@ -96,6 +97,8 @@ async function main() {
         if (name === 'challenge' && method === 'POST' && !signedIn && body.consent === true &&
           [testPhone, otherTestPhone].includes(body.phone) && /^[a-f0-9]{32}$/.test(body.requestId) && !intents.has(body.requestId)) {
           intents.add(body.requestId);
+          if(dailySendBudgetExhausted)return reply(422,{status:'not-verified'});
+          providerAttemptCount++;
           if(uncertainNextSend){uncertainNextSend=false;return reply(503,{status:'try-again'});}
           challenge={phone:body.phone,id:String(intents.size).padStart(32,'0')};
           return reply(200,{status:'pending',challengeId:challenge.id});
@@ -220,6 +223,35 @@ async function main() {
     assert.equal(await el('answer-' + answerFor(93)).getAttribute('aria-pressed'),'true');
     await el('next').click();
     await el('view-result').click();
+
+    if(candidateTarget==='production'){
+      phase = 'guest-quota-refusal-retains-long-answers';
+      const before={attempts:providerAttemptCount,people:accounts.size,personality:reports.size,kindness:kindnessWrites.length};
+      const oldLength=requests.length;
+      dailySendBudgetExhausted=true;
+      await el('phone').fill(testPhone);
+      await el('consent').click();
+      await el('send').click();
+      await p.getByRole('alert').filter({hasText:'未能确认验证码发送'}).waitFor();
+      await el('verify').waitFor({state:'hidden'});
+      await el('resend').waitFor();
+      await el('cancel-login').click();
+      await el('view-result').waitFor();
+      await el('edit').click();
+      assert.equal((await el('progress').innerText()).trim(),'93 / 93');
+      assert.equal(await el('answer-' + answerFor(93)).getAttribute('aria-pressed'),'true');
+      await p.getByRole('button',{name:'上一题',exact:true}).click();
+      assert.equal((await el('progress').innerText()).trim(),'92 / 93');
+      assert.equal(await el('answer-' + answerFor(92)).getAttribute('aria-pressed'),'true');
+      await el('next').click();
+      await el('next').click();
+      assert.deepEqual(requests.slice(oldLength),['POST challenge']);
+      assert.deepEqual({attempts:providerAttemptCount,people:accounts.size,personality:reports.size,kindness:kindnessWrites.length},before);
+      dailySendBudgetExhausted=false;
+      requests.length=oldLength;
+      await el('view-result').click();
+      await el('phone').waitFor();
+    }
     const inspectReport=async()=>{
       await el('report').waitFor();
       const reportText=await el('report').innerText();
