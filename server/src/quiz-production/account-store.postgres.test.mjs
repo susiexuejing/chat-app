@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+import {createProductionOtp} from './otp-runtime.candidate.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -8,6 +10,7 @@ const require=createRequire(new URL('../../qa/ef394-pnvs-offline/package.json',i
 const { PGlite }=require('@electric-sql/pglite');
 const sql=await readFile(new URL('./account-store.candidate.sql',import.meta.url),'utf8');
 const otpSql=await readFile(new URL('./otp-challenge.candidate.sql',import.meta.url),'utf8');
+const budgetSql=await readFile(new URL('./sms-budget.candidate.sql',import.meta.url),'utf8');
 test('production fixture denies raw rows and enforces same account, idempotency, and logout',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'ceshi-account-store-'));let setup,db;
  try{
@@ -17,7 +20,7 @@ test('production fixture denies raw rows and enforces same account, idempotency,
   await setup.exec('CREATE DATABASE ef_quiz_prod');
   await setup.exec('CREATE ROLE ef_quiz_prod_runtime NOLOGIN');
   await setup.close();setup=null;
-  db=await PGlite.create(dir,{database:'ef_quiz_prod'});await db.exec(sql);await db.exec(otpSql);
+  db=await PGlite.create(dir,{database:'ef_quiz_prod'});await db.exec(sql);await db.exec(otpSql);await db.exec(budgetSql);
   await db.exec('SET ROLE ef_quiz_prod_runtime');
   await assert.rejects(db.exec('SELECT * FROM ef_quiz_accounts_prod.account'),/permission denied/);
   const ns='ef_quiz_accounts_prod';
@@ -66,5 +69,62 @@ test('production fixture denies raw rows and enforces same account, idempotency,
   assert.equal(await otp('claim',a,b,next,policy,lease),false);
   await db.exec("RESET ROLE; UPDATE ef_quiz_otp_prod.attempt SET expires_at=clock_timestamp()-interval '1 second'; SET ROLE ef_quiz_prod_runtime");
   assert.equal(await otp('mark_accepted',a,next),false);
+
+  // Run candidate orchestration against this same ephemeral database with a
+  // fake provider. The fixed token makes a second session insert fail inside
+  // SQL, rather than faking an error before the statement reaches PostgreSQL.
+  let sequence=0, sends=0, checks=0, verifyMode='pass', hold=null;
+  const bytes=n=>n===32?Buffer.alloc(32,42):createHash('sha256').update(String(++sequence)).digest().subarray(0,n);
+  const keys=Object.fromEntries(['phone','browser','account','session','budget'].map(k=>[k,createHash('sha256').update('fixture-'+k).digest()]));
+  const provider={
+    send:async({outId})=>{sends++;return {status:'accepted',outId};},
+    verify:async({outId})=>{checks++;if(hold){hold.enter();await hold.wait;}return verifyMode==='pass'?{status:'pass',outId}:null;},
+  };
+  const runtime=createProductionOtp({db,upstream:provider,active:()=>true,policy,keys,bytes});
+  const req={phone:'+8613800000000',bind:'5'.repeat(64),consent:true,code:'123456'};
+  assert.equal((await runtime.send({...req,consent:false})).status,'not-verified');
+  assert.equal((await runtime.send(req)).status,'not-verified');
+  assert.equal(sends,0);
+  await db.exec('RESET ROLE; UPDATE ef_quiz_sms_prod.policy SET enabled=true,global_limit=3,number_limit=2; SET ROLE ef_quiz_prod_runtime');
+  // Let the first synthetic disabled-budget probe clear its cooldown.
+  await db.exec("RESET ROLE; UPDATE ef_quiz_otp_prod.attempt SET sent_at=clock_timestamp()-interval '61 seconds'; SET ROLE ef_quiz_prod_runtime");
+  const issued=await runtime.send(req);
+  assert.equal(issued.status,'pending');
+  assert.equal((await runtime.send(req)).status,'not-verified');
+  assert.equal(sends,1);
+  const confirm={...req,challengeId:issued.challengeId};
+  assert.equal((await runtime.verify({...confirm,bind:'6'.repeat(64)})).status,'not-verified');
+  assert.equal(checks,0);
+  let release,enter;
+  const wait=new Promise(resolve=>{release=resolve;});
+  const entered=new Promise(resolve=>{enter=resolve;});
+  hold={enter,wait};
+  const pending=runtime.verify(confirm);
+  await Promise.race([entered,pending.then(()=>{throw new Error('provider check not reached');})]);
+  assert.equal((await runtime.verify(confirm)).status,'not-verified');
+  release();
+  const signedIn=await pending;
+  hold=null;
+  assert.equal(signedIn.status,'verified');
+  assert.equal(checks,1);
+  assert.equal((await runtime.verify(confirm)).status,'not-verified');
+  assert.equal(checks,1);
+  const req2={...req,phone:'+8613800000001'};
+  let issued2=await runtime.send(req2);
+  assert.equal(issued2.status,'pending');
+  assert.equal((await runtime.verify({...req2,challengeId:issued2.challengeId})).status,'not-verified');
+  // The fixed duplicate session digest causes a real transaction rollback.
+  // The lease is still claimed and a retry cannot ask the provider again.
+  assert.equal((await runtime.verify({...req2,challengeId:issued2.challengeId})).status,'not-verified');
+  assert.equal(checks,2);
+  verifyMode='ambiguous';
+  const req3={...req,phone:'+8613800000002'};
+  issued2=await runtime.send(req3);
+  assert.equal(issued2.status,'pending');
+  assert.equal((await runtime.verify({...req3,challengeId:issued2.challengeId})).status,'not-verified');
+  assert.equal((await runtime.verify({...req3,challengeId:issued2.challengeId})).status,'not-verified');
+  assert.equal(checks,3);
+  assert.equal((await runtime.send({...req,phone:'+8613800000003'})).status,'not-verified');
+  assert.equal(sends,3);
  }finally{if(db)await db.close();if(setup)await setup.close();await rm(dir,{force:true,recursive:true});}
 });
