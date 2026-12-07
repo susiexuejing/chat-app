@@ -156,7 +156,7 @@ test('production fixture denies raw rows and enforces same account, idempotency,
   // listener is mounted; true stands in for the trusted production edge.
   await db.exec('RESET ROLE; UPDATE ef_quiz_sms_prod.policy SET global_limit=4; SET ROLE ef_quiz_prod_runtime');
   verifyMode='pass';
-  const dispatch=createProductionQuizTransport({enabled:true,service:{...runtime,...reports}});
+  let dispatch=createProductionQuizTransport({enabled:true,service:{...runtime,...reports}});
   const host='ceshi.douhaoyu.cn', origin='https://'+host;
   const base='/ceshi/api/auth/v1/';
   const data={phone:'+8613800000004',requestId:'d'.repeat(32),consent:true};
@@ -199,5 +199,34 @@ test('production fixture denies raw rows and enforces same account, idempotency,
   assert.equal(logout.http,200);
   assert.ok(logout.headers['Set-Cookie'].every(c=>c.includes('Max-Age=0')));
   assert.equal((await api('GET','kindness-result',{}, {sessionCookie:ck})).http,401);
+
+  // Simulate replacing the service: close the database handle and replace all
+  // service objects. The deployment identity keys must stay the same.
+  await db.close();db=null;
+  db=await PGlite.create(dir,{database:'ef_quiz_prod'});
+  await db.exec('UPDATE ef_quiz_sms_prod.policy SET global_limit=6');
+  await db.exec("UPDATE ef_quiz_otp_prod.attempt SET sent_at=clock_timestamp()-interval '61 seconds'");
+  await db.exec('SET ROLE ef_quiz_prod_runtime');
+  const stable=Object.fromEntries(Object.entries(keys).map(([k,v])=>[k,Buffer.from(v)]));
+  dispatch=createProductionQuizTransport({enabled:true,service:{
+    ...createProductionOtp({db,upstream:provider,active:()=>true,policy,keys:stable,bytes}),
+    ...createProductionReports({db,active:()=>true,sessionKey:stable.session}),
+  }});
+  assert.equal((await api('GET','kindness-result',{}, {sessionCookie:ck})).http,401);
+  async function authenticateAgain(phone,requestId){
+   const challenge=await api('POST','challenge',{...data,phone,requestId});
+   assert.equal(challenge.http,200);
+   const nextLogin=await api('POST','verify',{...form,phone,challengeId:challenge.body.challengeId},
+     {sessionCookie:cookiePair(challenge.headers['Set-Cookie'])});
+   assert.equal(nextLogin.body.status,'verified');
+   return cookiePair(nextLogin.headers['Set-Cookie']);
+  }
+  const sameLogin=await authenticateAgain(data.phone,'a'.repeat(32));
+  const unchanged=await api('GET','kindness-result',{}, {sessionCookie:sameLogin});
+  assert.deepEqual(unchanged.body.kindnessHistory,[savedViaHttp.body.kindnessReport]);
+  assert.deepEqual((await api('GET','result',{}, {sessionCookie:sameLogin})).body.report,personalityHttp.body.report);
+  const separate=await authenticateAgain('+8613800000005','b'.repeat(32));
+  assert.deepEqual((await api('GET','kindness-result',{}, {sessionCookie:separate})).body.kindnessHistory,[]);
+  assert.equal((await api('GET','result',{}, {sessionCookie:separate})).body.report,null);
  }finally{if(db)await db.close();if(setup)await setup.close();await rm(dir,{force:true,recursive:true});}
 });
