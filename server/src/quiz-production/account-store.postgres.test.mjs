@@ -1,3 +1,4 @@
+import {createProductionReports} from './report-runtime.candidate.mjs';
 import {createHash} from 'node:crypto';
 import {createProductionOtp} from './otp-runtime.candidate.mjs';
 import assert from 'node:assert/strict';
@@ -126,5 +127,27 @@ test('production fixture denies raw rows and enforces same account, idempotency,
   assert.equal(checks,3);
   assert.equal((await runtime.send({...req,phone:'+8613800000003'})).status,'not-verified');
   assert.equal(sends,3);
+
+  const reports=createProductionReports({db,active:()=>true,sessionKey:keys.session});
+  const browser={bind:req.bind,session:signedIn.session};
+  const otherBrowser={...browser,bind:'7'.repeat(64)};
+  assert.deepEqual(await reports.read(otherBrowser),{status:'login-required'});
+  assert.deepEqual(await reports.readKindness(browser),{status:'signed-in',kindnessHistory:[]});
+  const five={...browser,submissionId:'c'.repeat(32),answers:['A','B','A','B','C']};
+  const saved=await reports.saveKindness(five);
+  assert.equal(saved.status,'saved');
+  assert.deepEqual(saved.kindnessReport.winners,['A','B']);
+  assert.equal((await reports.saveKindness(five)).kindnessReport.id,saved.kindnessReport.id);
+  assert.deepEqual(await reports.saveKindness({...five,answers:['A','A','A','B','C']}),{status:'submission-conflict'});
+  assert.deepEqual(await reports.readKindness(browser),{status:'signed-in',kindnessHistory:[saved.kindnessReport]});
+  const personality=await reports.save({...browser,submissionId:'a'.repeat(32),answers:Array(93).fill('A')});
+  assert.equal(personality.status,'saved');
+  assert.equal(personality.report.sides.length,4);
+  assert.deepEqual(await reports.read(browser),{status:'signed-in',report:personality.report});
+  assert.deepEqual(await reports.logout(otherBrowser),{status:'signed-out'});
+  assert.equal((await reports.read(browser)).status,'signed-in');
+  assert.deepEqual(await reports.logout(browser),{status:'signed-out'});
+  assert.deepEqual(await reports.read(browser),{status:'login-required'});
+  assert.deepEqual(await reports.readKindness(browser),{status:'login-required'});
  }finally{if(db)await db.close();if(setup)await setup.close();await rm(dir,{force:true,recursive:true});}
 });
