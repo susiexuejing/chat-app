@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createRequire} from 'node:module';
+const require=createRequire(new URL('../../qa/ef394-pnvs-offline/package.json',import.meta.url));
+const { PGlite }=require('@electric-sql/pglite');
+const sql=await readFile(new URL('./account-store.candidate.sql',import.meta.url),'utf8');
+test('production fixture denies raw rows and enforces same account, idempotency, and logout',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'ceshi-account-store-'));let setup,db;
+ try{
+  setup=await PGlite.create(dir);
+  await assert.rejects(setup.exec(sql),/wrong production quiz database/);
+  await setup.exec('ROLLBACK');
+  await setup.exec('CREATE DATABASE ef_quiz_prod');
+  await setup.exec('CREATE ROLE ef_quiz_prod_runtime NOLOGIN');
+  await setup.close();setup=null;
+  db=await PGlite.create(dir,{database:'ef_quiz_prod'});await db.exec(sql);
+  await db.exec('SET ROLE ef_quiz_prod_runtime');
+  await assert.rejects(db.exec('SELECT * FROM ef_quiz_accounts_prod.account'),/permission denied/);
+  const ns='ef_quiz_accounts_prod';
+  const a='a'.repeat(64),b='b'.repeat(64),x='1'.repeat(64),y='2'.repeat(64),z='3'.repeat(64),k='d'.repeat(32);
+  const open=async(phone,token)=>(await db.query('SELECT '+ns+'.open_verified_session($1,$2,$3) AS ok',[phone,token,'prod-quiz-fixture'])).rows[0].ok;
+  const store=async(token,test,key,doc)=>(await db.query('SELECT '+ns+'.store_report($1,$2,$3,$4::jsonb) AS id',[token,test,key,JSON.stringify(doc)])).rows[0].id;
+  const read=async(token,test)=>(await db.query('SELECT * FROM '+ns+'.read_reports($1,$2)',[token,test])).rows;
+  assert.equal(await open(a,x),true);
+  assert.equal(await open(b,y),true);
+  assert.equal(await store(y,'kindness',k,{winners:['A'],answers:['A']}),null);
+  assert.equal(await store(x,'personality',k,{scores:{EI:[12,12],SN:[20,3],TF:[12,11]},bankRevision:a}),null);
+  const doc={scores:{EI:[12,12],SN:[20,3],TF:[12,11],JP:[10,13]},bankRevision:a};
+  assert.notEqual(await store(x,'personality',k,doc),null);
+  const id=await store(x,'kindness',k,{winners:['A','B']});
+  assert.notEqual(id,null);assert.equal(await store(x,'kindness',k,{winners:['A','B']}),id);
+  assert.equal(await store(x,'kindness',k,{winners:['A']}),null);
+  assert.deepEqual(await read(y,'kindness'),[]);assert.deepEqual(await read(y,'personality'),[]);
+  await db.query('SELECT '+ns+'.close_session($1)',[x]);assert.deepEqual(await read(x,'kindness'),[]);
+  assert.equal(await open(a,z),true);
+  assert.equal((await read(z,'kindness')).length,1);assert.equal((await read(z,'personality')).length,1);
+  assert.equal(await store(x,'kindness','e'.repeat(32),{winners:['D']}),null);
+ }finally{if(db)await db.close();if(setup)await setup.close();await rm(dir,{force:true,recursive:true});}
+});
