@@ -91,12 +91,12 @@ jobs:
           db(){ "$bin/psql" -X -d ef_quiz_prod -qAt -v ON_ERROR_STOP=1 "$@"; }
           a=$(db <<'SQL'
           SET ROLE ef_quiz_prod_runtime;
-          DO $ BEGIN
+          DO $fixture$ BEGIN
             IF NOT ef_quiz_accounts_prod.open_verified_session(repeat('a',64),repeat('1',64),'prod-quiz-fixture') OR
                NOT ef_quiz_accounts_prod.open_verified_session(repeat('b',64),repeat('2',64),'prod-quiz-fixture') THEN
               RAISE EXCEPTION 'fixture session refused';
             END IF;
-          END $;
+          END $fixture$;
           SELECT ef_quiz_accounts_prod.store_report(repeat('1',64),'personality',repeat('c',32),
             jsonb_build_object('scores','{"EI":[12,12],"SN":[20,3],"TF":[12,11],"JP":[10,13]}'::jsonb,'bankRevision',repeat('a',64)));
           SELECT ef_quiz_accounts_prod.store_report(repeat('1',64),'kindness',repeat('d',32),'{"winners":["A","B"]}');
@@ -110,7 +110,7 @@ jobs:
           "$bin/pg_restore" --exit-on-error --single-transaction -d ef_quiz_prod "$dir/quiz-fixture.dump"
           b=$(db <<'SQL'
           SET ROLE ef_quiz_prod_runtime;
-          DO $ BEGIN
+          DO $fixture$ BEGIN
             BEGIN
               PERFORM 1 FROM ef_quiz_accounts_prod.report;
               RAISE EXCEPTION 'runtime can read private rows directly';
@@ -124,7 +124,7 @@ jobs:
                OR EXISTS (SELECT 1 FROM ef_quiz_accounts_prod.read_reports(repeat('4',64),'kindness')) THEN
               RAISE EXCEPTION 'restored account isolation failed';
             END IF;
-          END $;
+          END $fixture$;
           SELECT report_id FROM ef_quiz_accounts_prod.read_reports(repeat('3',64),'personality');
           SELECT report_id FROM ef_quiz_accounts_prod.read_reports(repeat('3',64),'kindness');
           SQL
