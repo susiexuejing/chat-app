@@ -1,3 +1,4 @@
+import {prepareProductionQuiz,productionTarget} from './bootstrap.candidate.mjs';
 import {createProductionQuizTransport} from './http-transport.candidate.mjs';
 import {questions} from '../../qa/ef394-pnvs-offline/approved-quiz93.mjs';
 import {createProductionReports} from './report-runtime.candidate.mjs';
@@ -228,5 +229,50 @@ test('production fixture denies raw rows and enforces same account, idempotency,
   const separate=await authenticateAgain('+8613800000005','b'.repeat(32));
   assert.deepEqual((await api('GET','kindness-result',{}, {sessionCookie:separate})).body.kindnessHistory,[]);
   assert.equal((await api('GET','result',{}, {sessionCookie:separate})).body.report,null);
+
+  // Start the composed candidate in-memory. PGlite is not a real Unix peer;
+  // this sets SQL session identity to exercise checks, not to certify a host.
+  let configured=true, closes=0, connects=0, smsLoad=0, supply=true;
+  const manifestHash='a'.repeat(64);
+  const reference='prod/ceshi/account/continuity-fixture';
+  const goodConfig={EF_QUIZ_PROD_MODE:'approved-public-ceshi',EF_QUIZ_PROD_MANIFEST:manifestHash};
+  const options={
+   env:goodConfig,security:{active:()=>configured},
+   readApprovedManifest:async()=>({verified:true,digest:manifestHash,site:'ceshi.douhaoyu.cn',accountReference:reference,consentVersion:policy}),
+   connectPeer:async target=>{
+    assert.deepEqual(target,productionTarget);
+    connects++;
+    return {query:(...args)=>db.query(...args),end:async()=>{closes++;}};
+   },
+   loadKeySet:async()=>({reference,keys:stable}),
+   loadSms:async()=>{smsLoad++;return supply?provider:null;},
+  };
+  assert.equal((await prepareProductionQuiz({...options,env:{}})).enabled,false);
+  assert.equal((await prepareProductionQuiz({...options,env:{...goodConfig,PGHOST:'not-prod'}})).enabled,false);
+  assert.equal((await prepareProductionQuiz({...options,readApprovedManifest:async()=>({verified:false})})).enabled,false);
+  assert.equal(connects,0);
+  // SET ROLE alone is insufficient: the original SQL session is still the owner.
+  assert.equal((await prepareProductionQuiz(options)).enabled,false);
+  assert.equal(smsLoad,0);
+  assert.equal(closes,1);
+  await db.exec('RESET ROLE; SET SESSION AUTHORIZATION ef_quiz_prod_runtime');
+  supply=false;
+  assert.equal((await prepareProductionQuiz(options)).enabled,false);
+  assert.equal(smsLoad,1);
+  assert.equal(closes,2);
+  supply=true;
+  assert.equal((await prepareProductionQuiz({...options,loadKeySet:async()=>({reference:'dev-wrong',keys:stable})})).enabled,false);
+  assert.equal(smsLoad,1);
+  const ready=await prepareProductionQuiz(options);
+  assert.equal(ready.enabled,true);
+  assert.deepEqual(await ready.health(),{status:'ready'});
+  const probe={method:'GET',path:base+'kindness-result',headers:{host,'x-forwarded-proto':'https',cookie:sameLogin}};
+  assert.equal((await ready.dispatch(probe,false)).http,404);
+  assert.equal((await ready.dispatch(probe,true)).body.kindnessHistory[0].id,savedViaHttp.body.kindnessReport.id);
+  configured=false;
+  assert.deepEqual(await ready.health(),{status:'unavailable'});
+  assert.equal((await ready.dispatch(probe,true)).http,404);
+  await ready.close();await ready.close();
+  assert.equal(closes,4);
  }finally{if(db)await db.close();if(setup)await setup.close();await rm(dir,{force:true,recursive:true});}
 });
