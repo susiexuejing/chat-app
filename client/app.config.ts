@@ -11,6 +11,13 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const protectedDev = process.env.EXPO_PUBLIC_TESTS_ACCOUNT_PROTECTED_DEV === '1';
   const noSmsPreview = process.env.EXPO_PUBLIC_TESTS_CESHI_NO_SMS_PREVIEW === '1';
   const publicReal = process.env.EXPO_PUBLIC_TESTS_ACCOUNT_PUBLIC_REAL === '1';
+  const publicTarget = process.env.EXPO_PUBLIC_TESTS_ACCOUNT_PUBLIC_TARGET || 'dev';
+  const productionApp = process.env.EXPO_PUBLIC_APP_ENV === 'production';
+  if (!['dev', 'production'].includes(publicTarget) ||
+      publicTarget === 'production' !== (productionApp && publicReal) ||
+      (publicTarget === 'production' && (!publicReal || !testsDemo || testsBasePath !== '/ceshi' || noSmsPreview))) {
+    throw new Error('A production quiz needs an explicit production target and the dedicated account build');
+  }
   if (noSmsPreview && (!testsDemo || testsBasePath !== '/ceshi' || accountOffline || protectedDev || publicReal)) {
     throw new Error('The existing DEV /ceshi no-SMS preview requires a dedicated tests build');
   }
