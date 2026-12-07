@@ -28,6 +28,11 @@ const { createOfflineQuizUi } = require('../../../server/qa/ef394-pnvs-offline/q
   }
 };
 const ctl = createOfflineQuizUi({ questionIds: questions.map(q=>q.id), makeSubmissionId: createQuizRequestId });
+// This interval is a UI guard only; production backend and provider limits remain authoritative.
+const productionRecovery=publicQuizAccountReal &&
+  process.env.EXPO_PUBLIC_TESTS_ACCOUNT_PUBLIC_TARGET==='production' &&
+  process.env.EXPO_PUBLIC_APP_ENV==='production';
+const RECOVERY_COOLDOWN_MS=60_000;
 const consentLabel=publicQuizAccountReal
   ? '我同意使用此手机号接收验证码并登录查看报告'
   : protectedQuizAccountDev
@@ -83,6 +88,7 @@ export default function QuizAccountOfflineScreen({
   const [sendTried,setSendTried]=useState(false);
   const [verifyTried,setVerifyTried]=useState(false);
   const [consent,setConsent]=useState(false);
+  const nextUserSendAt=useRef(0);
   const setModel=(m:State)=>{stateRef.current=m;setState(m);};
   const apply=(event:Event)=>{
     const r=ctl.transition(stateRef.current,event);
@@ -180,9 +186,17 @@ export default function QuizAccountOfflineScreen({
     if(busyRef.current||logoutUnconfirmed)return;
     setIntro(false);setConfirmAbandon(false);setQuestionIndex(0);setNotice('');apply({type:'start'});
   };
-  const submitPhone=async()=>{
+  const submitPhone=async(recovery=false)=>{
     const phone=normalizePhone(phoneInput);
-    if(!phone||!isQuizAuthPhoneAllowed(phone)||(publicQuizAccountReal&&!consent)||sendTried||logoutUnconfirmed||!begin())return;
+    if(!phone||!isQuizAuthPhoneAllowed(phone)||(publicQuizAccountReal&&!consent)||
+       (sendTried&&(!recovery||!productionRecovery))||logoutUnconfirmed||busyRef.current)return;
+    if(productionRecovery&&Date.now()<nextUserSendAt.current){
+      setNotice('请稍等，再重新获取验证码。');
+      return;
+    }
+    if(!begin())return;
+    if(productionRecovery)nextUserSendAt.current=Date.now()+RECOVERY_COOLDOWN_MS;
+    if(recovery){setChallenge(null);setCode('');setVerifyTried(false);}
     setSendTried(true);setNotice('');
     try{
       const r=await quizAccount.sendChallenge(phone,createQuizRequestId(),consent);
@@ -347,6 +361,8 @@ export default function QuizAccountOfflineScreen({
         <Button label={returning?'登录 / 注册':kindnessLogin==='history'?'查看历史结果':latestLogin?'查看最近一次结果':'查看免费结果'} testID="quiz-account-verify" action={()=>void verify()}
           disabled={busy||verifyTried||!consent||!/^\d{6}$/.test(code)}/>
       </>}
+      {productionRecovery&&sendTried&&<Button label="重新获取验证码" testID="quiz-account-resend" secondary
+        action={()=>void submitPhone(true)} disabled={busy||!consent}/>}
       <Button label={returning||viewingPrior?'返回测试列表':'返回修改答案'} testID="quiz-account-cancel-login" action={cancelLogin} secondary disabled={busy}/>
     </> : kindnessHistory!==null ? <View nativeID="ef-quiz-protected-report" style={styles.catalog}>
       <Text accessibilityRole="header" style={styles.heading}>历史结果：你是哪种懂事</Text>
