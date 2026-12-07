@@ -18,10 +18,10 @@ export function createProductionReports({db,active,sessionKey}){
  if(typeof db?.query!=='function'||typeof active!=='function'||!Buffer.isBuffer(sessionKey)||sessionKey.length!==32)
   throw new TypeError('invalid production report dependencies');
  const key=Buffer.from(sessionKey);
- const token=req=>active()===true?productionSessionDigest(key,req?.session,req?.bind):null;
+ function sessionFor(req){return active()===true?productionSessionDigest(key,req?.session,req?.bind):null;}
  const authorized=async t=>(await db.query('SELECT '+ns+'.session_active($1) AS ok',[t])).rows[0]?.ok===true;
  async function read(test,req){
-  const t=token(req);if(!t)return anonymous();
+  const t=sessionFor(req);if(!t)return anonymous();
   try{
    if(!await authorized(t))return anonymous();
    const {rows}=await db.query('SELECT * FROM '+ns+'.read_reports($1,$2)',[t,test]);
@@ -31,7 +31,7 @@ export function createProductionReports({db,active,sessionKey}){
   }catch{return busy();}
  }
  async function save(test,req){
-  const t=token(req);if(!t)return anonymous();
+  const t=sessionFor(req);if(!t)return anonymous();
   const {submissionId,answers}=req;
   if(typeof submissionId!=='string'||!validId.test(submissionId)||!Array.isArray(answers))return invalid();
   let doc;
@@ -55,7 +55,7 @@ export function createProductionReports({db,active,sessionKey}){
   read:req=>read('personality',req),save:req=>save('personality',req),
   readKindness:req=>read('kindness',req),saveKindness:req=>save('kindness',req),
   async logout(req){
-   const t=token(req);
+   const t=sessionFor(req);
    try{if(t)await db.query('SELECT '+ns+'.close_session($1)',[t]);return {status:'signed-out'};}
    catch{return busy();}
   },
