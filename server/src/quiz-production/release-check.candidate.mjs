@@ -23,7 +23,8 @@ export async function verifyProductionManifest({document,pinned,verifyApprovals}
   const m=JSON.parse(document.toString('utf8'));
   if(!m||m.schema!=='ceshi-release-v1'||m.site!==productionTarget.site||m.database!==productionTarget.database||
      m.ingressPath!==productionTarget.ingressPath||m.commit!==pinned.commit||m.targetInstance!==pinned.targetInstance||
-     !valid(HEX64,m.frontendSha256)||!valid(HEX64,m.backendSha256)||
+     !valid(HEX64,m.frontendSha256)||m.frontendSha256!==pinned.frontendSha256||
+     !valid(HEX64,m.backendSha256)||m.backendSha256!==pinned.backendSha256||
      !valid(ACCOUNT_REF,m.accountReference)||!valid(POLICY_VERSION,m.consentVersion))return reject();
   for(const field of ['privacyNotice','terms']){
    const policyURL=new URL(m[field]);
