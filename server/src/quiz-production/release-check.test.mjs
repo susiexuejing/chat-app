@@ -49,5 +49,6 @@ test('rejects DEV DB overrides, wrong target and wrong pg release before creatin
  const pool=await connect(productionTarget);
  assert.equal(pool.conf.database,productionTarget.database);
  assert.equal(pool.conf.host,productionTarget.host);
+ await assert.rejects(pool.conf.password(),/peer authentication required/);
  assert.equal(opened,1);
 });
