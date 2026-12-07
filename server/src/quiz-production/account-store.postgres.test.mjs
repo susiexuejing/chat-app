@@ -39,9 +39,7 @@ test('production fixture denies raw rows and enforces same account, idempotency,
   assert.equal(await open(a,z),true);
   assert.equal((await read(z,'kindness')).length,1);assert.equal((await read(z,'personality')).length,1);
   assert.equal(await store(x,'kindness','e'.repeat(32),{winners:['D']}),null);
-  const otp=async(fn,...args)=>(await db.query('SELECT ef_quiz_otp_prod.'+fn+'('+args.map((_,i)=>'if(db)await db.close();if(setup)await setup.close();await rm(dir,{force:true,recursive:true});}
-});
-+(i+1)).join(',')+') AS ok',args)).rows[0].ok;
+  const otp=async(fn,...args)=>(await db.query('SELECT ef_quiz_otp_prod.'+fn+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') AS ok',args)).rows[0].ok;
   const cid='1'.repeat(32), next='2'.repeat(32), lease='3'.repeat(32), other='4'.repeat(32), policy='prod-quiz-fixture';
   await assert.rejects(db.exec('SELECT * FROM ef_quiz_otp_prod.attempt'),/permission denied/);
   assert.equal(await otp('reserve',a,b,cid,policy),true);
