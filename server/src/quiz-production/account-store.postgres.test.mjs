@@ -1,3 +1,5 @@
+import {createServer,request} from 'node:http';
+import {createProductionRequestHandler,verifyFd} from './unix-ingress.candidate.mjs';
 import {prepareProductionQuiz,productionTarget} from './bootstrap.candidate.mjs';
 import {createProductionQuizTransport} from './http-transport.candidate.mjs';
 import {questions} from '../../qa/ef394-pnvs-offline/approved-quiz93.mjs';
@@ -274,5 +276,43 @@ test('production fixture denies raw rows and enforces same account, idempotency,
   assert.equal((await ready.dispatch(probe,true)).http,404);
   await ready.close();await ready.close();
   assert.equal(closes,4);
+
+  // A real temporary Unix socket exercises the HTTP boundary without
+  // provisioning systemd, touching production, or sending any real SMS.
+  let acceptEdge=true, forwardedChecks=0;
+  const handler=createProductionRequestHandler({allowed:()=>acceptEdge,dispatch:(req,verified)=>{
+   assert.equal(verified,true);
+   assert.equal(req.headers['x-forwarded-proto'],undefined);
+   forwardedChecks++;
+   return {http:401,body:{status:'login-required'}};
+  }});
+  const socketPath=join(dir,'private-fixture.sock');
+  const local=createServer(handler);
+  const tcp=createServer(handler);
+  const listen=(server,target)=>new Promise((resolve,reject)=>{
+   server.once('error',reject);server.listen(target,resolve);
+  });
+  const get=target=>new Promise((resolve,reject)=>{
+   const req=request({...target,path:base+'result',method:'GET',agent:false,
+    headers:{Host:host,'X-Forwarded-Proto':'https'}},res=>{
+     res.resume();res.once('error',reject);res.once('end',()=>resolve(res.statusCode));
+    });
+   req.once('error',reject);req.end();
+  });
+  const shut=server=>new Promise(resolve=>{
+   if(!server.listening){resolve();return;}
+   server.close(resolve);server.closeAllConnections();
+  });
+  try{
+   await listen(local,socketPath);await listen(tcp,{host:'127.0.0.1',port:0});
+   assert.equal(await get({host:'127.0.0.1',port:tcp.address().port}),404);
+   assert.equal(forwardedChecks,0);
+   assert.equal(await get({socketPath}),401);
+   assert.equal(forwardedChecks,1);
+   acceptEdge=false;
+   assert.equal(await get({socketPath}),404);
+   assert.equal(forwardedChecks,1);
+   assert.throws(()=>verifyFd({LISTEN_PID:'10',LISTEN_FDS:'1',LISTEN_FDNAMES:'ef-quiz-account-http'},10),/Expected named Unix activation/);
+  }finally{await shut(tcp);await shut(local);}
  }finally{if(db)await db.close();if(setup)await setup.close();await rm(dir,{force:true,recursive:true});}
 });
