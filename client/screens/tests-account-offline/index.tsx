@@ -120,7 +120,7 @@ export default function QuizAccountOfflineScreen({
     setModel(openReport&&report?ctl.transition(m,{type:'view-saved'}).state:m);
     if(openReport&&report)reveal(epoch);
     else if(!openReport)setNotice('已登录。可开始测试，也可在对应的测试卡片查看已保存结果。');
-    else setNotice('这个账号还没有保存过「性格偏好自测」的报告。');
+    else setNotice('这个账号还没有保存过「人格测试」的报告。');
   };
   const requestRead=async(automatic=false, showReport=true, latest=false)=>{
     const current=stateRef.current;
@@ -345,7 +345,7 @@ export default function QuizAccountOfflineScreen({
     </View>}
     {kindness&&!viewingLogin ? null : viewingLogin ? <>
       <Text accessibilityRole="header" style={styles.heading}>{returning?'登录 / 注册':viewingPrior?'验证手机号，查看已保存结果':'验证手机号，查看免费结果'}</Text>
-      <Text style={styles.copy}>{kindnessLogin==='history'?'验证后回到「你是哪种懂事」的历史结果。':latestLogin?'验证后打开「性格偏好自测」最近一次保存的报告。':returning?'无需答题。新手机号首次验证即注册，已有账号直接登录。':'答题已完成。验证后查看并保存本次结果，返回修改不会丢失答案。'}</Text>
+      <Text style={styles.copy}>{kindnessLogin==='history'?'验证后回到「你是哪种懂事」的历史结果。':latestLogin?'验证后打开「人格测试」最近一次保存的报告。':returning?'无需答题。新手机号首次验证即注册，已有账号直接登录。':'答题已完成。验证后查看并保存本次结果，返回修改不会丢失答案。'}</Text>
       {!publicQuizAccountReal&&<Text style={styles.copy}>{protectedQuizAccountDev?'仅用指定合成身份，不发真实短信。':'仅用本机演示身份，不发真实短信。'}</Text>}
       <TextInput accessibilityLabel="中国大陆手机号" testID="quiz-account-phone"
         placeholder="中国大陆手机号" inputMode="tel" autoComplete="off" value={phoneInput}
@@ -390,8 +390,8 @@ export default function QuizAccountOfflineScreen({
           {publicQuizAccountReal&&<Button label="历史结果" testID="quiz-kindness-history" action={()=>void finishKindness('history')} secondary disabled={busy||logoutUnconfirmed}/>}
         </View>
         <View style={styles.card} testID="quiz-personality-card">
-          <Text accessibilityRole="header" style={styles.question}>性格偏好自测</Text>
-          <Text style={styles.copy}>93 题 · 建议留一段完整时间作答</Text>
+          <Text accessibilityRole="header" style={styles.question}>人格测试｜16 型性格偏好测试</Text>
+          <Text style={styles.copy}>{noSmsQuizPreview?'93 道题 · 预览不生成报告':'93 道题 · 免费查看结果'}</Text>
           <Button label="查看测试说明" testID="quiz-account-intro" action={()=>setIntro(true)} disabled={busy||logoutUnconfirmed}/>
           {(publicQuizAccountReal||state.signedIn)&&<Button label="查看最近一次结果" testID="quiz-account-latest" action={()=>void requestRead(false,true,true)} secondary disabled={busy||logoutUnconfirmed}/>}
         </View>
@@ -402,7 +402,7 @@ export default function QuizAccountOfflineScreen({
       <Button label="继续答题" testID="quiz-account-keep-answering" action={()=>setConfirmAbandon(false)}/>
       <Button label="退出并清除本次答案" testID="quiz-account-discard" secondary action={()=>{setConfirmAbandon(false);apply({type:'abandon'});}}/>
     </View> : state.view==='answering' ? <>
-      <Text accessibilityRole="header" style={styles.heading}>性格偏好自测</Text>
+      <Text accessibilityRole="header" style={styles.heading}>人格测试</Text>
       <Text testID="quiz-account-progress" style={styles.kicker}>{questionIndex+1} / {questions.length}</Text>
       <Text style={styles.question}>{q.prompt}</Text>
       {(['A','B'] as const).map(option=><Button key={option} label={q.options[option]} testID={`quiz-account-answer-${option}`}

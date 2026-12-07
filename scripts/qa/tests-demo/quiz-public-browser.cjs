@@ -187,6 +187,9 @@ async function main() {
     phase = 'guest-quiz';
     requests.length=0;
     phase = 'browser-integrity';
+    const personalityCard=p.getByTestId('quiz-personality-card');
+    await personalityCard.getByText('人格测试｜16 型性格偏好测试',{exact:true}).waitFor();
+    await personalityCard.getByText('93 道题 · 免费查看结果',{exact:true}).waitFor();
     const cards=p.locator('[data-testid="quiz-kindness-card"], [data-testid="quiz-personality-card"]');
     await cards.nth(1).waitFor();
     assert.equal(await cards.first().getAttribute('data-testid'),'quiz-kindness-card');
@@ -301,7 +304,7 @@ async function main() {
     assert.deepEqual(requests,['POST challenge','POST verify','POST result','POST logout','GET result',
       'POST challenge','POST verify','GET result','GET result','POST logout']);
     await el('latest').click();
-    await p.getByText('验证后打开「性格偏好自测」最近一次保存的报告。',{exact:true}).waitFor();
+    await p.getByText('验证后打开「人格测试」最近一次保存的报告。',{exact:true}).waitFor();
     await login();
     assert.deepEqual(await inspectReport(),saved);
     assert.deepEqual(requests.slice(-4),['GET result','POST challenge','POST verify','GET result']);
@@ -388,7 +391,7 @@ async function main() {
     assert.equal(await el('report').count(),0);
     assert.deepEqual(requests,['POST challenge','POST verify','GET result']);
     await el('latest').click();
-    await p.getByText('这个账号还没有保存过「性格偏好自测」的报告。',{exact:true}).waitFor();
+    await p.getByText('这个账号还没有保存过「人格测试」的报告。',{exact:true}).waitFor();
     await p.getByTestId('quiz-kindness-history').click();
     await p.getByRole('heading',{name:'历史结果：你是哪种懂事'}).waitFor();
     const savedKindness = p.getByRole('button',{name:/查看结果$/});
