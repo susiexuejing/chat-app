@@ -35,7 +35,7 @@ export function createProductionOtp({db, upstream, active, policy, keys, bytes=r
  const digestAccount=value=>digest(accountKey,'account',value);
  const randomHex=n=>bytes(n).toString('hex');
  const provider=withProductionSmsBudget({db,provider:upstream,budgetKey,isActive:active});
- if(!POLICY.test(policy)||[active,randomHex,digestPhone,digestBrowser,digestAccount,digestSession].some(f=>typeof f!=='function')||
+ if(typeof policy!=='string'||!POLICY.test(policy)||typeof active!=='function'||
   typeof db?.query!=='function'||typeof provider?.send!=='function'||typeof provider?.verify!=='function') throw new TypeError('invalid OTP dependencies');
  const okay=async(sql,args)=>{const r=await db.query(sql,args);return r?.rows?.length===1&&r.rows[0]?.ok===true};
  const live=()=>active()===true;
@@ -56,15 +56,17 @@ export function createProductionOtp({db, upstream, active, policy, keys, bytes=r
   async verify(r){
    try{
     if(!valid(r)||!hex(CODE,r.code)||!hex(HEX32,r.challengeId))return rejected();
-    const [p,b]=pair(r),ch=r.challengeId,lease=randomHex(16),token=randomHex(32),t=productionSessionDigest(sessionKey,token,r.bind),account=digestAccount(r.phone);
-    if(![p,b,token,t,account].every(v=>hex(HEX64,v))||!hex(HEX32,lease)||!await okay(claim,[p,b,ch,policy,lease]))return rejected();
+    const [p,b]=pair(r),ch=r.challengeId,lease=randomHex(16);
+    const bearer=randomHex(32);
+    const t=productionSessionDigest(sessionKey,bearer,r.bind),account=digestAccount(r.phone);
+    if(![p,b,bearer,t,account].every(v=>hex(HEX64,v))||!hex(HEX32,lease)||!await okay(claim,[p,b,ch,policy,lease]))return rejected();
     let v=null;try{if(live())v=await provider.verify({phone:r.phone,code:r.code,outId:ch});}catch{}
     if(!live()||v?.status!=='pass'||v.outId!==ch){
       const explicitIncorrect=live()&&v?.status==='incorrect'&&v.outId===ch;
       await okay(finish,[p,ch,lease,!explicitIncorrect]);return rejected();
     }
     if(!await okay(redeem,[p,ch,lease,account,t,policy]))return rejected();
-    return live() ? {status:'verified',session:token} : rejected();
+    return live() ? {status:'verified',session:bearer} : rejected();
    }catch{return rejected();}
   },
  });
