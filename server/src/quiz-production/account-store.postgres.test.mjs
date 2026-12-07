@@ -7,6 +7,7 @@ import {createRequire} from 'node:module';
 const require=createRequire(new URL('../../qa/ef394-pnvs-offline/package.json',import.meta.url));
 const { PGlite }=require('@electric-sql/pglite');
 const sql=await readFile(new URL('./account-store.candidate.sql',import.meta.url),'utf8');
+const otpSql=await readFile(new URL('./otp-challenge.candidate.sql',import.meta.url),'utf8');
 test('production fixture denies raw rows and enforces same account, idempotency, and logout',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'ceshi-account-store-'));let setup,db;
  try{
@@ -16,7 +17,7 @@ test('production fixture denies raw rows and enforces same account, idempotency,
   await setup.exec('CREATE DATABASE ef_quiz_prod');
   await setup.exec('CREATE ROLE ef_quiz_prod_runtime NOLOGIN');
   await setup.close();setup=null;
-  db=await PGlite.create(dir,{database:'ef_quiz_prod'});await db.exec(sql);
+  db=await PGlite.create(dir,{database:'ef_quiz_prod'});await db.exec(sql);await db.exec(otpSql);
   await db.exec('SET ROLE ef_quiz_prod_runtime');
   await assert.rejects(db.exec('SELECT * FROM ef_quiz_accounts_prod.account'),/permission denied/);
   const ns='ef_quiz_accounts_prod';
@@ -38,5 +39,34 @@ test('production fixture denies raw rows and enforces same account, idempotency,
   assert.equal(await open(a,z),true);
   assert.equal((await read(z,'kindness')).length,1);assert.equal((await read(z,'personality')).length,1);
   assert.equal(await store(x,'kindness','e'.repeat(32),{winners:['D']}),null);
+  const otp=async(fn,...args)=>(await db.query('SELECT ef_quiz_otp_prod.'+fn+'('+args.map((_,i)=>'if(db)await db.close();if(setup)await setup.close();await rm(dir,{force:true,recursive:true});}
+});
++(i+1)).join(',')+') AS ok',args)).rows[0].ok;
+  const cid='1'.repeat(32), next='2'.repeat(32), lease='3'.repeat(32), other='4'.repeat(32), policy='prod-quiz-fixture';
+  await assert.rejects(db.exec('SELECT * FROM ef_quiz_otp_prod.attempt'),/permission denied/);
+  assert.equal(await otp('reserve',a,b,cid,policy),true);
+  assert.equal(await otp('claim',a,b,cid,policy,lease),false);
+  assert.equal(await otp('reserve',a,x,next,policy),false);
+  assert.equal(await otp('mark_accepted',a,cid),true);
+  assert.equal(await otp('claim',a,x,cid,policy,lease),false);
+  assert.equal(await otp('claim',a,b,cid,'prod-quiz-other',lease),false);
+  assert.equal(await otp('claim',a,b,cid,policy,lease),true);
+  assert.equal(await otp('claim',a,b,cid,policy,other),false);
+  assert.equal(await otp('finish',a,cid,other,true),false);
+  assert.equal(await otp('finish',a,cid,lease,false),true);
+  assert.equal(await otp('claim',a,b,cid,policy,other),true);
+  assert.equal(await otp('finish',a,cid,other,true),true);
+  assert.equal(await otp('claim',a,b,cid,policy,lease),false);
+  await db.exec('RESET ROLE; UPDATE ef_quiz_otp_prod.attempt SET sent_at=clock_timestamp()-interval \'61 seconds\'; SET ROLE ef_quiz_prod_runtime');
+  assert.equal(await otp('reserve',a,b,next,policy),true);
+  assert.equal(await otp('mark_accepted',a,cid),false);
+  assert.equal(await otp('mark_accepted',a,next),true);
+  for(const l of [lease,other,cid]){
+    assert.equal(await otp('claim',a,b,next,policy,l),true);
+    assert.equal(await otp('finish',a,next,l,false),true);
+  }
+  assert.equal(await otp('claim',a,b,next,policy,lease),false);
+  await db.exec("RESET ROLE; UPDATE ef_quiz_otp_prod.attempt SET expires_at=clock_timestamp()-interval '1 second'; SET ROLE ef_quiz_prod_runtime");
+  assert.equal(await otp('mark_accepted',a,next),false);
  }finally{if(db)await db.close();if(setup)await setup.close();await rm(dir,{force:true,recursive:true});}
 });
