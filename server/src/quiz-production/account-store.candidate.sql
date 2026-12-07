@@ -63,14 +63,14 @@ DECLARE item jsonb; k text; tally integer;
 BEGIN
  IF p_doc IS NULL OR jsonb_typeof(p_doc)<>'object' OR octet_length(p_doc::text)>1024 THEN RETURN false; END IF;
  IF p_test='kindness' THEN
-  IF (p_doc - 'winners')<>'{}'::jsonb OR NOT p_doc ? 'winners' OR jsonb_typeof(p_doc->'winners')<>'array' THEN RETURN false; END IF;
+  IF (p_doc - 'winners'::text)<>'{}'::jsonb OR NOT p_doc ? 'winners' OR jsonb_typeof(p_doc->'winners')<>'array' THEN RETURN false; END IF;
   RETURN (p_doc->'winners') IN ('["A"]','["B"]','["C"]','["D"]','["A","B"]','["A","C"]','["A","D"]','["B","C"]','["B","D"]','["C","D"]');
  END IF;
- IF p_test IS DISTINCT FROM 'personality' OR (p_doc - 'scores' - 'bankRevision')<>'{}'::jsonb OR
+ IF p_test IS DISTINCT FROM 'personality' OR (p_doc - ARRAY['scores','bankRevision']::text[])<>'{}'::jsonb OR
    NOT (p_doc ? 'scores' AND p_doc ? 'bankRevision') OR
    p_doc->>'bankRevision' !~ '^[0-9a-f]{64}$' OR jsonb_typeof(p_doc->'bankRevision')<>'string'
    OR jsonb_typeof(p_doc->'scores')<>'object' THEN RETURN false; END IF;
- IF (p_doc->'scores' - 'EI' - 'SN' - 'TF' - 'JP')<>'{}'::jsonb THEN RETURN false; END IF;
+ IF ((p_doc->'scores') - ARRAY['EI','SN','TF','JP']::text[])<>'{}'::jsonb THEN RETURN false; END IF;
  FOREACH k IN ARRAY ARRAY['EI','SN','TF','JP'] LOOP
    item:=p_doc->'scores'->k;
    IF item IS NULL OR jsonb_typeof(item)<>'array' THEN RETURN false; END IF;
