@@ -53,7 +53,7 @@ async function main() {
     const ctx = await browser.newContext({ viewport:{ width:390, height:844 }, serviceWorkers:'block' });
     const unexpected = [], errors = [], requests = [];
     let otherOriginApiCalls = 0;
-    let signedIn = null, challenge = null;
+    let signedIn = null, challenge = null, uncertainNextSend=false, expireNextCode=false;
     let kindnessSaveWithoutReceipt = false;
     const kindnessWrites = [];
     const intents = new Set(), reports = new Map(), kindnessByAccount = new Map(), accounts = new Map();
@@ -96,11 +96,13 @@ async function main() {
         if (name === 'challenge' && method === 'POST' && !signedIn && body.consent === true &&
           [testPhone, otherTestPhone].includes(body.phone) && /^[a-f0-9]{32}$/.test(body.requestId) && !intents.has(body.requestId)) {
           intents.add(body.requestId);
+          if(uncertainNextSend){uncertainNextSend=false;return reply(503,{status:'try-again'});}
           challenge={phone:body.phone,id:String(intents.size).padStart(32,'0')};
           return reply(200,{status:'pending',challengeId:challenge.id});
         }
         if (name === 'verify' && method === 'POST' && !signedIn && challenge && body.consent === true &&
           body.phone === challenge.phone && body.code === fixtureCode && body.challengeId === challenge.id) {
+          if(expireNextCode){expireNextCode=false;challenge=null;return reply(422,{status:'not-verified'});}
           signedIn=challenge.phone; challenge=null;
           if(!accounts.has(signedIn)) accounts.set(signedIn,{id:accounts.size+1});
           return reply(200,{status:'verified'});
@@ -390,6 +392,38 @@ async function main() {
     }
     assert.equal(kindnessWrites.length,2);
     assert.equal(kindnessByAccount.get(testPhone).length,1);
+    if(candidateTarget==='production'){
+      phase='browser-integrity';
+      await el('logout').click();
+      await p.getByTestId('quiz-kindness-history').click();
+      await el('phone').waitFor();
+      await p.clock.setFixedTime(new Date('2026-12-07T01:30:00.000Z'));
+      requests.length=0;
+      await el('phone').fill(testPhone.slice(3));
+      await el('consent').click();
+      uncertainNextSend=true;
+      await el('send').click();
+      await p.getByRole('alert').filter({hasText:'未能确认验证码发送'}).waitFor();
+      assert.deepEqual(requests,['POST challenge']);
+      await el('resend').click();
+      await p.getByRole('alert').filter({hasText:'请稍等'}).waitFor();
+      assert.deepEqual(requests,['POST challenge']);
+      await p.clock.setFixedTime(new Date('2026-12-07T01:31:01.000Z'));
+      await el('resend').click();
+      await el('code').fill(fixtureCode);
+      expireNextCode=true;
+      await el('verify').click();
+      await p.getByRole('alert').filter({hasText:'验证码无效、过期或核验未确认'}).waitFor();
+      assert.deepEqual(requests,['POST challenge','POST challenge','POST verify']);
+      await p.clock.setFixedTime(new Date('2026-12-07T01:32:02.000Z'));
+      await el('resend').click();
+      await el('code').fill(fixtureCode);
+      await el('verify').click();
+      await p.getByRole('heading',{name:'历史结果：你是哪种懂事'}).waitFor();
+      assert.deepEqual(requests,['POST challenge','POST challenge','POST verify','POST challenge','POST verify','GET kindness-result']);
+      assert.equal(kindnessByAccount.get(testPhone).length,1);
+      assert.equal(kindnessWrites.length,2);
+    }
     const other=await ctx.newPage();
     await other.goto(otherOrigin+prefix);
     await other.getByTestId('quiz-account-read').click();
