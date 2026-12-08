@@ -139,3 +139,25 @@ jobs:
           [[ "$a" == "$b" ]]
           echo "Native PostgreSQL 16 restore preserved both synthetic report IDs and account isolation."
 
+      - name: Package verified inactive backend source without production inputs
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/ceshi-production-backend-source"
+          python3 server/src/quiz-production/package-candidate.py --commit "$EXPECTED_SHA" --output "$out"
+          scratch="$(mktemp -d "$RUNNER_TEMP/ceshi-archive-probe.XXXXXX")"
+          tar -xzf "$out/ceshi-backend-source.tar.gz" --no-same-owner -C "$scratch"
+          archived="$scratch/server/src/quiz-production/supervisor.candidate.mjs"
+          env -i PATH="$PATH" node --input-type=module - "$archived" <<'NODE'
+          const loaded = await import(process.argv[2]);
+          if (typeof loaded.supervise !== 'function' || await loaded.supervise() !== false) process.exit(1);
+          NODE
+          echo "Archived module imports and remains inactive without external inputs."
+      - name: Retain inactive backend source for the same reviewed commit
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ceshi-production-backend-source-reviewed-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/ceshi-production-backend-source/
+          if-no-files-found: error
+          retention-days: 7
