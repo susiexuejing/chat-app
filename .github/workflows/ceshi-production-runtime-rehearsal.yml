@@ -62,6 +62,13 @@ jobs:
           EF_QUIZ_REQUIRE_UNIX_SMOKE=1 node --test \
             server/src/quiz-production/{release-check,account-store.postgres,sms-budget.postgres,rotating-sms.candidate,service.candidate,supervisor.candidate}.test.mjs \
             server/src/quiz-public/{runtime,unix-http,pnvs-sdk}.test.mjs
+      - name: Exercise staged Nginx routes with local TLS and a fixture Unix upstream
+        run: |
+          if ! command -v nginx >/dev/null || ! test -r /etc/nginx/mime.types; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq nginx
+          fi
+          python3 server/src/quiz-production/nginx/smoke.candidate.py
       - name: Restore anonymous fixture reports using PostgreSQL 16 server and backup tools
         run: |
           #!/usr/bin/env bash
