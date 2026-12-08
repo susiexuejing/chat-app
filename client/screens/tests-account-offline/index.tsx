@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Screen } from '@/components/Screen';
 import KindnessQuiz from '@/features/kindness-quiz/KindnessQuiz';
 import type { KindnessLetter, KindnessReport } from '@/features/quiz-account/api';
@@ -33,6 +33,11 @@ const productionRecovery=publicQuizAccountReal &&
   process.env.EXPO_PUBLIC_TESTS_ACCOUNT_PUBLIC_TARGET==='production' &&
   process.env.EXPO_PUBLIC_APP_ENV==='production';
 const RECOVERY_COOLDOWN_MS=60_000;
+// This build's two public routes are pinned by the server release manifest.
+const productionPolicyLinks=[
+  {id:'privacy',label:'隐私政策',href:'/ceshi/legal/privacy.html'},
+  {id:'terms',label:'使用条款',href:'/ceshi/legal/terms.html'},
+] as const;
 const consentLabel=publicQuizAccountReal
   ? '我同意使用此手机号接收验证码并登录查看报告'
   : protectedQuizAccountDev
@@ -350,6 +355,12 @@ export default function QuizAccountOfflineScreen({
       <TextInput accessibilityLabel="中国大陆手机号" testID="quiz-account-phone"
         placeholder="中国大陆手机号" inputMode="tel" autoComplete="off" value={phoneInput}
         onChangeText={setPhoneInput} editable={!sendTried&&!busy} maxLength={18} style={styles.input}/>
+      {productionRecovery&&Platform.OS==='web'&&<View style={styles.policyLinks}>
+        {productionPolicyLinks.map(({id,label,href})=>React.createElement('a',{
+          key:id,href,target:'_blank',rel:'noopener noreferrer','data-testid':`quiz-account-policy-${id}`,
+          style:{color:'#315844',textDecoration:'underline',fontSize:16,paddingBlock:8},
+        },label))}
+      </View>}
       {publicQuizAccountReal&&consentControl}
       <Button label={challenge?'验证码已发送':'获取验证码'} testID="quiz-account-send" action={()=>void submitPhone()}
         disabled={!!challenge||busy||sendTried||(publicQuizAccountReal&&!consent)||!normalizedInput||!isQuizAuthPhoneAllowed(normalizedInput)}/>
@@ -465,6 +476,7 @@ const styles=StyleSheet.create({
   input:{color:'#1f3425',backgroundColor:'#fff',borderColor:'#9eae99',borderWidth:1,borderRadius:10,minHeight:48,padding:12,fontSize:16},
   compact:{minHeight:44,paddingHorizontal:10},
   catalogHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap'},
+  policyLinks:{flexDirection:'row',flexWrap:'wrap',columnGap:16},
   consentRow:{minHeight:44,flexDirection:'row',alignItems:'center',gap:10},
   consentBox:{height:22,width:22,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:'#51664c',borderRadius:4},
   consentSelected:{backgroundColor:'#315844',borderColor:'#315844'},

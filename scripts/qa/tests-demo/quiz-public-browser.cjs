@@ -122,6 +122,11 @@ async function main() {
       if (req.method() !== 'GET' || (!['document','script','stylesheet','font','image'].includes(req.resourceType()) && url.pathname !== prefix + 'favicon.ico')) {
         unexpected.push([req.method(), url.pathname, req.resourceType()]); return route.abort();
       }
+      if(candidateTarget==='production'&&url.origin===origin&&url.pathname.startsWith(prefix+'legal/')){
+        const name=url.pathname.slice((prefix+'legal/').length);
+        if(name==='privacy.html'||name==='terms.html')
+          return route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><h1>Policy fixture</h1>'});
+      }
       const entryPath = url.pathname === prefix + 'login/' || url.pathname === prefix + 'login';
       const relative = entryPath ? 'index.html' : decodeURIComponent(url.pathname.slice(prefix.length)) || 'index.html';
       const file = path.resolve(dir, relative);
@@ -133,6 +138,21 @@ async function main() {
     const p = await ctx.newPage();
     p.on('pageerror', err => errors.push(err.name));
     const el = id => p.getByTestId('quiz-account-' + id);
+    const openPolicy=async id=>{
+      const before=requests.length, from=p.url();
+      const link=el('policy-'+id);
+      const to=prefix+'legal/'+id+'.html';
+      assert.equal(await link.getAttribute('href'),to);
+      assert.equal(await link.getAttribute('target'),'_blank');
+      assert.match(await link.getAttribute('rel'),/\bnoopener\b/);
+      const [policy]=await Promise.all([p.waitForEvent('popup'),link.click()]);
+      await policy.getByRole('heading',{name:'Policy fixture'}).waitFor();
+      assert.equal(policy.url(),origin+to);
+      await policy.close();
+      assert.equal(p.url(),from);
+      assert.equal(requests.length,before);
+      assert.equal(await el('send').isEnabled(),false);
+    };
     await p.goto(origin + prefix);
     const login=async ({checkConsent=false, phone=testPhone}={})=>{
       await el('phone').fill(phone.slice(3));
@@ -158,6 +178,14 @@ async function main() {
     assert.equal(await el('code').count(),0);
     assert.equal(await el('verify').count(),0);
     assert.equal(accounts.size,0);
+    if(candidateTarget==='production'){
+      await el('phone').fill(testPhone.slice(3));
+      await openPolicy('privacy');
+      assert.equal(await el('phone').inputValue(),testPhone.slice(3));
+    }else{
+      assert.equal(await el('policy-privacy').count(),0);
+      assert.equal(await el('policy-terms').count(),0);
+    }
     phase = 'direct-verify';
     await login();
     assert.equal(accounts.size,1);
@@ -219,6 +247,7 @@ async function main() {
     assert.deepEqual(requests, []);
     await el('view-result').click();
     await el('phone').waitFor();
+    if(candidateTarget==='production')await openPolicy('terms');
     await el('cancel-login').click();
     await el('view-result').waitFor();
     await el('edit').click();

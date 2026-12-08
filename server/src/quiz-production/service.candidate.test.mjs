@@ -10,8 +10,8 @@ function fixture(){
   ingressPath:'/run/ef-quiz-production/http.sock',commit:'a'.repeat(40),
   targetInstance:'i-fixtureinstance0123',frontendSha256:'b'.repeat(64),backendSha256:'c'.repeat(64),
   accountReference:'prod/ceshi/account/synthetic',consentVersion:'prod-quiz-fixture',
-  privacyNotice:'https://ceshi.douhaoyu.cn/ceshi/legal/privacy',
-  terms:'https://ceshi.douhaoyu.cn/ceshi/legal/terms'};
+  privacyNotice:'https://ceshi.douhaoyu.cn/ceshi/legal/privacy.html',
+  terms:'https://ceshi.douhaoyu.cn/ceshi/legal/terms.html'};
  const document=Buffer.from(JSON.stringify(m));
  const digest=createHash('sha256').update(document).digest('hex');
  const env={EF_QUIZ_PROD_MODE:'approved-public-ceshi',EF_QUIZ_PROD_MANIFEST:digest};

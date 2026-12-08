@@ -26,11 +26,9 @@ export async function verifyProductionManifest({document,pinned,verifyApprovals}
      !valid(HEX64,m.frontendSha256)||m.frontendSha256!==pinned.frontendSha256||
      !valid(HEX64,m.backendSha256)||m.backendSha256!==pinned.backendSha256||
      !valid(ACCOUNT_REF,m.accountReference)||!valid(POLICY_VERSION,m.consentVersion))return reject();
-  for(const field of ['privacyNotice','terms']){
-   const policyURL=new URL(m[field]);
-   if(policyURL.origin!=='https://'+productionTarget.site||policyURL.username||policyURL.password||
-      policyURL.search||policyURL.hash||!policyURL.pathname.startsWith('/ceshi/legal/'))return reject();
-  }
+  // Keep the manifest aligned with the two production-only links on the consent view.
+  const site='https://'+productionTarget.site;
+  if(m.privacyNotice!==site+'/ceshi/legal/privacy.html'||m.terms!==site+'/ceshi/legal/terms.html')return reject();
   const evidence=await verifyApprovals(digest);
   if(!evidence||evidence.digest!==digest||evidence.cto?.verified!==true||
      evidence.owner?.verified!==true||evidence.qa?.verified!==true)return reject();
