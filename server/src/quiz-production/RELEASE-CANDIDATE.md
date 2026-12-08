@@ -20,3 +20,7 @@ Status: **not deployable, not mounted**. This branch combines the production fro
 ## Data facts to reflect in the public notice
 
 Answers are sent to the quiz service to score; reviewed report tables persist result summaries, not individual answers. Use production-configured logging that does not persist answers, phone or OTP. The 93-question flow returns the latest result and the five-question history returns up to 50 entries: those are display/query limits, not deletion or retention promises. SMS uses the phone number for delivery; production account identity is derived with an application-held key. Confirm retention (including OTP metadata, accounts, reports and backups), deletion channel, actual operator, and handling of logs before making any public claim. OTP does not verify age.
+
+## Supervisor composition candidate
+
+`service.candidate.mjs` joins the default-off manifest gate, native Unix ingress, local production database and rotating SMS provider. The final service supervisor must still provide separately verified approval evidence, protected key material, the production-only credential source and the activation guard. Do not provide fixture sources on the host. The composition verifies credential readiness without sending SMS. No systemd units, TLS, DNS or live credentials are installed by this code.
