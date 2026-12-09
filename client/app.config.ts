@@ -59,6 +59,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     "web": {
       "bundler": "metro",
       "output": "single",
+      ...(publicTarget === 'production' ? { name: '逗号鱼｜免费测试' } : {}),
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [

@@ -389,6 +389,7 @@ export default function QuizAccountOfflineScreen({
         <Button label="开始测试" testID="quiz-account-start" action={start} disabled={busy||logoutUnconfirmed}/>
         <Button label="返回测试列表" testID="quiz-account-intro-return" action={()=>setIntro(false)} secondary/>
       </> : <View testID="quiz-test-catalog" style={styles.catalog}>
+        {productionRecovery&&<Text testID="quiz-production-brand" style={styles.copy}>逗号鱼</Text>}
         <View style={styles.catalogHeader}>
           <Text accessibilityRole="header" style={styles.heading}>测试列表</Text>
           {!noSmsQuizPreview&&!state.signedIn&&<Button label="登录 / 注册" testID="quiz-account-read" action={()=>void requestRead(false,false)} compact secondary disabled={busy||logoutUnconfirmed}/>}
