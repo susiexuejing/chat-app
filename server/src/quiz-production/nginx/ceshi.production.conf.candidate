@@ -1,0 +1,63 @@
+# Candidate: do not install or expose without verified manifest, policy and TLS.
+# Include only under http {}, never as a default server.
+server {
+    listen 443 ssl;
+    server_name ceshi.douhaoyu.cn;
+    ssl_certificate /etc/letsencrypt/live/ceshi.douhaoyu.cn/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/ceshi.douhaoyu.cn/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    absolute_redirect off;
+    access_log off;
+    server_tokens off;
+    error_log /var/log/nginx/ef-ceshi-production.error.log crit;
+    client_max_body_size 12k;
+    if ($host != ceshi.douhaoyu.cn) { return 421; }
+
+    location = / { return 302 /ceshi/; }
+    location = /ceshi { return 308 /ceshi/; }
+    location = /ceshi/login { return 308 /ceshi/login/; }
+    location = /ceshi/ { rewrite ^ /ceshi/index.html last; }
+    location = /ceshi/login/ { rewrite ^ /ceshi/index.html last; }
+
+    location = /ceshi/index.html {
+        alias /opt/ef-ceshi-production/frontend/index.html;
+        default_type text/html;
+        add_header Cache-Control no-store always;
+    }
+    location = /ceshi/favicon.ico { alias /opt/ef-ceshi-production/frontend/favicon.ico; }
+    location = /ceshi/metadata.json { alias /opt/ef-ceshi-production/frontend/metadata.json; }
+    location ~ ^/ceshi/(?<quiz_asset>_expo/static/(css/global-[a-f0-9]+\.css|js/web/entry-[a-f0-9]+\.js))$ {
+        alias /opt/ef-ceshi-production/frontend/$quiz_asset;
+    }
+    location ~ ^/ceshi/legal/(?<quiz_policy>[a-z0-9][a-z0-9-]*\.html)$ {
+        alias /opt/ef-ceshi-production/legal/$quiz_policy;
+        default_type text/html;
+        add_header Cache-Control no-store always;
+    }
+    location ^~ /ceshi/api/auth/v1/ {
+        proxy_pass http://unix:/run/ef-quiz-production/http.sock;
+        proxy_http_version 1.1;
+        proxy_set_header Host ceshi.douhaoyu.cn;
+        proxy_set_header Connection "";
+        proxy_set_header Forwarded "";
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header X-Real-IP "";
+        proxy_set_header X-Forwarded-Host "";
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_connect_timeout 2s;
+        proxy_read_timeout 9s;
+        proxy_next_upstream off;
+        proxy_buffering off;
+        proxy_intercept_errors on;
+        proxy_hide_header Cache-Control;
+        add_header Cache-Control no-store always;
+        error_page 502 504 =503 /__ceshi_backend_unavailable;
+    }
+    location = /__ceshi_backend_unavailable {
+        internal;
+        default_type application/json;
+        add_header Cache-Control no-store always;
+        return 503 '{"status":"try-again"}';
+    }
+    location / { return 404; }
+}

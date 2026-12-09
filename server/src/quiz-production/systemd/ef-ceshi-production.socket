@@ -1,0 +1,16 @@
+[Unit]
+Description=EmotionFlow production quiz local HTTP ingress
+
+[Socket]
+ListenStream=/run/ef-quiz-production/http.sock
+Accept=no
+FileDescriptorName=ef-ceshi-production-http
+SocketUser=root
+SocketGroup=ef-ceshi-prod-edge
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=yes
+Service=ef-ceshi-production.service
+Backlog=32
+
+# Intentionally no Install section: staging does not enable a public service.
