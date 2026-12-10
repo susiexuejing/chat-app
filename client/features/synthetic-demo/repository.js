@@ -96,7 +96,7 @@ function canSavePracticeSuggestionTarget(pattern) {
   return !!pattern && (pattern.decision === 'confirmed' || (pattern.decision === 'candidate'
     && pattern.demoSource === 'dev-api-test' && validOrigin(pattern.origin)));
 }
-function createDemoRepository(storage, { now = () => Date.now(), random = () => Math.random() } = {}) {
+function createDemoRepository(storage, { now = () => Date.now(), random = () => Math.random(), allowPathExamples = false } = {}) {
   let challenge = null, lastCode = null, observedLegacy, seenV2 = false;
   const bases = new WeakMap();
   function read() {
@@ -209,6 +209,24 @@ function createDemoRepository(storage, { now = () => Date.now(), random = () => 
       requireThat(text(value,2000)); const d = authorized(accountId), at = time();
       const s = newPattern(d,value.trim(),'synthetic',undefined,at);
       entry(s,'event','evt-1',{fact:'用户明确保存了一条合成理解。',source:'用户确认保存'},at);
+      return write(d);
+    },
+    loadPathExamples(accountId) {
+      requireThat(allowPathExamples,'仅临时测试空间可加载虚构示例。');
+      const d = authorized(accountId);
+      requireThat(d.patterns.length === 0,'已有模式，不覆盖现有内容。');
+      const example = (name, understanding, events) => {
+        const item = newPattern(d,understanding,'synthetic',undefined,events[0][0]);
+        item.pattern.name = name; item.pattern.decision = 'uncertain';
+        events.forEach(([at,fact,explanation],index) => entry(item,'event',index ? 'evt-'+(index+1) : 'evt-1',{fact,source:'来自虚构聊天示例',explanation},at));
+      };
+      example('没人接话时，容易先怪自己','当回应缺席时，我有时会先怀疑自己。',[
+        ['2026-12-10T00:00:00.000Z','会后没人接话','说完最后一句，会场很安静。'],
+        ['2026-12-03T00:00:00.000Z','发完消息后反复回想','发出消息后暂时没人回复。'],
+      ]);
+      example('忙起来时，容易忽略自己的感受','事情多时，我往往先顾着做完。',[
+        ['2026-12-08T00:00:00.000Z','忙完才发现没休息','一下午连着做了几件事。'],
+      ]);
       return write(d);
     },
     confirmDevUnderstanding(accountId,payload,expectedVersion,patternId) { return saveDevUnderstanding(accountId,payload,expectedVersion,patternId,true); },
