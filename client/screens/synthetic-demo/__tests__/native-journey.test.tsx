@@ -134,6 +134,42 @@ describe('EF-385 native journey with the real controller, views and local reposi
   async function send(text = CURRENT_INPUT) {
     await type('chat-input', text); await press('chat-send');
   }
+  it('opens the five-screen visual preview from the ordinary site without touching browser data or real transport', async () => {
+    await mount();
+    await login();
+    const before = new Map(values);
+    mockStart.mockClear();
+    mockCreateController.mockClear();
+    await press('open-visual-demo');
+    expect(nodes('visual-demo')).toHaveLength(1);
+    expect(nodes('pattern-similarity-hint')).toHaveLength(1);
+    expect(mockCreateController).not.toHaveBeenCalled();
+    expect(node('chat-send').props.accessibilityLabel).toBe('发送本地演示消息');
+    await send('虚构补充，仍留在预览中。');
+    await press('nav-me');
+    expect(output()).toContain('情绪练习者');
+    await press('mode-open');
+    expect(nodes('nav-chat')).toHaveLength(0);
+    expect(output()).toContain('条路径记录');
+    const sample = tree.root.findAll(child => typeof child.type === 'string' && child.props.accessibilityLabel === '查看模式：没人接话时，容易先怪自己');
+    expect(sample).toHaveLength(1);
+    await press(sample[0].props.testID);
+    await press('path-open-evt-1');
+    expect(nodes('path-record-detail')).toHaveLength(1);
+    expect(output()).toContain('可能的关联');
+    expect(nodes('nav-chat')).toHaveLength(0);
+    await press('path-entry-back'); await press('pattern-back'); await press('patterns-back');
+    await press('nav-chat');
+    expect(output()).toContain('仍留在预览中');
+    await press('dev-new-chat');
+    expect(output()).not.toContain('仍留在预览中');
+    expect(node('chat-send').props.accessibilityLabel).toBe('发送本地演示消息');
+    await press('close-visual-demo');
+    expect(nodes('visual-demo')).toHaveLength(0);
+    expect(output()).not.toContain('仍留在预览中');
+    expect(values).toEqual(before);
+    expect(mockStart).not.toHaveBeenCalled();
+  });
   it('keeps the simulated pattern conversation when returning from My Patterns without starting transport', async () => {
     const previous = process.env.EXPO_PUBLIC_APP_ENV;
     process.env.EXPO_PUBLIC_APP_ENV = 'DEV';
