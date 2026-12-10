@@ -8,7 +8,7 @@ import {
 } from '@/features/synthetic-demo/repository';
 import { PracticeCandidateCard, type PracticeCandidateCardHandle } from '@/features/dev-journey/PracticeCandidateCard';
 import type { DevPracticeCandidate } from '@/features/dev-journey/realRequestController';
-import { DevConversation, DevVisualIcon, type DevPatternExample, type DevUnderstandingDraft } from '@/features/dev-journey/DevConversation';
+import { DevConversation, DevVisualFox, DevVisualIcon, type DevPatternExample, type DevUnderstandingDraft } from '@/features/dev-journey/DevConversation';
 
 type Page = 'chat' | 'me' | 'patterns' | 'detail' | 'practice' | 'checkin';
 type Scope = { accountId: string; patternId: string };
@@ -585,7 +585,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
     if (page === 'chat') return <DevConversation temporaryTestSpace={temporary} example={chatExample} visualPreview={visual} onExampleChange={temporary ? setChatExample : undefined} beforeSend={beforeChatSend} resetKey={chatGeneration} onConfirm={candidate} onDraftDiscard={discardChatDraft} onPracticeCandidate={receivePracticeCandidate} onPracticeInvalidate={invalidatePractice} footer={<>{renderPracticeCandidate()}{renderDraft()}</>} />;
     if (visual && page === 'me') return <>
       <View className="flex-row items-center justify-between"><Text className="text-2xl font-bold" style={{ color: soft.color }}>我的</Text><Pressable accessibilityRole="button" accessibilityLabel="退出手机界面预览" onPress={closeVisual} style={{ minHeight: 44, justifyContent: 'center' }}><DevVisualIcon name="settings-outline" size={21} color={soft.color} /></Pressable></View>
-      <View className="flex-row items-center gap-3 py-2"><View className="rounded-full items-center justify-center" style={{ width: 54, height: 54, backgroundColor: '#f8e4d1' }}><DevVisualIcon name="paw-outline" size={26} color={accent} /></View>
+      <View className="flex-row items-center gap-3 py-2"><DevVisualFox large />
         <View><Text className="text-base font-bold" style={{ color: soft.color }}>情绪练习者</Text><Text style={{ color: '#74675d' }}>虚构演示账号</Text></View></View>
       <Pressable testID="mode-open" accessibilityRole="button" accessibilityLabel="我的模式" onPress={() => navigate('patterns')} className="flex-row items-center gap-3 rounded-2xl border p-3" style={{ borderColor: soft.borderColor, minHeight: 64 }}>
         <View className="rounded-full items-center justify-center" style={{ width: 36, height: 36, backgroundColor: '#edf0e5' }}><DevVisualIcon name="leaf-outline" size={20} color="#50693e" /></View>
@@ -631,15 +631,21 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
     }
     if (page === 'detail') return <View testID="pattern-detail" className="gap-5">
       {visual ? <DemoTop id="pattern-back" title="模式详情" backLabel="返回模式列表" back={() => navigate('patterns')} /> : <View className={compactJourney ? 'self-start' : ''}><Button testID="pattern-back" title="返回模式列表" secondary onPress={() => navigate('patterns')} /></View>}
-      <View className="gap-2">{!visual && <Text className="text-sm text-stone-600">模式详情</Text>}<Text className={visual ? 'text-xl font-bold text-stone-900' : 'text-2xl font-semibold text-orange-800'}>{pattern.name}</Text>
-        <Text className="text-sm text-stone-600">{pattern.decision === 'uncertain' && temporary && selected.path.some(entry => entry.source === '来自虚构聊天示例') ? '待观察' : decisionLabels[pattern.decision]} · {pattern.demoSource === 'dev-api-test' ? 'DEV 回复 · 用户保存' : '历史合成示例'} · 不是诊断</Text></View>
+      {visual ? <View className="gap-3">
+        <View className="flex-row items-center gap-2"><View className="h-9 w-9 items-center justify-center rounded-full" style={{ backgroundColor: '#edf0e5' }}><DevVisualIcon name="people-outline" size={21} color="#50693e" /></View><Text className="flex-1 text-xl font-bold" style={{ color: soft.color }}>{pattern.name}</Text></View>
+        <View className="flex-row items-center justify-between gap-2 pl-11">
+          <Text className="rounded-full px-3 py-1 text-sm" style={{ backgroundColor: '#edf0e5', color: '#425837' }}>{pattern.decision === 'uncertain' ? '待观察' : decisionLabels[pattern.decision]}</Text>
+          <Pressable testID="pattern-edit" accessibilityRole="button" accessibilityLabel="编辑模式" onPress={() => { if (currentView()) changeDraft({ kind: 'mode', ...scope, name: pattern.name, understanding: pattern.currentUnderstanding, decision: pattern.decision, decisionExplicit: false, version: pattern.version }); }} className="flex-row items-center gap-1 rounded-full border px-3" style={{ borderColor: accent, minHeight: 40 }}><DevVisualIcon name="create-outline" size={17} color={accent} /><Text style={{ color: accent }}>编辑模式</Text></Pressable>
+        </View>
+      </View> : <View className="gap-2"><Text className="text-sm text-stone-600">模式详情</Text><Text className="text-2xl font-semibold text-orange-800">{pattern.name}</Text>
+        <Text className="text-sm text-stone-600">{pattern.decision === 'uncertain' && temporary && selected.path.some(entry => entry.source === '来自虚构聊天示例') ? '待观察' : decisionLabels[pattern.decision]} · {pattern.demoSource === 'dev-api-test' ? 'DEV 回复 · 用户保存' : '历史合成示例'} · 不是诊断</Text></View>}
       <Card><Text className="text-lg font-semibold text-stone-900">{visual ? '当前理解' : '我的当前理解'}</Text>
         <Text testID="pattern-understanding-current" className="text-base text-stone-800">{!understandingExpanded && pattern.currentUnderstanding.length > 180 ? `${pattern.currentUnderstanding.slice(0, 180)}…` : pattern.currentUnderstanding || '尚未填写当前理解。'}</Text>
         {pattern.currentUnderstanding.length > 180 && <Button testID="understanding-toggle" title={understandingExpanded ? '收起理解' : '展开完整理解'} secondary onPress={() => { if (currentView()) setUnderstandingExpanded(value => !value); }} />}
-        <Button testID="pattern-edit" title="编辑理解与重新判断" secondary onPress={() => { if (currentView()) changeDraft({ kind: 'mode', ...scope, name: pattern.name, understanding: pattern.currentUnderstanding, decision: pattern.decision, decisionExplicit: false, version: pattern.version }); }} />
-        <Pressable testID="clues-toggle" accessibilityRole="button" accessibilityState={{ expanded: cluesExpanded }} onPress={() => { if (currentView()) setCluesExpanded(value => !value); }} className="py-3" style={{ minHeight: 44 }}>
+        {!visual && <Button testID="pattern-edit" title="编辑理解与重新判断" secondary onPress={() => { if (currentView()) changeDraft({ kind: 'mode', ...scope, name: pattern.name, understanding: pattern.currentUnderstanding, decision: pattern.decision, decisionExplicit: false, version: pattern.version }); }} />}
+        {(!visual || pattern.clues.length > 0) && <Pressable testID="clues-toggle" accessibilityRole="button" accessibilityState={{ expanded: cluesExpanded }} onPress={() => { if (currentView()) setCluesExpanded(value => !value); }} className="py-3" style={{ minHeight: 44 }}>
           <Text className="font-medium text-green-800">{cluesExpanded ? '收起线索' : `了解更多 · 已有线索（${pattern.clues.length}）`}</Text>
-        </Pressable>
+        </Pressable>}
         {cluesExpanded && <View testID="pattern-clues" className="gap-3">{pattern.clues.length === 0 ? <Text className="text-sm text-stone-600">暂无单独保存的线索。下方路径仅呈现已保存的事实，不补充推测。</Text>
           : pattern.clues.map(clue => <View key={clue.clueId} className="gap-1"><Text className="font-medium text-stone-800">{clueLabels[clue.kind]}</Text><Text className="text-stone-700">{clue.fact}</Text>
             <Text className="text-xs text-stone-500">来源：{clue.source?.trim() || '未提供'} · {clue.userConfirmed === true ? '用户已确认' : clue.userConfirmed === false ? '用户未确认' : '确认状态未知'}</Text></View>)}</View>}
