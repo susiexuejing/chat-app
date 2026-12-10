@@ -2,14 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Screen } from '@/components/Screen';
 import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import {
   DEMO_NUMBER, STORAGE_KEY, LEGACY_STORAGE_KEY, createDemoRepository, canSavePracticeSuggestionTarget,
   type SyncStorage, type Decision, type DemoRepository, type Pattern, type PatternState, type PathEntry, type RecordPayload, type Snapshot,
 } from '@/features/synthetic-demo/repository';
 import { PracticeCandidateCard, type PracticeCandidateCardHandle } from '@/features/dev-journey/PracticeCandidateCard';
 import type { DevPracticeCandidate } from '@/features/dev-journey/realRequestController';
-import { DevConversation, type DevPatternExample, type DevUnderstandingDraft } from '@/features/dev-journey/DevConversation';
+import { DevConversation, DevVisualIcon, type DevPatternExample, type DevUnderstandingDraft } from '@/features/dev-journey/DevConversation';
 
 type Page = 'chat' | 'me' | 'patterns' | 'detail' | 'practice' | 'checkin';
 type Scope = { accountId: string; patternId: string };
@@ -66,14 +65,14 @@ const soft = { backgroundColor: '#faf6f1', borderColor: '#eee5db', color: '#3024
 const accent = '#a7461b';
 function DemoTop({ title, back, backLabel, id }: { title: string; back: () => void; backLabel: string; id: string }) {
   return <View className="flex-row items-center justify-between">
-    <Pressable testID={id} accessibilityRole="button" accessibilityLabel={backLabel} onPress={back} style={{ width: 44, height: 44, justifyContent: 'center' }}><Ionicons name="chevron-back" color={soft.color} size={22} /></Pressable>
+    <Pressable testID={id} accessibilityRole="button" accessibilityLabel={backLabel} onPress={back} style={{ width: 44, height: 44, justifyContent: 'center' }}><DevVisualIcon name="chevron-back" color={soft.color} size={22} /></Pressable>
     <Text className="text-xl font-bold" style={{ color: soft.color }}>{title}</Text><View style={{ width: 44 }} />
   </View>;
 }
 function DemoTabs({ current, change }: { current: Page; change: (page: Page) => void }) {
   return <View className="flex-row border-t" style={{ backgroundColor: soft.backgroundColor, borderColor: soft.borderColor }}>
     {(['chat', 'me'] as const).map(item => <Pressable key={item} testID={`nav-${item}`} accessibilityRole="button" accessibilityState={{ selected: item === current }} accessibilityLabel={item === 'chat' ? '聊天' : '我的'} onPress={() => change(item)} className="flex-1 items-center gap-1 py-2" style={{ minHeight: 54 }}>
-      <Ionicons name={item === 'chat' ? 'chatbubble-ellipses-outline' : 'person-outline'} size={21} color={item === current ? accent : '#74675d'} />
+      <DevVisualIcon name={item === 'chat' ? 'chatbubble-ellipses-outline' : 'person-outline'} size={21} color={item === current ? accent : '#74675d'} />
       <Text style={{ color: item === current ? accent : '#74675d', fontSize: 12 }}>{item === 'chat' ? '聊天' : '我的'}</Text>
     </Pressable>)}
   </View>;
@@ -486,18 +485,18 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
         </View>
         <View testID={`path-entry-${entry.entryId}`} className="gap-3">
           <View className="gap-2 rounded-2xl border p-4" style={{ borderColor: soft.borderColor }}>
-            <View className="flex-row items-center gap-2"><Ionicons name="leaf-outline" size={19} color="#50693e" /><Text className="text-base font-bold" style={{ color: soft.color }}>当时发生了什么</Text></View>
+            <View className="flex-row items-center gap-2"><DevVisualIcon name="leaf-outline" size={19} color="#50693e" /><Text className="text-base font-bold" style={{ color: soft.color }}>当时发生了什么</Text></View>
             <Text className="text-base" style={{ color: soft.color }}>{entry.fact}</Text>
           </View>
           <View className="gap-2 rounded-2xl border p-4" style={{ borderColor: soft.borderColor }}>
-            <View className="flex-row items-center gap-2"><Ionicons name="link-outline" size={19} color="#50693e" /><Text className="text-base font-bold" style={{ color: soft.color }}>可能的关联</Text></View>
+            <View className="flex-row items-center gap-2"><DevVisualIcon name="link-outline" size={19} color="#50693e" /><Text className="text-base font-bold" style={{ color: soft.color }}>可能的关联</Text></View>
             <Text className="text-base" style={{ color: soft.color }}>{entry.explanation || '未补充'}</Text>
             {!!entry.feeling && <Text className="text-sm text-stone-600">我的感受：{entry.feeling}</Text>}
             {!entry.linked && <Text className="text-sm text-stone-600">已解除关联 · 原始事实仍保留</Text>}
           </View>
           <View className="flex-row gap-2">
-            <Pressable testID="path-edit" accessibilityRole="button" accessibilityLabel="编辑感受与解释" onPress={() => { if (currentView()) changeDraft({ kind: 'path', ...scope, entry, explanation: entry.explanation ?? '', feeling: entry.feeling ?? '' }); }} className="flex-1 flex-row items-center justify-center gap-1 rounded-xl px-2" style={{ minHeight: 44, backgroundColor: accent }}><Ionicons name="create-outline" size={17} color="#fff" /><Text className="font-medium text-white">编辑记录</Text></Pressable>
-            {entry.linked && <Pressable testID="path-remove" accessibilityRole="button" accessibilityLabel="解除关联" onPress={() => { if (currentView()) changeDraft({ kind: 'unlink', ...scope, entry }); }} className="flex-1 flex-row items-center justify-center gap-1 rounded-xl border px-2" style={{ minHeight: 44, borderColor: accent }}><Ionicons name="unlink-outline" size={17} color={accent} /><Text className="font-medium" style={{ color: accent }}>移除关联</Text></Pressable>}
+            <Pressable testID="path-edit" accessibilityRole="button" accessibilityLabel="编辑感受与解释" onPress={() => { if (currentView()) changeDraft({ kind: 'path', ...scope, entry, explanation: entry.explanation ?? '', feeling: entry.feeling ?? '' }); }} className="flex-1 flex-row items-center justify-center gap-1 rounded-xl px-2" style={{ minHeight: 44, backgroundColor: accent }}><DevVisualIcon name="create-outline" size={17} color="#fff" /><Text className="font-medium text-white">编辑记录</Text></Pressable>
+            {entry.linked && <Pressable testID="path-remove" accessibilityRole="button" accessibilityLabel="解除关联" onPress={() => { if (currentView()) changeDraft({ kind: 'unlink', ...scope, entry }); }} className="flex-1 flex-row items-center justify-center gap-1 rounded-xl border px-2" style={{ minHeight: 44, borderColor: accent }}><DevVisualIcon name="unlink-outline" size={17} color={accent} /><Text className="font-medium" style={{ color: accent }}>移除关联</Text></Pressable>}
           </View>
         </View>
       </View>;
@@ -511,7 +510,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
           <View className="items-center"><View className="mt-2 h-3 w-3 rounded-full" style={{ backgroundColor: '#789260' }} /><View className="w-px flex-1" style={{ backgroundColor: '#e8dccc' }} /></View>
           <View className="flex-1 gap-1"><Text className="font-bold" style={{ color: soft.color }}>{new Date(entry.createdAt).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric' })}</Text>
             <Pressable accessibilityRole="button" testID={`path-open-${entry.entryId}`} onPress={() => { if (currentView()) { changeDraft(null); setPathEntryId(entry.entryId); } }} className="flex-row items-center gap-2 rounded-2xl border p-3" style={{ borderColor: soft.borderColor, minHeight: 56 }}>
-              <Ionicons name="document-text-outline" size={19} color="#796b5e" /><View className="flex-1 gap-1"><Text className="font-bold" style={{ color: soft.color }}>{entry.fact}</Text><Text className="text-xs text-stone-600">来自聊天</Text></View><Ionicons name="chevron-forward" size={18} color="#74675d" />
+              <DevVisualIcon name="document-text-outline" size={19} color="#796b5e" /><View className="flex-1 gap-1"><Text className="font-bold" style={{ color: soft.color }}>{entry.fact}</Text><Text className="text-xs text-stone-600">来自聊天</Text></View><DevVisualIcon name="chevron-forward" size={18} color="#74675d" />
             </Pressable>
           </View>
         </View> : <Pressable key={entry.entryId} accessibilityRole="button" testID={`path-open-${entry.entryId}`} onPress={() => { if (currentView()) { changeDraft(null); setPathEntryId(entry.entryId); } }} className="gap-2 rounded-xl border border-stone-200 bg-white p-4">
@@ -585,12 +584,12 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
     </Card>;
     if (page === 'chat') return <DevConversation temporaryTestSpace={temporary} example={chatExample} visualPreview={visual} onExampleChange={temporary ? setChatExample : undefined} beforeSend={beforeChatSend} resetKey={chatGeneration} onConfirm={candidate} onDraftDiscard={discardChatDraft} onPracticeCandidate={receivePracticeCandidate} onPracticeInvalidate={invalidatePractice} footer={<>{renderPracticeCandidate()}{renderDraft()}</>} />;
     if (visual && page === 'me') return <>
-      <View className="flex-row items-center justify-between"><Text className="text-2xl font-bold" style={{ color: soft.color }}>我的</Text><Pressable accessibilityRole="button" accessibilityLabel="退出手机界面预览" onPress={closeVisual} style={{ minHeight: 44, justifyContent: 'center' }}><Ionicons name="settings-outline" size={21} color={soft.color} /></Pressable></View>
-      <View className="flex-row items-center gap-3 py-2"><View className="rounded-full items-center justify-center" style={{ width: 54, height: 54, backgroundColor: '#f8e4d1' }}><Text style={{ fontSize: 28 }}>🦊</Text></View>
+      <View className="flex-row items-center justify-between"><Text className="text-2xl font-bold" style={{ color: soft.color }}>我的</Text><Pressable accessibilityRole="button" accessibilityLabel="退出手机界面预览" onPress={closeVisual} style={{ minHeight: 44, justifyContent: 'center' }}><DevVisualIcon name="settings-outline" size={21} color={soft.color} /></Pressable></View>
+      <View className="flex-row items-center gap-3 py-2"><View className="rounded-full items-center justify-center" style={{ width: 54, height: 54, backgroundColor: '#f8e4d1' }}><DevVisualIcon name="paw-outline" size={26} color={accent} /></View>
         <View><Text className="text-base font-bold" style={{ color: soft.color }}>情绪练习者</Text><Text style={{ color: '#74675d' }}>虚构演示账号</Text></View></View>
       <Pressable testID="mode-open" accessibilityRole="button" accessibilityLabel="我的模式" onPress={() => navigate('patterns')} className="flex-row items-center gap-3 rounded-2xl border p-3" style={{ borderColor: soft.borderColor, minHeight: 64 }}>
-        <View className="rounded-full items-center justify-center" style={{ width: 36, height: 36, backgroundColor: '#edf0e5' }}><Ionicons name="leaf-outline" size={20} color="#50693e" /></View>
-        <View className="flex-1"><Text className="text-base font-bold" style={{ color: soft.color }}>我的模式</Text><Text className="text-sm" style={{ color: '#74675d' }}>回看可能反复出现的经历</Text></View><Ionicons name="chevron-forward" size={18} color="#74675d" />
+        <View className="rounded-full items-center justify-center" style={{ width: 36, height: 36, backgroundColor: '#edf0e5' }}><DevVisualIcon name="leaf-outline" size={20} color="#50693e" /></View>
+        <View className="flex-1"><Text className="text-base font-bold" style={{ color: soft.color }}>我的模式</Text><Text className="text-sm" style={{ color: '#74675d' }}>回看可能反复出现的经历</Text></View><DevVisualIcon name="chevron-forward" size={18} color="#74675d" />
       </Pressable>
     </>;
     if (page === 'me') return <>
@@ -613,7 +612,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
       {list.status === 'error' ? <Card><Text className="text-red-800">模式列表未能加载：{list.error}</Text><Button testID="list-retry" title="重试读取列表" secondary onPress={retryList} /></Card>
         : list.status !== 'ready' ? <Text className="text-stone-600">正在读取模式…</Text>
           : list.data.length === 0 ? <Card testID="patterns-empty"><Text className="text-stone-700">还没有保存的发现。聊天无需逐轮确认；想留下某次发现时，可选择“保存这次发现”，编辑后明确保存。</Text><Button title="去聊天" onPress={() => navigate('chat')} /></Card>
-            : list.data.map(({ pattern: item, path }, i) => visual ? <Pressable key={item.patternId} testID={`pattern-open-${item.patternId}`} accessibilityRole="button" accessibilityLabel={`查看模式：${item.name}`} onPress={() => navigate('detail', item.patternId)} className="flex-row items-center gap-3 rounded-2xl border p-3" style={{ borderColor: soft.borderColor, minHeight: 76 }}><Ionicons name={i === 0 ? 'people-outline' : 'laptop-outline'} size={22} color={i === 0 ? '#50693e' : accent} /><View className="flex-1 gap-2"><Text className="text-base font-bold" style={{ color: soft.color }}>{item.name}</Text><View className="flex-row flex-wrap items-center gap-2"><Text className="rounded-full px-2 py-1 text-xs" style={{ backgroundColor: '#edf0e5', color: '#425837' }}>{item.decision === 'uncertain' ? '待观察' : decisionLabels[item.decision]}</Text><Text className="text-sm text-stone-600">{path.filter(entry => entry.linked).length} 条路径记录</Text></View></View><Ionicons name="chevron-forward" size={18} color="#74675d" /></Pressable> : <Pressable key={item.patternId} testID={`pattern-open-${item.patternId}`} accessibilityRole="button" accessibilityLabel={`查看模式：${item.name}`}
+            : list.data.map(({ pattern: item, path }, i) => visual ? <Pressable key={item.patternId} testID={`pattern-open-${item.patternId}`} accessibilityRole="button" accessibilityLabel={`查看模式：${item.name}`} onPress={() => navigate('detail', item.patternId)} className="flex-row items-center gap-3 rounded-2xl border p-3" style={{ borderColor: soft.borderColor, minHeight: 76 }}><DevVisualIcon name={i === 0 ? 'people-outline' : 'laptop-outline'} size={22} color={i === 0 ? '#50693e' : accent} /><View className="flex-1 gap-2"><Text className="text-base font-bold" style={{ color: soft.color }}>{item.name}</Text><View className="flex-row flex-wrap items-center gap-2"><Text className="rounded-full px-2 py-1 text-xs" style={{ backgroundColor: '#edf0e5', color: '#425837' }}>{item.decision === 'uncertain' ? '待观察' : decisionLabels[item.decision]}</Text><Text className="text-sm text-stone-600">{path.filter(entry => entry.linked).length} 条路径记录</Text></View></View><DevVisualIcon name="chevron-forward" size={18} color="#74675d" /></Pressable> : <Pressable key={item.patternId} testID={`pattern-open-${item.patternId}`} accessibilityRole="button" accessibilityLabel={`查看模式：${item.name}`}
               onPress={() => navigate('detail', item.patternId)} className="rounded-2xl border border-stone-200 bg-white p-5 gap-2" style={{ minHeight: 80 }}>
               <View className="flex-row items-center gap-3"><Text className="flex-1 text-lg font-semibold text-orange-800">{item.name}</Text><Text className="text-xl text-orange-700">›</Text></View>
               <Text className="text-stone-700" numberOfLines={2}>{item.currentUnderstanding || '尚未填写当前理解'}</Text>
