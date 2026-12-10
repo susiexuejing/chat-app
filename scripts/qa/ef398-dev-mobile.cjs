@@ -1,0 +1,70 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE);
+const origin = 'https://dev.douhaoyu.cn';
+const sha = process.env.EXPECTED_DEV_SHA;
+const out = process.env.QA_OUTPUT;
+assert.match(sha, /^[a-f0-9]{40}$/);
+assert.ok(out);
+
+async function main() {
+  const browser = await chromium.launch();
+  try {
+    await fs.mkdir(out,{recursive:true});
+    const report = [];
+    for (const [width,height] of [[390,844],[360,800]]) {
+      const ctx = await browser.newContext({ viewport:{width,height}, deviceScaleFactor:1, hasTouch:true, isMobile:true, locale:'zh-CN', timezoneId:'Asia/Shanghai', serviceWorkers:'block' });
+      const requests = [];
+      await ctx.route('**/*', route => {
+        const req = route.request(), u = new URL(req.url());
+        if (u.origin === origin && req.method() === 'GET' && !u.pathname.startsWith('/api/') && !u.pathname.startsWith('/ceshi')) return route.continue();
+        requests.push({method:req.method(), origin:u.origin, path:u.pathname});
+        return route.abort();
+      });
+      const page = await ctx.newPage();
+      await page.goto(origin+'/deployment-version.html',{waitUntil:'domcontentloaded',timeout:15000});
+      assert.ok((await page.locator('body').innerText()).includes(sha),'DEV deployment SHA does not match');
+      await page.goto(origin+'/demo',{waitUntil:'domcontentloaded',timeout:15000});
+      await page.getByRole('button',{name:'预览手机界面（仅虚构示例）',exact:true}).click({timeout:8000});
+      const preview=page.getByTestId('visual-demo');
+      await preview.waitFor({state:'visible'});
+      const existingTestId = id => preview.getByTestId(id);
+      const screens = [];
+      const capture=async (id, text, tabs)=> {
+        await preview.getByText(text,{exact:true}).first().waitFor({state:'visible',timeout:7000});
+        await page.evaluate(()=>document.fonts.ready);
+        const dim=await preview.evaluate(el=>({width:window.innerWidth, height:window.innerHeight, scroll:document.documentElement.scrollWidth, content:el.getBoundingClientRect().width}));
+        assert.equal(dim.width,width,'actual viewport is not phone width');
+        assert.equal(dim.height,height);
+        assert.ok(dim.scroll<=width && dim.content<=width,'page overflows horizontally');
+        assert.equal(await existingTestId('nav-chat').count(),tabs?1:0);
+        assert.equal(await existingTestId('nav-me').count(),tabs?1:0);
+        const name=width+'-'+id+'.png';
+        await page.screenshot({path:path.join(out,name),animations:'disabled'});
+        screens.push({id,name,...dim});
+      };
+      await capture('1-chat','这段经历和之前聊过的有点像。',true);
+      await existingTestId('nav-me').click();
+      await capture('2-me','情绪练习者',true);
+      await existingTestId('mode-open').click();
+      await capture('3-mode-list','忙起来时，容易忽略自己的感受',false);
+      await preview.getByRole('button',{name:'查看模式：没人接话时，容易先怪自己',exact:true}).click();
+      await capture('4-mode-detail','这条模式的路径',false);
+      await existingTestId('path-open-evt-1').click();
+      await capture('5-path-entry','可能的关联',false);
+      await existingTestId('path-entry-back').click();
+      await existingTestId('pattern-back').click();
+      await existingTestId('patterns-back').click();
+      await existingTestId('nav-chat').click();
+      assert.equal(await existingTestId('pattern-similarity-hint').count(),1);
+      await existingTestId('close-visual-demo').click();
+      await preview.waitFor({state:'detached'});
+      assert.equal(requests.length,0,JSON.stringify(requests));
+      report.push({sha,width,height,screens,outsideStaticRequests:0});
+      await ctx.close();
+    }
+    await fs.writeFile(path.join(out,'viewport-report.json'),JSON.stringify(report,null,2));
+  } finally { await browser.close(); }
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});
