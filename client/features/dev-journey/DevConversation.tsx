@@ -11,6 +11,9 @@ import {
   type DevPracticeCandidate, type DevRealRequestController, type DevRealRequestSnapshot, type DevSyntheticSafetyKind,
 } from '@/features/dev-journey/realRequestController';
 
+/** Presentation-only icon for the isolated DEV preview. */
+export const DevVisualIcon = Ionicons;
+
 export type DevPatternExample = { kind: 'similar' | 'different'; followups: string[] };
 export interface DevUnderstandingDraft { text: string; input: string; requestId: string }
 const initial: DevRealRequestSnapshot = {
@@ -177,7 +180,7 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
       <View className="flex-row items-center justify-between gap-2">
         <Text className="flex-1 text-2xl font-bold" style={{ color: '#30241d' }}>EmotionFlow</Text>
         <Pressable testID="dev-new-chat" accessibilityRole="button" accessibilityLabel="新对话" onPress={() => { setInput(''); onExampleChange?.({ kind: 'similar', followups: [] }); }} className="rounded-full px-3 justify-center" style={{ backgroundColor: '#a7461b', minHeight: 36 }}><Text className="text-white">＋ 新对话</Text></Pressable>
-        <Text accessibilityElementsHidden style={{ fontSize: 21 }}>🦊</Text>
+        <Ionicons name="paw-outline" size={22} color="#a7461b" />
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel="AI 陪伴，非诊断；切换虚构样例" onPress={() => setShowSafetyControls(value => !value)} className="self-start rounded-full px-2 py-1" style={{ backgroundColor: '#f0e9e1', minHeight: 28 }}><Text className="text-xs" style={{ color: '#51433a' }}>AI 陪伴 · 非诊断 ⓘ</Text></Pressable>
       {showSafetyControls && <View className="gap-1"><Action id="dev-pattern-example-similar" title="模拟聊天：有相似经历" onPress={() => { onExampleChange?.({ kind: 'similar', followups: [] }); setInput(''); setShowSafetyControls(false); }} />
@@ -186,7 +189,7 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
     <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 14, gap: 12, paddingBottom: 20 }}>
       <View className="flex-row items-center gap-2"><View className="h-px flex-1" style={{ backgroundColor: '#ede3d9' }} /><Text className="rounded-full px-2 py-1 text-xs text-stone-600" style={{ backgroundColor: '#f0e9e1' }}>今天</Text><View className="h-px flex-1" style={{ backgroundColor: '#ede3d9' }} /></View>
       {displayMessages.map((message, i) => <View key={message.id} className={message.role === 'user' ? 'self-end' : 'flex-row items-start gap-2'} style={{ maxWidth: '94%' }}>
-        {message.role !== 'user' && <Text style={{ fontSize: 20 }}>🦊</Text>}
+        {message.role !== 'user' && <View className="items-center justify-center rounded-full" style={{ height: 28, width: 28, backgroundColor: "#f8e4d1" }}><Ionicons name="paw-outline" size={16} color="#a7461b" /></View>}
         <View className="shrink"><Text className="rounded-2xl border px-3 py-3 text-base" style={{ color: '#30241d', lineHeight: 24, backgroundColor: message.role === 'user' ? '#fae9d8' : '#fffcf9', borderColor: '#f1e7de' }}>{message.content}</Text>
         {i < 2 && <Text className={`pt-1 text-xs text-stone-500 ${i === 0 ? 'text-right' : ''}`}>{i === 0 ? '09:12' : '09:13'}</Text>}</View>
       </View>)}
