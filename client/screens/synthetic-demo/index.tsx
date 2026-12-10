@@ -119,7 +119,25 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
   const [enteredCode, setEnteredCode] = useState('');
   const [chatGeneration, setChatGeneration] = useState(0);
   // The temporary fixture survives only navigation within this mounted workspace.
-  const [chatExample, setChatExample] = useState<DevPatternExample | null>(() => visual ? { kind: 'similar', followups: [] } : null);
+  const [chatExample, setChatExample] = useState<DevPatternExample | null>(null);
+  const previewNextId = useRef(2);
+  const [preview, setPreview] = useState<{ activeId: number; rows: { id: number; example: DevPatternExample }[] }>({
+    activeId: 1, rows: [{ id: 1, example: { kind: 'similar', followups: [] } },
+      { id: 0, example: { kind: 'different', followups: [] } }],
+  });
+  const previewExample = preview.rows.find(row => row.id === preview.activeId)?.example ?? null;
+  const updatePreviewExample: React.Dispatch<React.SetStateAction<DevPatternExample | null>> = change => setPreview(current => ({
+    ...current,
+    rows: current.rows.map(row => {
+      if (row.id !== current.activeId) return row;
+      const next = typeof change === 'function' ? change(row.example) : change;
+      return next ? { ...row, example: next } : row;
+    }),
+  }));
+  function addPreviewConversation(kind: DevPatternExample['kind']) {
+    const id = previewNextId.current++;
+    setPreview(current => ({ activeId: id, rows: [{ id, example: { kind, followups: [] } }, ...current.rows] }));
+  }
   const [draft, setDraft] = useState<Draft | null>(null);
   const accountSession = useRef<object>({});
   const practiceCard = useRef<PracticeCandidateCardHandle | null>(null);
@@ -408,7 +426,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
   const practice = selected?.practice;
   const signedIn = Boolean(snapshot?.session);
   const sampleRows = temporary && Boolean(snapshot?.patterns.some(item => item.path.some(entry => entry.source === '来自虚构聊天示例')));
-  const compactJourney = signedIn && temporary && (Boolean(chatExample) || sampleRows) && (page !== 'chat' || Boolean(chatExample));
+  const compactJourney = signedIn && temporary && (Boolean(visual ? previewExample : chatExample) || sampleRows) && (page !== 'chat' || Boolean(visual ? previewExample : chatExample));
 
   function renderDraft() {
     if (!draft || draft.kind === 'unlink') return null;
@@ -585,7 +603,12 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
         <Button testID="login" title="登录演示账号" onPress={() => write(repo => repo.login(enteredCode), '已进入虚构演示账号。')} />
       </>}
     </Card>;
-    if (page === 'chat') return <DevConversation temporaryTestSpace={temporary} example={chatExample} visualPreview={visual} onExampleChange={temporary ? setChatExample : undefined} beforeSend={beforeChatSend} resetKey={chatGeneration} onConfirm={candidate} onDraftDiscard={discardChatDraft} onPracticeCandidate={receivePracticeCandidate} onPracticeInvalidate={invalidatePractice} footer={<>{renderPracticeCandidate()}{renderDraft()}</>} />;
+    if (page === 'chat') return <DevConversation temporaryTestSpace={temporary} example={visual ? previewExample : chatExample} visualPreview={visual} onExampleChange={visual ? updatePreviewExample : temporary ? setChatExample : undefined} previewHistory={visual ? {
+      activeId: preview.activeId,
+      rows: preview.rows.map(({ id, example }) => ({ id, title: example.kind === 'similar' ? '开会后一直在想' : example.kind === 'different' ? '下楼散步' : example.followups[0]?.slice(0, 32) || '新对话' })),
+      select: id => setPreview(current => ({ ...current, activeId: id })),
+      add: addPreviewConversation,
+    } : undefined} beforeSend={beforeChatSend} resetKey={chatGeneration} onConfirm={candidate} onDraftDiscard={discardChatDraft} onPracticeCandidate={receivePracticeCandidate} onPracticeInvalidate={invalidatePractice} footer={<>{renderPracticeCandidate()}{renderDraft()}</>} />;
     if (visual && page === 'me') return <>
       <View className="flex-row items-center justify-between"><Text className="text-2xl font-bold" style={{ color: soft.color }}>我的</Text><Pressable accessibilityRole="button" accessibilityLabel="账户信息" onPress={() => setShowVisualAccount(true)} style={{ minHeight: 44, justifyContent: 'center' }}><DevVisualIcon name="settings-outline" size={21} color={soft.color} /></Pressable></View>
       <Pressable accessibilityRole="button" accessibilityLabel="查看演示账户信息" onPress={() => setShowVisualAccount(true)} className="flex-row items-center gap-3 py-2"><DevVisualFox large />
