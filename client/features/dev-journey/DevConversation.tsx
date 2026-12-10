@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { MessageListView } from '@/screens/chat/components/MessageListView';
 import { MultimodalInputView } from '@/screens/chat/components/MultimodalInputView';
@@ -29,7 +29,8 @@ export function DevVisualFox({ large = false }: { large?: boolean }) {
   </View>;
 }
 
-export type DevPatternExample = { kind: 'similar' | 'different'; followups: string[] };
+export type DevPatternExample = { kind: 'similar' | 'different' | 'empty'; followups: string[] };
+type PreviewHistory = { rows: { id: number; title: string }[]; activeId: number; select: (id: number) => void; add: (kind: DevPatternExample['kind']) => void };
 export interface DevUnderstandingDraft { text: string; input: string; requestId: string }
 const initial: DevRealRequestSnapshot = {
   status: 'idle', inputText: '', requestId: null, sentAt: 0, reactionText: '', companionText: '',
@@ -47,7 +48,8 @@ function Action({ id, title, onPress }: { id: string; title: string; onPress: ()
 }
 
 /** Reuses the live presentation, without mounting the live provider/history/audio effects. */
-export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, beforeSend, onPracticeCandidate, onPracticeInvalidate, temporaryTestSpace = false, example = null, visualPreview = false, onExampleChange }: {
+export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, beforeSend, onPracticeCandidate, onPracticeInvalidate, temporaryTestSpace = false, example = null, visualPreview = false, onExampleChange, previewHistory }: {
+  previewHistory?: PreviewHistory;
   visualPreview?: boolean;
   example?: DevPatternExample | null;
   onExampleChange?: React.Dispatch<React.SetStateAction<DevPatternExample | null>>;
@@ -67,6 +69,7 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
   const [diagnostic, setDiagnostic] = useState<{ server: string; transport: string } | null>(null);
   const [presentation, setPresentation] = useState<'unavailable' | 'callback_accepted' | 'state_suppressed'>('unavailable');
   const diagnosticAllowed = temporaryTestSpace && process.env.EXPO_PUBLIC_APP_ENV === 'DEV';
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [showIntro, setShowIntro] = useState(false);
   const [showSafetyControls, setShowSafetyControls] = useState(false);
   const patternExample = visualPreview || diagnosticAllowed ? example?.kind : undefined;
@@ -174,9 +177,12 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
       onConfirm({ text: state.discoveryText ?? state.deepText, input: state.inputText, requestId: state.requestId });
     }
   };
-  const displayMessages: ChatMessage[] = patternExample ? [
+  const starter: ChatMessage[] = patternExample && patternExample !== 'empty' ? [
     { id: 'mock-user', role: 'user', content: patternExample === 'similar' ? '开完会，最后那句话没人接。我还在想是不是我说错了。' : '今天下楼散了会儿步。', timestamp: 0 },
     { id: 'mock-reply', role: 'assistant', content: patternExample === 'similar' ? '会已经结束了，但没人接话的那一刻，你还在反复想。' : '今天给自己留了一点出门走走的时间。', responseLayer: 'deep', timestamp: 0 },
+  ] : [];
+  const displayMessages: ChatMessage[] = patternExample ? [
+    ...starter,
     ...exampleFollowups.map((content, index): ChatMessage => ({ id: `mock-followup-${index}`, role: 'user', content, timestamp: 0 })),
   ] : messages;
   const statusText = patternExample ? '固定模拟对话，只在本页显示，不调用模型。' : state.error ?? {
@@ -192,29 +198,57 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
   }[state.status];
   if (visualPreview) return <View className="flex-1" style={{ backgroundColor: '#faf6f1' }}>
     <View className="gap-2 px-4 pb-2">
-      <View className="flex-row items-center justify-between gap-2">
-        <Text className="flex-1 font-bold" style={{ color: '#30241d', fontSize: 25, fontFamily: 'Georgia' }}>EmotionFlow</Text>
-        <Pressable testID="dev-new-chat" accessibilityRole="button" accessibilityLabel="新对话" onPress={() => { setInput(''); onExampleChange?.({ kind: 'similar', followups: [] }); }} className="rounded-full px-3 justify-center" style={{ backgroundColor: '#a7461b', minHeight: 36 }}><Text className="text-white">＋ 新对话</Text></Pressable>
+      <View className="flex-row items-center justify-between gap-1">
+        <Pressable testID="dev-chat-history" accessibilityRole="button" accessibilityLabel="对话列表" accessibilityState={{ expanded: historyOpen }} onPress={() => setHistoryOpen(true)} className="items-center justify-center" style={{ width: 44, height: 44 }}><Ionicons name="menu-outline" size={24} color="#69574b" /></Pressable>
+        <Text className="flex-1 font-bold" style={{ color: '#30241d', fontSize: 22, fontFamily: 'Georgia' }}>EmotionFlow</Text>
+        <Pressable testID="dev-new-chat" accessibilityRole="button" accessibilityLabel="新对话" onPress={() => { setInput(''); setShowSafetyControls(false); previewHistory?.add('empty'); }} className="rounded-full px-3 justify-center" style={{ backgroundColor: '#a7461b', minHeight: 36 }}><Text className="text-white">＋ 新对话</Text></Pressable>
         <DevVisualFox />
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel="AI 陪伴，非诊断；切换虚构样例" onPress={() => setShowSafetyControls(value => !value)} className="self-start rounded-full px-2 py-1" style={{ backgroundColor: '#f0e9e1', minHeight: 28 }}><Text className="text-xs" style={{ color: '#51433a' }}>AI 陪伴 · 非诊断 ⓘ</Text></Pressable>
-      {showSafetyControls && <View className="gap-1"><Action id="dev-pattern-example-similar" title="模拟聊天：有相似经历" onPress={() => { onExampleChange?.({ kind: 'similar', followups: [] }); setInput(''); setShowSafetyControls(false); }} />
-      <Action id="dev-pattern-example-different" title="模拟聊天：没有相似经历" onPress={() => { onExampleChange?.({ kind: 'different', followups: [] }); setInput(''); setShowSafetyControls(false); }} /></View>}
+      {showSafetyControls && <View className="gap-1"><Action id="dev-pattern-example-similar" title="模拟聊天：有相似经历" onPress={() => { previewHistory?.add('similar'); setInput(''); setShowSafetyControls(false); }} />
+      <Action id="dev-pattern-example-different" title="模拟聊天：没有相似经历" onPress={() => { previewHistory?.add('different'); setInput(''); setShowSafetyControls(false); }} /></View>}
     </View>
     <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 14, gap: 12, paddingBottom: 20 }}>
       <View className="flex-row items-center gap-2"><View className="h-px flex-1" style={{ backgroundColor: '#ede3d9' }} /><Text className="rounded-full px-2 py-1 text-xs text-stone-600" style={{ backgroundColor: '#f0e9e1' }}>今天</Text><View className="h-px flex-1" style={{ backgroundColor: '#ede3d9' }} /></View>
-      {displayMessages.map((message, i) => <View key={message.id} className={message.role === 'user' ? 'self-end' : 'flex-row items-start gap-2'} style={{ maxWidth: '94%' }}>
+      {!displayMessages.length && <Text className="py-8 text-center text-sm text-stone-600">这是一个新对话。想说什么，都可以从这里开始。</Text>}
+      {displayMessages.map((message, i) => <React.Fragment key={message.id}><View className={message.role === 'user' ? 'self-end' : 'flex-row items-start gap-2'} style={{ maxWidth: '94%' }}>
         {message.role !== 'user' && <DevVisualFox />}
         <View className="shrink"><Text className="rounded-2xl border px-3 py-3 text-base" style={{ color: '#30241d', lineHeight: 24, backgroundColor: message.role === 'user' ? '#fae9d8' : '#fffcf9', borderColor: '#f1e7de' }}>{message.content}</Text>
-        {i < 2 && <Text className={`pt-1 text-xs text-stone-500 ${i === 0 ? 'text-right' : ''}`}>{i === 0 ? '09:12' : '09:13'}</Text>}</View>
-      </View>)}
-      {patternExample === 'similar' && <Text testID="pattern-similarity-hint" className="pl-8 text-sm" style={{ color: '#4e673c' }}>这段经历和之前聊过的有点像。</Text>}
+        {i < starter.length && <Text className={`pt-1 text-xs text-stone-500 ${i === 0 ? 'text-right' : ''}`}>{i === 0 ? '09:12' : '09:13'}</Text>}</View>
+      </View>
+      {message.id === 'mock-reply' && patternExample === 'similar' && <Text testID="pattern-similarity-hint" className="pl-8 text-sm" style={{ color: '#4e673c' }}>这段经历和之前聊过的有点像。</Text>}
+      </React.Fragment>)}
     </ScrollView>
     <View className="flex-row items-center gap-2 px-4 py-2">
       <Pressable accessibilityRole="button" accessibilityLabel="切换虚构聊天示例" onPress={() => setShowSafetyControls(value => !value)} className="items-center justify-center rounded-full border" style={{ width: 36, height: 36, borderColor: '#e2d7cc' }}><Ionicons name="add" size={22} color="#69574b" /></Pressable>
       <TextInput testID="chat-input" accessibilityLabel="虚构场景输入" placeholder="写下你想说的" placeholderTextColor="#76695e" value={input} onChangeText={text => setInput(text.slice(0, 1000))} className="flex-1 rounded-full border px-4 py-2 text-base" style={{ minHeight: 42, maxHeight: 100, borderColor: '#efe4d9', color: '#30241d' }} />
       <Pressable testID="chat-send" accessibilityRole="button" accessibilityLabel="发送本地演示消息" disabled={!patternExample || !input.trim()} onPress={send} className="items-center justify-center rounded-full" style={{ backgroundColor: '#a7461b', width: 44, height: 44, opacity: input.trim() ? 1 : 0.65 }}><Ionicons name="send" size={17} color="#fff" /></Pressable>
     </View>
+    <Modal visible={historyOpen} transparent animationType="fade" onRequestClose={() => setHistoryOpen(false)}>
+      <View className="mx-auto w-full flex-1 flex-row" style={{ maxWidth: 430 }}>
+        <Pressable testID="dev-chat-history-backdrop" accessible={false} onPress={() => setHistoryOpen(false)} style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(48,36,29,0.36)' }} />
+        <View testID="dev-chat-history-panel" accessibilityViewIsModal className="h-full border-r px-4 pb-4 pt-6" style={{ width: '84%', maxWidth: 320, backgroundColor: '#faf6f1', borderColor: '#ede3d9' }}>
+          <View className="mb-2 flex-row items-center justify-between">
+            <Text accessibilityRole="header" className="text-xl font-bold" style={{ color: '#30241d' }}>对话列表</Text>
+            <Pressable testID="dev-chat-history-close" accessibilityRole="button" accessibilityLabel="关闭对话列表" onPress={() => setHistoryOpen(false)} className="items-center justify-center rounded-full" style={{ width: 44, height: 44, backgroundColor: '#f0e9e1' }}><Ionicons name="close-outline" size={23} color="#69574b" /></Pressable>
+          </View>
+          <Text className="mb-4 text-xs text-stone-600">虚构对话 · 只在本次预览保留</Text>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
+            {previewHistory?.rows.map(({ id, title }) => {
+              const selected = id === previewHistory.activeId;
+              return <Pressable key={id} testID={`dev-preview-chat-${id}`} accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ selected }} onPress={() => {
+                if (!selected) { setInput(''); setShowSafetyControls(false); previewHistory.select(id); }
+                setHistoryOpen(false);
+              }} className="flex-row items-center gap-3 rounded-xl border px-3 py-3" style={{ minHeight: 48, backgroundColor: selected ? '#edf0e5' : '#fffcf9', borderColor: selected ? '#ced9c4' : '#efe4d9' }}>
+                <Ionicons name="chatbubble-outline" size={17} color={selected ? '#4e673c' : '#69574b'} />
+                <Text className="flex-1 text-sm" numberOfLines={1} style={{ color: '#30241d' }}>{title}</Text>
+                {selected && <Ionicons name="checkmark" size={17} color="#4e673c" />}
+              </Pressable>;
+            })}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
   </View>;
   return <View className={patternExample ? 'mx-auto w-full max-w-lg flex-1 bg-stone-50' : 'flex-1 bg-white dark:bg-gray-900'}>
     <View className="px-4 py-3 border-b border-stone-200 gap-2">
