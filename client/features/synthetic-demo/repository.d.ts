@@ -33,7 +33,7 @@ export interface DemoRepository {
  login(code: string): Snapshot;
  logout(): Snapshot;
  /** Explicitly creates a new, locally confirmed synthetic pattern. Never edits an existing one. */
- loadPathExamples(accountId: string): Snapshot;
+ loadPathExamples(accountId: string, variant?: 'visual'): Snapshot;
  createPattern(accountId: string, text: string): Snapshot;
  /** Local confirmation only; this does not attest an upstream provider/model. Creation requires version 0 and no patternId; correction requires the selected patternId and its current version. */
  confirmDevUnderstanding(accountId: string, payload: DevUnderstandingOrigin & { text: string; relation: 'create-new' | 'correct-current' }, expectedVersion: number, patternId?: string): Snapshot;
