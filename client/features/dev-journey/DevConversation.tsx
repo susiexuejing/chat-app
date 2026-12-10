@@ -169,14 +169,14 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
     stopped: '本次会话已结束，上下文已清除；未自动保存理解。',
     safety: '已中断普通回复、分析与幽默；可以停止或离开。',
   }[state.status];
-  return <View className="flex-1 bg-white dark:bg-gray-900">
+  return <View className={patternExample ? 'mx-auto w-full max-w-lg flex-1 bg-stone-50' : 'flex-1 bg-white dark:bg-gray-900'}>
     <View className="px-4 py-3 border-b border-stone-200 gap-2">
       <View className="flex-row items-center justify-between"><Text className="text-xl font-semibold text-stone-900">EmotionFlow</Text>
         <View className="flex-row gap-2"><Action id="dev-end-chat" title="结束对话" onPress={endChat} />
         <Action id="dev-new-chat" title="新对话" onPress={reset} /></View></View>
-      <Text className="text-xs text-stone-700">小狐狸是 AI 陪伴者，不是人类或治疗师，不提供诊断或治疗。{DEV_REAL_REQUEST_NOTICE} 超限时丢弃最早的完整轮次，单轮超限则不纳入前文。不发送本地模式、练习或路径；请只输入虚构内容。</Text>
+      {!patternExample && <Text className="text-xs text-stone-700">小狐狸是 AI 陪伴者，不是人类或治疗师，不提供诊断或治疗。{DEV_REAL_REQUEST_NOTICE} 超限时丢弃最早的完整轮次，单轮超限则不纳入前文。不发送本地模式、练习或路径；请只输入虚构内容。</Text>}
       <Text testID="dev-request-status" accessibilityLiveRegion="polite" className="text-xs text-stone-700">{statusText}</Text>
-      {diagnosticAllowed && !busy && <Action id="dev-arm-candidate-diagnostic" title={diagnosticArmed ? '取消本次阶段诊断' : '仅下一次发送开启阶段诊断（只显示阶段，不记录内容）'} onPress={() => setDiagnosticArmed(value => !value)} />}
+      {diagnosticAllowed && !busy && !patternExample && <Action id="dev-arm-candidate-diagnostic" title={diagnosticArmed ? '取消本次阶段诊断' : '仅下一次发送开启阶段诊断（只显示阶段，不记录内容）'} onPress={() => setDiagnosticArmed(value => !value)} />}
       {diagnosticAllowed && diagnostic && <View testID="dev-candidate-diagnostic-panel"><Text>本次阶段诊断：服务端 {diagnostic.server}；传输 {diagnostic.transport}；界面 {presentation}。回调接受不代表卡片已可见，仍须实际检查。</Text></View>}
       {showIntro && <Text className="text-sm text-stone-700">聊天不需要逐轮确认；你随时可以直接纠正。想留下这次发现时，可以先编辑，再明确保存到本地；AI 的理解不是诊断或已核实事实。</Text>}
       {state.canRetry && <><Action id="dev-retry" title="重试" onPress={() => {
@@ -185,15 +185,15 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
         void controller.current.retry();
       }} /><Text className="text-xs text-stone-600">{DEV_REAL_REQUEST_RETRY_NOTICE}</Text></>}
       {busy && <Action id="dev-stop" title="停止等待" onPress={leave} />}
-      <Text className="text-xs text-stone-600">{DEV_REAL_REQUEST_STOP_NOTICE}</Text>
+      {!patternExample && <Text className="text-xs text-stone-600">{DEV_REAL_REQUEST_STOP_NOTICE}</Text>}
     </View>
     {state.status !== 'safety' && state.status !== 'failed' && state.status !== 'stopped' && <View className="px-4 py-2 border-b border-stone-200 gap-2">
       <Action id="dev-safety-controls" title="合成安全控制" onPress={() => setShowSafetyControls(value => !value)} />
       {showSafetyControls && <>
         <Text className="text-xs text-stone-600">以下是显式合成控制，不代表自动识别真实风险。</Text>
         {diagnosticAllowed && onExampleChange && state.status === 'idle' && <>
-          <Action id="dev-pattern-example-similar" title="模拟聊天：有相似经历" onPress={() => { onExampleChange({ kind: 'similar', followups: [] }); setInput(''); }} />
-          <Action id="dev-pattern-example-different" title="模拟聊天：没有相似经历" onPress={() => { onExampleChange({ kind: 'different', followups: [] }); setInput(''); }} />
+          <Action id="dev-pattern-example-similar" title="模拟聊天：有相似经历" onPress={() => { onExampleChange({ kind: 'similar', followups: [] }); setInput(''); setShowSafetyControls(false); }} />
+          <Action id="dev-pattern-example-different" title="模拟聊天：没有相似经历" onPress={() => { onExampleChange({ kind: 'different', followups: [] }); setInput(''); setShowSafetyControls(false); }} />
         </>}
         <Action id="dev-safety-help" title="主动寻求现实帮助（合成）" onPress={() => safety('help')} />
         <Action id="dev-safety-emergency" title="触发已覆盖紧急样例（合成 H01）" onPress={() => safety('emergency')} />
