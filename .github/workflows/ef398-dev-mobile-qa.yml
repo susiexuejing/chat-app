@@ -1,0 +1,46 @@
+name: EF-398 DEV mobile viewport verification
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - '.github/workflows/ef398-dev-mobile-qa.yml'
+      - 'scripts/qa/ef398-dev-mobile.cjs'
+permissions:
+  contents: read
+jobs:
+  phone-screens:
+    if: github.head_ref == 'qa/ef398-device-viewport' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.0.0
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install pinned viewport tooling
+        run: |
+          mkdir -p "$RUNNER_TEMP/browserqa"
+          printf '{"private":true}' > "$RUNNER_TEMP/browserqa/package.json"
+          pnpm --dir "$RUNNER_TEMP/browserqa" add --save-exact playwright@1.56.1
+          pnpm --dir "$RUNNER_TEMP/browserqa" exec playwright install --with-deps chromium
+      - name: Capture public DEV with fictional preview only
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/browserqa/node_modules/playwright
+          QA_OUTPUT: ${{ runner.temp }}/ef398-viewport
+          EXPECTED_DEV_SHA: e280a06a05c57c6e3a7a5aced404a213d47816ba
+        run: node scripts/qa/ef398-dev-mobile.cjs && cat "$QA_OUTPUT/viewport-report.json"
+      - name: Retain screenshots of fictional preview for review
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ef398-dev-mobile-screens
+          path: ${{ runner.temp }}/ef398-viewport/
+          retention-days: 1
+          if-no-files-found: error
