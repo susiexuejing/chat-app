@@ -88,6 +88,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
   const [initialError, setInitialError] = useState('');
   const [page, setPage] = useState<Page>('chat');
   const [selectedPatternId, setSelectedPatternId] = useState<string | null>(null);
+  const [pathEntryId, setPathEntryId] = useState<string | null>(null);
   const [list, setList] = useState<ReadState<PatternState[]>>({ status: 'idle', data: null });
   const [detail, setDetail] = useState<ReadState<PatternState>>({ status: 'idle', data: null });
   const [cluesExpanded, setCluesExpanded] = useState(false);
@@ -125,7 +126,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
       if (Platform.OS !== 'web' || typeof window === 'undefined') {
         throw new Error('此 DEV 演示仅支持网页浏览器的本地存储。当前环境不可用，不会连接真实聊天。');
       }
-      const repo = temporary ? createDemoRepository(temporaryStorage) : createDemoRepository(window.localStorage);
+      const repo = temporary ? createDemoRepository(temporaryStorage, { allowPathExamples: true }) : createDemoRepository(window.localStorage);
       const next = repo.snapshot();
       repository.current = repo;
       setSnapshot(next);
@@ -234,6 +235,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
     changeDraft(null);
     invalidateView();
     setPage(next);
+    setPathEntryId(null);
     setSavedWorseRecord(null);
     setSelectedPatternId(patternId);
     setDetail({ status: 'idle', data: null });
@@ -442,11 +444,24 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
   }
 
   function renderPath(state: PatternState) {
+    const dateOrder = [...state.path].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const usePathList = temporary && state.path.some(entry => entry.source === '来自虚构聊天示例');
+    const focusedEntry = usePathList && pathEntryId ? dateOrder.find(entry => entry.entryId === pathEntryId) : undefined;
+    const active = dateOrder.filter(entry => entry.linked);
     return <View testID="path-inline" className="gap-4">
-      <Text className="text-xl font-semibold text-stone-900">我的路径</Text>
+      <Text className="text-xl font-semibold text-stone-900">{focusedEntry ? '路径记录' : usePathList ? '这条模式的路径' : '我的路径'}</Text>
+      {focusedEntry && <Button testID="path-entry-back" title="返回路径列表" secondary onPress={() => { changeDraft(null); setPathEntryId(null); }} />}
+      {usePathList && !focusedEntry && <>
+        {active.length === 0 && <Text className="text-stone-600">还没有关联的路径记录。</Text>}
+        {active.map(entry => <Pressable key={entry.entryId} accessibilityRole="button" testID={`path-open-${entry.entryId}`} onPress={() => { if (currentView()) { changeDraft(null); setPathEntryId(entry.entryId); } }} className="gap-2 rounded-xl border border-stone-200 bg-white p-4">
+          <Text className="text-sm text-green-800">{new Date(entry.createdAt).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric' })} · {entry.source}</Text>
+          <Text className="font-semibold text-stone-900">{entry.fact} ›</Text>
+        </Pressable>)}
+        {dateOrder.some(entry => !entry.linked) && <Text className="text-sm text-stone-500">已解除关联的记录不再计入此路径；原始记录保留。</Text>}
+      </>}
       <Text className="text-sm text-stone-600">这里只显示这个模式已保存的事实与来源。解释和感受可以修正；解除关联不会删除原始事实。</Text>
       {state.path.length === 0 && <Text className="text-stone-600">这个模式还没有保存的路径记录。</Text>}
-      {[...state.path].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(entry => {
+      {(usePathList ? (focusedEntry ? [focusedEntry] : []) : dateOrder).map(entry => {
         const record = state.records.find(item => item.recordId === entry.recordId);
         const scope = { accountId: state.pattern.accountId, patternId: state.pattern.patternId };
         return <View key={entry.entryId} testID={`path-entry-${entry.entryId}`} className="flex-row gap-3">
@@ -523,6 +538,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
       <Button testID="patterns-back" title="返回我的" secondary onPress={() => navigate('me')} />
       <Text className="text-2xl font-semibold text-stone-900">我的模式</Text>
       <Text className="text-stone-600">选择一条，查看它的理解、练习和路径。这里只保留你明确保存的内容。</Text>
+      {temporary && list.status === 'ready' && list.data.length === 0 && snapshot.session && <Button testID="load-path-examples" title="加载两条虚构模式" secondary onPress={() => { const session = snapshot.session; if (session) write(repo => repo.loadPathExamples(session), '已加载虚构示例，仅本页可见。'); }} />}
       {list.status === 'error' ? <Card><Text className="text-red-800">模式列表未能加载：{list.error}</Text><Button testID="list-retry" title="重试读取列表" secondary onPress={retryList} /></Card>
         : list.status !== 'ready' ? <Text className="text-stone-600">正在读取模式…</Text>
           : list.data.length === 0 ? <Card testID="patterns-empty"><Text className="text-stone-700">还没有保存的发现。聊天无需逐轮确认；想留下某次发现时，可选择“保存这次发现”，编辑后明确保存。</Text><Button title="去聊天" onPress={() => navigate('chat')} /></Card>
@@ -530,7 +546,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
               onPress={() => navigate('detail', item.patternId)} className="rounded-2xl border border-stone-200 bg-white p-5 gap-2" style={{ minHeight: 80 }}>
               <View className="flex-row items-center gap-3"><Text className="flex-1 text-lg font-semibold text-orange-800">{item.name}</Text><Text className="text-xl text-orange-700">›</Text></View>
               <Text className="text-stone-700" numberOfLines={2}>{item.currentUnderstanding || '尚未填写当前理解'}</Text>
-              <Text className="text-xs text-stone-500">{decisionLabels[item.decision]} · {item.demoSource === 'dev-api-test' ? 'DEV 回复 · 用户保存' : '合成演示内容'}</Text>
+              <Text className="text-xs text-stone-500">{item.decision === 'uncertain' && temporary && path.some(entry => entry.source === '来自虚构聊天示例') ? '待观察' : decisionLabels[item.decision]} · {item.demoSource === 'dev-api-test' ? 'DEV 回复 · 用户保存' : '合成演示内容'}</Text>
               <Text className="text-sm text-green-800">{path.filter(entry => entry.linked).length} 条关联路径记录</Text>
             </Pressable>)}
     </View>;
@@ -543,7 +559,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
     if (page === 'detail') return <View testID="pattern-detail" className="gap-5">
       <Button testID="pattern-back" title="返回模式列表" secondary onPress={() => navigate('patterns')} />
       <View className="gap-2"><Text className="text-sm text-stone-600">模式详情</Text><Text className="text-2xl font-semibold text-orange-800">{pattern.name}</Text>
-        <Text className="text-sm text-stone-600">{decisionLabels[pattern.decision]} · {pattern.demoSource === 'dev-api-test' ? 'DEV 回复 · 用户保存' : '历史合成示例'} · 不是诊断</Text></View>
+        <Text className="text-sm text-stone-600">{pattern.decision === 'uncertain' && temporary && selected.path.some(entry => entry.source === '来自虚构聊天示例') ? '待观察' : decisionLabels[pattern.decision]} · {pattern.demoSource === 'dev-api-test' ? 'DEV 回复 · 用户保存' : '历史合成示例'} · 不是诊断</Text></View>
       <Card><Text className="text-lg font-semibold text-stone-900">我的当前理解</Text>
         <Text testID="pattern-understanding-current" className="text-base text-stone-800">{!understandingExpanded && pattern.currentUnderstanding.length > 180 ? `${pattern.currentUnderstanding.slice(0, 180)}…` : pattern.currentUnderstanding || '尚未填写当前理解。'}</Text>
         {pattern.currentUnderstanding.length > 180 && <Button testID="understanding-toggle" title={understandingExpanded ? '收起理解' : '展开完整理解'} secondary onPress={() => { if (currentView()) setUnderstandingExpanded(value => !value); }} />}
