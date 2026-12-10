@@ -14,6 +14,21 @@ import {
 /** Presentation-only icon for the isolated DEV preview. */
 export const DevVisualIcon = Ionicons;
 
+/** Small, bundled vector-like fox mark; no emoji font, remote assets or illustration request. */
+export function DevVisualFox({ large = false }: { large?: boolean }) {
+  return <View accessible={false} className="items-center justify-center rounded-full" style={{ width: large ? 54 : 30, height: large ? 54 : 30, backgroundColor: '#f8e4d1' }}>
+    <View style={{ width: 24, height: 22, position: 'relative', transform: [{ scale: large ? 1.55 : 0.92 }] }}>
+      <View style={{ position: 'absolute', top: 0, left: 1, width: 7, height: 9, transform: [{ rotate: '-23deg' }], backgroundColor: '#a7461b', borderRadius: 2 }} />
+      <View style={{ position: 'absolute', top: 0, right: 1, width: 7, height: 9, transform: [{ rotate: '23deg' }], backgroundColor: '#a7461b', borderRadius: 2 }} />
+      <View style={{ position: 'absolute', top: 5, left: 0, right: 0, height: 16, backgroundColor: '#d87842', borderRadius: 12 }} />
+      <View style={{ position: 'absolute', top: 12, left: 1, width: 13, height: 8, transform: [{ rotate: '16deg' }], backgroundColor: '#fff0df', borderRadius: 8 }} />
+      <View style={{ position: 'absolute', top: 12, right: 1, width: 13, height: 8, transform: [{ rotate: '-16deg' }], backgroundColor: '#fff0df', borderRadius: 8 }} />
+      {[6, 16].map(left => <View key={left} style={{ position: 'absolute', top: 13, left, width: 2, height: 2, borderRadius: 2, backgroundColor: '#45281d' }} />)}
+      <View style={{ position: 'absolute', bottom: 3, left: 10, width: 4, height: 3, borderRadius: 3, backgroundColor: '#45281d' }} />
+    </View>
+  </View>;
+}
+
 export type DevPatternExample = { kind: 'similar' | 'different'; followups: string[] };
 export interface DevUnderstandingDraft { text: string; input: string; requestId: string }
 const initial: DevRealRequestSnapshot = {
@@ -180,7 +195,7 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
       <View className="flex-row items-center justify-between gap-2">
         <Text className="flex-1 text-2xl font-bold" style={{ color: '#30241d' }}>EmotionFlow</Text>
         <Pressable testID="dev-new-chat" accessibilityRole="button" accessibilityLabel="新对话" onPress={() => { setInput(''); onExampleChange?.({ kind: 'similar', followups: [] }); }} className="rounded-full px-3 justify-center" style={{ backgroundColor: '#a7461b', minHeight: 36 }}><Text className="text-white">＋ 新对话</Text></Pressable>
-        <Ionicons name="paw-outline" size={22} color="#a7461b" />
+        <DevVisualFox />
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel="AI 陪伴，非诊断；切换虚构样例" onPress={() => setShowSafetyControls(value => !value)} className="self-start rounded-full px-2 py-1" style={{ backgroundColor: '#f0e9e1', minHeight: 28 }}><Text className="text-xs" style={{ color: '#51433a' }}>AI 陪伴 · 非诊断 ⓘ</Text></Pressable>
       {showSafetyControls && <View className="gap-1"><Action id="dev-pattern-example-similar" title="模拟聊天：有相似经历" onPress={() => { onExampleChange?.({ kind: 'similar', followups: [] }); setInput(''); setShowSafetyControls(false); }} />
@@ -189,14 +204,14 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
     <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 14, gap: 12, paddingBottom: 20 }}>
       <View className="flex-row items-center gap-2"><View className="h-px flex-1" style={{ backgroundColor: '#ede3d9' }} /><Text className="rounded-full px-2 py-1 text-xs text-stone-600" style={{ backgroundColor: '#f0e9e1' }}>今天</Text><View className="h-px flex-1" style={{ backgroundColor: '#ede3d9' }} /></View>
       {displayMessages.map((message, i) => <View key={message.id} className={message.role === 'user' ? 'self-end' : 'flex-row items-start gap-2'} style={{ maxWidth: '94%' }}>
-        {message.role !== 'user' && <View className="items-center justify-center rounded-full" style={{ height: 28, width: 28, backgroundColor: "#f8e4d1" }}><Ionicons name="paw-outline" size={16} color="#a7461b" /></View>}
+        {message.role !== 'user' && <DevVisualFox />}
         <View className="shrink"><Text className="rounded-2xl border px-3 py-3 text-base" style={{ color: '#30241d', lineHeight: 24, backgroundColor: message.role === 'user' ? '#fae9d8' : '#fffcf9', borderColor: '#f1e7de' }}>{message.content}</Text>
         {i < 2 && <Text className={`pt-1 text-xs text-stone-500 ${i === 0 ? 'text-right' : ''}`}>{i === 0 ? '09:12' : '09:13'}</Text>}</View>
       </View>)}
       {patternExample === 'similar' && <Text testID="pattern-similarity-hint" className="pl-8 text-sm" style={{ color: '#4e673c' }}>这段经历和之前聊过的有点像。</Text>}
     </ScrollView>
     <View className="flex-row items-center gap-2 px-4 py-2">
-      <TextInput testID="chat-input" accessibilityLabel="虚构场景输入" placeholder="写下你想说的" placeholderTextColor="#76695e" multiline value={input} onChangeText={text => setInput(text.slice(0, 1000))} className="flex-1 rounded-full border px-4 py-2 text-base" style={{ minHeight: 42, maxHeight: 100, borderColor: '#efe4d9', color: '#30241d' }} />
+      <TextInput testID="chat-input" accessibilityLabel="虚构场景输入" placeholder="写下你想说的" placeholderTextColor="#76695e" value={input} onChangeText={text => setInput(text.slice(0, 1000))} className="flex-1 rounded-full border px-4 py-2 text-base" style={{ minHeight: 42, maxHeight: 100, borderColor: '#efe4d9', color: '#30241d' }} />
       <Pressable testID="chat-send" accessibilityRole="button" accessibilityLabel="发送本地演示消息" disabled={!patternExample || !input.trim()} onPress={send} className="items-center justify-center rounded-full" style={{ backgroundColor: '#a7461b', width: 44, height: 44, opacity: input.trim() ? 1 : 0.65 }}><Ionicons name="send" size={17} color="#fff" /></Pressable>
     </View>
   </View>;
