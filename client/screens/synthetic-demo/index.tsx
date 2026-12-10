@@ -8,7 +8,7 @@ import {
 } from '@/features/synthetic-demo/repository';
 import { PracticeCandidateCard, type PracticeCandidateCardHandle } from '@/features/dev-journey/PracticeCandidateCard';
 import type { DevPracticeCandidate } from '@/features/dev-journey/realRequestController';
-import { DevConversation, type DevUnderstandingDraft } from '@/features/dev-journey/DevConversation';
+import { DevConversation, type DevPatternExample, type DevUnderstandingDraft } from '@/features/dev-journey/DevConversation';
 
 type Page = 'chat' | 'me' | 'patterns' | 'detail' | 'practice' | 'checkin';
 type Scope = { accountId: string; patternId: string };
@@ -96,6 +96,8 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
   const [code, setCode] = useState('');
   const [enteredCode, setEnteredCode] = useState('');
   const [chatGeneration, setChatGeneration] = useState(0);
+  // The temporary fixture survives only navigation within this mounted workspace.
+  const [chatExample, setChatExample] = useState<DevPatternExample | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const accountSession = useRef<object>({});
   const practiceCard = useRef<PracticeCandidateCardHandle | null>(null);
@@ -187,7 +189,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
       const current = repository.current.snapshot();
       if (current.session === snapshot.session && current.revision === snapshot.revision) return true;
     } catch { /* Do not send under an unreadable/stale account. */ }
-    changeDraft(null); invalidateView(); setChatGeneration(value => value + 1); initialize();
+    changeDraft(null); invalidateView(); setChatExample(null); setChatGeneration(value => value + 1); initialize();
     setNotice({ kind: 'error', text: CHAT_STORAGE_RESET_NOTICE });
     return false;
   }
@@ -450,7 +452,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
         return <View key={entry.entryId} testID={`path-entry-${entry.entryId}`} className="flex-row gap-3">
           <View className="items-center"><View className="h-3 w-3 rounded-full bg-green-700 mt-1" /><View className="w-px flex-1 bg-green-200 mt-2" /></View>
           <View className="flex-1 gap-3 rounded-xl border border-stone-200 bg-white p-4">
-            <Text className="font-semibold text-stone-900">{typeLabels[entry.type]} · {entry.linked ? '已关联' : '已解除关联'}</Text>
+            <Text className="font-semibold text-stone-900">{typeLabels[entry.type]} · {entry.linked ? '已关联' : '已解除关联 · 历史记录'}</Text>
             <Text className="text-xs text-stone-500">保存时间：{new Date(entry.createdAt).toLocaleString('zh-CN')}</Text>
             <Text className="text-stone-800">事实（不可改）：{entry.fact}</Text><Text className="text-sm text-stone-600">来源（不可改）：{entry.source}</Text>
             <Text className="text-sm text-stone-600">{entry.demoSource === 'dev-api-test' ? 'DEV 测试流程' : '历史合成示例'} · 用户明确保存</Text>
@@ -505,7 +507,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
         <Button testID="login" title="登录演示账号" onPress={() => write(repo => repo.login(enteredCode), '已进入虚构演示账号。')} />
       </>}
     </Card>;
-    if (page === 'chat') return <DevConversation temporaryTestSpace={temporary} beforeSend={beforeChatSend} resetKey={chatGeneration} onConfirm={candidate} onDraftDiscard={discardChatDraft} onPracticeCandidate={receivePracticeCandidate} onPracticeInvalidate={invalidatePractice} footer={<>{renderPracticeCandidate()}{renderDraft()}</>} />;
+    if (page === 'chat') return <DevConversation temporaryTestSpace={temporary} example={chatExample} onExampleChange={temporary ? setChatExample : undefined} beforeSend={beforeChatSend} resetKey={chatGeneration} onConfirm={candidate} onDraftDiscard={discardChatDraft} onPracticeCandidate={receivePracticeCandidate} onPracticeInvalidate={invalidatePractice} footer={<>{renderPracticeCandidate()}{renderDraft()}</>} />;
     if (page === 'me') return <>
       <Text className="text-2xl font-semibold text-stone-900">我的</Text>
       <Card><Text className="text-lg font-semibold text-stone-900">我的模式</Text><Text className="text-stone-600">查看自己确认的理解、各自的练习和路径。</Text>
@@ -513,7 +515,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
       <Card><Text className="text-lg font-semibold text-stone-900">账户信息</Text><Text className="text-stone-600">虚构账号 · {DEMO_NUMBER}</Text><Text className="text-sm text-stone-600">{temporary ? '仅保存在本页内存。退出后在本页重新登录可继续查看；刷新后不保留。' : '仅保存在这个浏览器。退出后重新登录同一个演示账号可以继续查看已保存内容。'}</Text>
         <Button testID="logout" title="退出演示账号" secondary onPress={() => {
           if (!currentView()) return;
-          invalidatePractice(); accountSession.current = {}; changeDraft(null); repository.current?.cancelCode(); setChatGeneration(value => value + 1); setCode(''); setEnteredCode('');
+          invalidatePractice(); accountSession.current = {}; changeDraft(null); repository.current?.cancelCode(); setChatExample(null); setChatGeneration(value => value + 1); setCode(''); setEnteredCode('');
           write(repo => repo.logout(), temporary ? '已退出。已保存内容仍保留在本页临时空间，刷新后不保留。' : '已退出。已保存内容仍保留在原浏览器空间。');
         }} /></Card>
     </>;
