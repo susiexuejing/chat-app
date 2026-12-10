@@ -524,11 +524,12 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
       {list.status === 'error' ? <Card><Text className="text-red-800">模式列表未能加载：{list.error}</Text><Button testID="list-retry" title="重试读取列表" secondary onPress={retryList} /></Card>
         : list.status !== 'ready' ? <Text className="text-stone-600">正在读取模式…</Text>
           : list.data.length === 0 ? <Card testID="patterns-empty"><Text className="text-stone-700">还没有保存的发现。聊天无需逐轮确认；想留下某次发现时，可选择“保存这次发现”，编辑后明确保存。</Text><Button title="去聊天" onPress={() => navigate('chat')} /></Card>
-            : list.data.map(({ pattern: item }) => <Pressable key={item.patternId} testID={`pattern-open-${item.patternId}`} accessibilityRole="button" accessibilityLabel={`查看模式：${item.name}`}
+            : list.data.map(({ pattern: item, path }) => <Pressable key={item.patternId} testID={`pattern-open-${item.patternId}`} accessibilityRole="button" accessibilityLabel={`查看模式：${item.name}`}
               onPress={() => navigate('detail', item.patternId)} className="rounded-2xl border border-stone-200 bg-white p-5 gap-2" style={{ minHeight: 80 }}>
               <View className="flex-row items-center gap-3"><Text className="flex-1 text-lg font-semibold text-orange-800">{item.name}</Text><Text className="text-xl text-orange-700">›</Text></View>
               <Text className="text-stone-700" numberOfLines={2}>{item.currentUnderstanding || '尚未填写当前理解'}</Text>
               <Text className="text-xs text-stone-500">{decisionLabels[item.decision]} · {item.demoSource === 'dev-api-test' ? 'DEV 回复 · 用户保存' : '合成演示内容'}</Text>
+              <Text className="text-sm text-green-800">{path.filter(entry => entry.linked).length} 条关联路径记录</Text>
             </Pressable>)}
     </View>;
     if (!selected || !pattern || !selectedPatternId) return <>
@@ -552,12 +553,12 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
           : pattern.clues.map(clue => <View key={clue.clueId} className="gap-1"><Text className="font-medium text-stone-800">{clueLabels[clue.kind]}</Text><Text className="text-stone-700">{clue.fact}</Text>
             <Text className="text-xs text-stone-500">来源：{clue.source?.trim() || '未提供'} · {clue.userConfirmed === true ? '用户已确认' : clue.userConfirmed === false ? '用户未确认' : '确认状态未知'}</Text></View>)}</View>}
       </Card>
+      {renderDraft()}
+      {renderPath(selected)}
       <Card><Text className="text-lg font-semibold text-stone-900">我的练习</Text>
         {practice ? <><Text className="text-stone-800">如果：{practice.ifCue}</Text><Text className="text-stone-800">那么：{practice.thenAction}</Text><Text className="text-sm text-green-800">{practice.paused ? '尚未开始或已暂停' : '进行中'}</Text></> : <Text className="text-stone-600">还没有为这个模式保存练习。</Text>}
         <Button testID="practice-open" title="调整这个模式的练习" green onPress={() => navigate('practice', pattern.patternId)} />
       </Card>
-      {renderDraft()}
-      {renderPath(selected)}
     </View>;
     if (page === 'practice') return <>
       <Button testID="practice-back" title="返回模式详情" secondary onPress={() => navigate('detail', pattern.patternId)} />
