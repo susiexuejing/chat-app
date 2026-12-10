@@ -380,6 +380,8 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
   const pattern = selected?.pattern;
   const practice = selected?.practice;
   const signedIn = Boolean(snapshot?.session);
+  const sampleRows = temporary && Boolean(snapshot?.patterns.some(item => item.path.some(entry => entry.source === '来自虚构聊天示例')));
+  const compactJourney = signedIn && temporary && (Boolean(chatExample) || sampleRows) && (page !== 'chat' || Boolean(chatExample));
 
   function renderDraft() {
     if (!draft || draft.kind === 'unlink') return null;
@@ -556,8 +558,11 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
         <Button testID="pattern-retry" title="重试读取详情" secondary onPress={retryDetail} /></Card>
     </>;
     const scope = { accountId: pattern.accountId, patternId: pattern.patternId };
+    if (page === 'detail' && pathEntryId && temporary && selected.path.some(entry => entry.source === '来自虚构聊天示例')) {
+      return <View testID="path-record-detail" className="gap-4">{renderPath(selected)}{renderDraft()}</View>;
+    }
     if (page === 'detail') return <View testID="pattern-detail" className="gap-5">
-      <Button testID="pattern-back" title="返回模式列表" secondary onPress={() => navigate('patterns')} />
+      <View className={compactJourney ? 'self-start' : ''}><Button testID="pattern-back" title="返回模式列表" secondary onPress={() => navigate('patterns')} /></View>
       <View className="gap-2"><Text className="text-sm text-stone-600">模式详情</Text><Text className="text-2xl font-semibold text-orange-800">{pattern.name}</Text>
         <Text className="text-sm text-stone-600">{pattern.decision === 'uncertain' && temporary && selected.path.some(entry => entry.source === '来自虚构聊天示例') ? '待观察' : decisionLabels[pattern.decision]} · {pattern.demoSource === 'dev-api-test' ? 'DEV 回复 · 用户保存' : '历史合成示例'} · 不是诊断</Text></View>
       <Card><Text className="text-lg font-semibold text-stone-900">我的当前理解</Text>
@@ -573,10 +578,10 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
       </Card>
       {renderDraft()}
       {renderPath(selected)}
-      <Card><Text className="text-lg font-semibold text-stone-900">我的练习</Text>
+      {(!compactJourney || practice) && <Card><Text className="text-lg font-semibold text-stone-900">我的练习</Text>
         {practice ? <><Text className="text-stone-800">如果：{practice.ifCue}</Text><Text className="text-stone-800">那么：{practice.thenAction}</Text><Text className="text-sm text-green-800">{practice.paused ? '尚未开始或已暂停' : '进行中'}</Text></> : <Text className="text-stone-600">还没有为这个模式保存练习。</Text>}
         <Button testID="practice-open" title="调整这个模式的练习" green onPress={() => navigate('practice', pattern.patternId)} />
-      </Card>
+      </Card>}
     </View>;
     if (page === 'practice') return <>
       <Button testID="practice-back" title="返回模式详情" secondary onPress={() => navigate('detail', pattern.patternId)} />
@@ -618,18 +623,18 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
 
   return <Screen backgroundColor="#fafaf9" statusBarStyle="dark">
     <View className="flex-1 bg-stone-50">
-      <View className="border-b border-orange-200 bg-orange-50 px-5 py-3"><Text className="font-semibold text-orange-900">DEV · 真实聊天与本地体验流程</Text>
+      {compactJourney ? <View className="border-b border-stone-200 bg-stone-50 px-5 py-2"><Text className="text-xs text-stone-600">DEV · 虚构示例 · 刷新重置</Text></View> : <View className="border-b border-orange-200 bg-orange-50 px-5 py-3"><Text className="font-semibold text-orange-900">DEV · 真实聊天与本地体验流程</Text>
         <Text className="text-xs text-orange-900">{temporary ? '本页临时测试空间 · 模式、练习和路径仅存于本页内存，刷新后不保留。' : '原浏览器空间 · 模式、练习和路径保存在本浏览器。'}虚构账号，无短信；聊天仅在点击发送后调用现有 DEV API。</Text>
         <Button testID="return-live-chat" title="返回原聊天与历史" secondary onPress={() => { if (currentView()) { navigate('chat'); router.replace('/'); } }} />
-      </View>
+      </View>}
       {notice && <View accessibilityLiveRegion="polite" className={`rounded-xl p-4 ${notice.kind === 'error' ? 'bg-red-50' : 'bg-green-50'}`}><Text className={notice.kind === 'error' ? 'text-red-800' : 'text-green-800'}>{notice.text}</Text></View>}
       {signedIn && page === 'chat' && !initialError ? renderBody() : <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 16, maxWidth: 720, width: '100%', alignSelf: 'center', paddingBottom: 32 }}>
         {renderBody()}
       </ScrollView>}
-      <View className="flex-row border-t border-stone-200 bg-white px-5 py-3 gap-4">
-        <View className="flex-1"><Button testID="nav-chat" title="聊天" green secondary={page !== 'chat'} onPress={() => navigate('chat')} /></View>
-        <View className="flex-1"><Button testID="nav-me" title="我的" green secondary={page === 'chat'} onPress={() => navigate('me')} /></View>
-      </View>
+      {(!compactJourney || page === 'chat' || page === 'me') && <View className={compactJourney ? 'mx-auto w-full max-w-lg flex-row gap-4 border-t border-stone-200 bg-white px-5 py-1' : 'flex-row border-t border-stone-200 bg-white px-5 py-3 gap-4'}>
+        <View className="flex-1"><Button testID="nav-chat" title="聊天" green={!compactJourney} secondary={page !== 'chat'} onPress={() => navigate('chat')} /></View>
+        <View className="flex-1"><Button testID="nav-me" title="我的" green={!compactJourney} secondary={page === 'chat'} onPress={() => navigate('me')} /></View>
+      </View>}
       <Modal visible={draft?.kind === 'unlink'} transparent animationType="fade" onRequestClose={() => { if (draft) editDraft(draft, null); }}>
         <View className="flex-1 items-center justify-center bg-black/40 p-6"><View className="w-full max-w-lg"><Card>
           <Text className="text-xl font-semibold text-stone-900">解除这条路径的关联？</Text><Text className="text-stone-700">只解除这个模式中这一条路径的关联。原始事实、来源和类型仍保留，不会改动其他模式。</Text>
