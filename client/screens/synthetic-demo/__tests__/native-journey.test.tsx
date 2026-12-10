@@ -150,6 +150,18 @@ describe('EF-385 native journey with the real controller, views and local reposi
       await press('nav-me');
       await press('mode-open');
       expect(nodes('patterns-list')).toHaveLength(1);
+      await press('load-path-examples');
+      expect(output()).toContain('忙起来时，容易忽略自己的感受');
+      const firstPattern = tree.root.findAll(child => typeof child.type === 'string' && String(child.props.testID ?? '').startsWith('pattern-open-'))[0];
+      await press(firstPattern.props.testID);
+      await press('path-open-evt-1');
+      expect(nodes('path-entry-evt-1')).toHaveLength(1);
+      expect(nodes('path-entry-evt-2')).toHaveLength(0);
+      await press('path-remove'); await press('path-remove-confirm');
+      expect(output()).toContain('已解除关联');
+      await press('path-entry-back');
+      expect(nodes('path-open-evt-1')).toHaveLength(0);
+      expect(nodes('path-open-evt-2')).toHaveLength(1);
       await press('nav-chat');
       expect(nodes('pattern-similarity-hint')).toHaveLength(1);
       expect(output()).toContain('虚构补充：我想继续说。');
