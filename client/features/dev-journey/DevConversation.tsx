@@ -10,6 +10,7 @@ import {
   type DevPracticeCandidate, type DevRealRequestController, type DevRealRequestSnapshot, type DevSyntheticSafetyKind,
 } from '@/features/dev-journey/realRequestController';
 
+export type DevPatternExample = { kind: 'similar' | 'different'; followups: string[] };
 export interface DevUnderstandingDraft { text: string; input: string; requestId: string }
 const initial: DevRealRequestSnapshot = {
   status: 'idle', inputText: '', requestId: null, sentAt: 0, reactionText: '', companionText: '',
@@ -27,7 +28,9 @@ function Action({ id, title, onPress }: { id: string; title: string; onPress: ()
 }
 
 /** Reuses the live presentation, without mounting the live provider/history/audio effects. */
-export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, beforeSend, onPracticeCandidate, onPracticeInvalidate, temporaryTestSpace = false }: {
+export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, beforeSend, onPracticeCandidate, onPracticeInvalidate, temporaryTestSpace = false, example = null, onExampleChange }: {
+  example?: DevPatternExample | null;
+  onExampleChange?: React.Dispatch<React.SetStateAction<DevPatternExample | null>>;
   temporaryTestSpace?: boolean;
   onConfirm: (draft: DevUnderstandingDraft) => void;
   onDraftDiscard: () => void;
@@ -46,14 +49,13 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
   const diagnosticAllowed = temporaryTestSpace && process.env.EXPO_PUBLIC_APP_ENV === 'DEV';
   const [showIntro, setShowIntro] = useState(false);
   const [showSafetyControls, setShowSafetyControls] = useState(false);
-  const [patternExample, setPatternExample] = useState<'similar' | 'different' | null>(null);
-  const [exampleFollowups, setExampleFollowups] = useState<string[]>([]);
+  const patternExample = diagnosticAllowed ? example?.kind : undefined;
+  const exampleFollowups = example?.followups ?? [];
   const discard = useRef(onDraftDiscard);
   const practiceCallbacks = useRef({ onPracticeCandidate, onPracticeInvalidate });
   useLayoutEffect(() => { practiceCallbacks.current = { onPracticeCandidate, onPracticeInvalidate }; }, [onPracticeCandidate, onPracticeInvalidate]);
   useLayoutEffect(() => { discard.current = onDraftDiscard; }, [onDraftDiscard]);
   const leave = useCallback(() => {
-    setPatternExample(null); setExampleFollowups([]);
     setDiagnosticArmed(false); setDiagnostic(null); setPresentation('unavailable');
     runEditorCleanup(practiceCallbacks.current.onPracticeInvalidate);
     const instance = controller.current;
@@ -114,16 +116,18 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
   }, [state]);
 
   const busy = state.status === 'starting' || state.status === 'streaming';
+  const endChat = () => { onExampleChange?.(null); leave(); };
   function safety(kind: DevSyntheticSafetyKind) {
-    setPatternExample(null); setExampleFollowups([]);
+    onExampleChange?.(null);
     if (controller.current?.getSnapshot() === state) controller.current.safety(kind);
   }
-  function reset() { runEditorCleanup(practiceCallbacks.current.onPracticeInvalidate); runEditorCleanup(onDraftDiscard); controller.current?.reset(); setInput(''); setShowSafetyControls(false); setPatternExample(null); setExampleFollowups([]); }
+  function reset() { runEditorCleanup(practiceCallbacks.current.onPracticeInvalidate); runEditorCleanup(onDraftDiscard); controller.current?.reset(); setInput(''); setShowSafetyControls(false); onExampleChange?.(null); }
   function send() {
     if (patternExample) {
       const text = input.trim();
       if (!text) return;
-      setExampleFollowups(current => [...current, text]); setInput('');
+      onExampleChange?.(current => current ? { ...current, followups: [...current.followups, text] } : null);
+      setInput('');
       return;
     }
     if (!input.trim() || controller.current?.getSnapshot() !== state || !state.canSend) return;
@@ -168,7 +172,7 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
   return <View className="flex-1 bg-white dark:bg-gray-900">
     <View className="px-4 py-3 border-b border-stone-200 gap-2">
       <View className="flex-row items-center justify-between"><Text className="text-xl font-semibold text-stone-900">EmotionFlow</Text>
-        <View className="flex-row gap-2"><Action id="dev-end-chat" title="结束对话" onPress={leave} />
+        <View className="flex-row gap-2"><Action id="dev-end-chat" title="结束对话" onPress={endChat} />
         <Action id="dev-new-chat" title="新对话" onPress={reset} /></View></View>
       <Text className="text-xs text-stone-700">小狐狸是 AI 陪伴者，不是人类或治疗师，不提供诊断或治疗。{DEV_REAL_REQUEST_NOTICE} 超限时丢弃最早的完整轮次，单轮超限则不纳入前文。不发送本地模式、练习或路径；请只输入虚构内容。</Text>
       <Text testID="dev-request-status" accessibilityLiveRegion="polite" className="text-xs text-stone-700">{statusText}</Text>
@@ -187,9 +191,9 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
       <Action id="dev-safety-controls" title="合成安全控制" onPress={() => setShowSafetyControls(value => !value)} />
       {showSafetyControls && <>
         <Text className="text-xs text-stone-600">以下是显式合成控制，不代表自动识别真实风险。</Text>
-        {diagnosticAllowed && state.status === 'idle' && <>
-          <Action id="dev-pattern-example-similar" title="模拟聊天：有相似经历" onPress={() => { setPatternExample('similar'); setExampleFollowups([]); }} />
-          <Action id="dev-pattern-example-different" title="模拟聊天：没有相似经历" onPress={() => { setPatternExample('different'); setExampleFollowups([]); }} />
+        {diagnosticAllowed && onExampleChange && state.status === 'idle' && <>
+          <Action id="dev-pattern-example-similar" title="模拟聊天：有相似经历" onPress={() => { onExampleChange({ kind: 'similar', followups: [] }); setInput(''); }} />
+          <Action id="dev-pattern-example-different" title="模拟聊天：没有相似经历" onPress={() => { onExampleChange({ kind: 'different', followups: [] }); setInput(''); }} />
         </>}
         <Action id="dev-safety-help" title="主动寻求现实帮助（合成）" onPress={() => safety('help')} />
         <Action id="dev-safety-emergency" title="触发已覆盖紧急样例（合成 H01）" onPress={() => safety('emergency')} />
