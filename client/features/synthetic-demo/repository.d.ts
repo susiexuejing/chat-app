@@ -33,6 +33,7 @@ export interface DemoRepository {
  login(code: string): Snapshot;
  logout(): Snapshot;
  /** Explicitly creates a new, locally confirmed synthetic pattern. Never edits an existing one. */
+ loadPathExamples(accountId: string): Snapshot;
  createPattern(accountId: string, text: string): Snapshot;
  /** Local confirmation only; this does not attest an upstream provider/model. Creation requires version 0 and no patternId; correction requires the selected patternId and its current version. */
  confirmDevUnderstanding(accountId: string, payload: DevUnderstandingOrigin & { text: string; relation: 'create-new' | 'correct-current' }, expectedVersion: number, patternId?: string): Snapshot;
@@ -49,4 +50,4 @@ export interface DemoRepository {
  updatePath(accountId: string, patternId: string, entryId: string, patch: Partial<Pick<PathEntry, 'linked' | 'explanation' | 'feeling'>>, expectedVersion: number): Snapshot;
 }
 /** Synchronous, single-active-tab demo. Migrates v1 on the first successful write only, retaining v1 unchanged. Failed writes preserve saved state. V1 changes after migration fail closed. LocalStorage is not a cross-tab lock/CAS; rollback requires preserving v2. */
-export function createDemoRepository(storage: SyncStorage, options?: { now?: () => number; random?: () => number }): DemoRepository;
+export function createDemoRepository(storage: SyncStorage, options?: { now?: () => number; random?: () => number; allowPathExamples?: boolean }): DemoRepository;
