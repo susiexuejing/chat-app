@@ -211,7 +211,7 @@ function createDemoRepository(storage, { now = () => Date.now(), random = () => 
       entry(s,'event','evt-1',{fact:'用户明确保存了一条合成理解。',source:'用户确认保存'},at);
       return write(d);
     },
-    loadPathExamples(accountId) {
+    loadPathExamples(accountId, variant) {
       requireThat(allowPathExamples,'仅临时测试空间可加载虚构示例。');
       const d = authorized(accountId);
       requireThat(d.patterns.length === 0,'已有模式，不覆盖现有内容。');
@@ -221,7 +221,9 @@ function createDemoRepository(storage, { now = () => Date.now(), random = () => 
         events.forEach(([at,fact,explanation],index) => entry(item,'event',index ? 'evt-'+(index+1) : 'evt-1',{fact,source:'来自虚构聊天示例',explanation},at));
       };
       example('没人接话时，容易先怪自己','当回应缺席时，我有时会先怀疑自己。',[
-        ['2026-12-10T00:00:00.000Z','会后没人接话','说完最后一句，会场很安静。'],
+        variant === 'visual'
+          ? ['2026-12-10T00:00:00.000Z','说完最后一句，会场很安静。','和上次一样，我先怀疑是不是自己说错了。']
+          : ['2026-12-10T00:00:00.000Z','会后没人接话','说完最后一句，会场很安静。'],
         ['2026-12-03T00:00:00.000Z','发完消息后反复回想','发出消息后暂时没人回复。'],
       ]);
       example('忙起来时，容易忽略自己的感受','事情多时，我往往先顾着做完。',[
