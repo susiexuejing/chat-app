@@ -134,6 +134,51 @@ describe('EF-385 native journey with the real controller, views and local reposi
   async function send(text = CURRENT_INPUT) {
     await type('chat-input', text); await press('chat-send');
   }
+  it('keeps the simulated pattern conversation when returning from My Patterns without starting transport', async () => {
+    const previous = process.env.EXPO_PUBLIC_APP_ENV;
+    process.env.EXPO_PUBLIC_APP_ENV = 'DEV';
+    try {
+      await mount();
+      await press('switch-space');
+      await login();
+      await press('nav-chat');
+      await press('dev-safety-controls');
+      await press('dev-pattern-example-similar');
+      expect(nodes('pattern-similarity-hint')).toHaveLength(1);
+      expect(nodes('candidate-save-discovery')).toHaveLength(0);
+      await send('虚构补充：我想继续说。');
+      await press('nav-me');
+      await press('mode-open');
+      expect(nodes('patterns-list')).toHaveLength(1);
+      await press('load-path-examples');
+      expect(output()).toContain('忙起来时，容易忽略自己的感受');
+      const firstPattern = tree.root.findAll(child => typeof child.type === 'string' && String(child.props.testID ?? '').startsWith('pattern-open-'))[0];
+      await press(firstPattern.props.testID);
+      await press('path-open-evt-1');
+      expect(nodes('path-entry-evt-1')).toHaveLength(1);
+      expect(nodes('path-entry-evt-2')).toHaveLength(0);
+      await press('path-remove'); await press('path-remove-confirm');
+      expect(output()).toContain('已解除关联');
+      await press('path-entry-back');
+      expect(nodes('path-open-evt-1')).toHaveLength(0);
+      expect(nodes('path-open-evt-2')).toHaveLength(1);
+      await press('nav-chat');
+      expect(nodes('pattern-similarity-hint')).toHaveLength(1);
+      expect(output()).toContain('虚构补充：我想继续说。');
+      await press('dev-safety-controls');
+      await press('dev-pattern-example-different');
+      expect(nodes('pattern-similarity-hint')).toHaveLength(0);
+      expect(output()).not.toContain('虚构补充：我想继续说。');
+      await press('dev-new-chat');
+      expect(output()).not.toContain('今天下楼散了会儿步。');
+      expect(mockStart).not.toHaveBeenCalled();
+      expect(mockStream).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.EXPO_PUBLIC_APP_ENV;
+      else process.env.EXPO_PUBLIC_APP_ENV = previous;
+    }
+  });
+
   // These transport regressions deliberately create one pattern; multi-pattern routing is
   // exercised independently in multi-pattern-navigation.test.tsx. Never project a v2
   // aggregate into the removed v1 shape or silently pick a pattern in application code.
