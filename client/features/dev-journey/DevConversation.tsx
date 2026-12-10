@@ -193,7 +193,7 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
   if (visualPreview) return <View className="flex-1" style={{ backgroundColor: '#faf6f1' }}>
     <View className="gap-2 px-4 pb-2">
       <View className="flex-row items-center justify-between gap-2">
-        <Text className="flex-1 text-2xl font-bold" style={{ color: '#30241d' }}>EmotionFlow</Text>
+        <Text className="flex-1 font-bold" style={{ color: '#30241d', fontSize: 25, fontFamily: 'Georgia' }}>EmotionFlow</Text>
         <Pressable testID="dev-new-chat" accessibilityRole="button" accessibilityLabel="新对话" onPress={() => { setInput(''); onExampleChange?.({ kind: 'similar', followups: [] }); }} className="rounded-full px-3 justify-center" style={{ backgroundColor: '#a7461b', minHeight: 36 }}><Text className="text-white">＋ 新对话</Text></Pressable>
         <DevVisualFox />
       </View>
@@ -211,6 +211,7 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
       {patternExample === 'similar' && <Text testID="pattern-similarity-hint" className="pl-8 text-sm" style={{ color: '#4e673c' }}>这段经历和之前聊过的有点像。</Text>}
     </ScrollView>
     <View className="flex-row items-center gap-2 px-4 py-2">
+      <Pressable accessibilityRole="button" accessibilityLabel="切换虚构聊天示例" onPress={() => setShowSafetyControls(value => !value)} className="items-center justify-center rounded-full border" style={{ width: 36, height: 36, borderColor: '#e2d7cc' }}><Ionicons name="add" size={22} color="#69574b" /></Pressable>
       <TextInput testID="chat-input" accessibilityLabel="虚构场景输入" placeholder="写下你想说的" placeholderTextColor="#76695e" value={input} onChangeText={text => setInput(text.slice(0, 1000))} className="flex-1 rounded-full border px-4 py-2 text-base" style={{ minHeight: 42, maxHeight: 100, borderColor: '#efe4d9', color: '#30241d' }} />
       <Pressable testID="chat-send" accessibilityRole="button" accessibilityLabel="发送本地演示消息" disabled={!patternExample || !input.trim()} onPress={send} className="items-center justify-center rounded-full" style={{ backgroundColor: '#a7461b', width: 44, height: 44, opacity: input.trim() ? 1 : 0.65 }}><Ionicons name="send" size={17} color="#fff" /></Pressable>
     </View>
