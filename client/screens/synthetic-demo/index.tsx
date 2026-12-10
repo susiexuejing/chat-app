@@ -8,7 +8,7 @@ import {
 } from '@/features/synthetic-demo/repository';
 import { PracticeCandidateCard, type PracticeCandidateCardHandle } from '@/features/dev-journey/PracticeCandidateCard';
 import type { DevPracticeCandidate } from '@/features/dev-journey/realRequestController';
-import { DevConversation, type DevPatternExample, type DevUnderstandingDraft } from '@/features/dev-journey/DevConversation';
+import { DevConversation, DevVisualIcon, type DevPatternExample, type DevUnderstandingDraft } from '@/features/dev-journey/DevConversation';
 
 type Page = 'chat' | 'me' | 'patterns' | 'detail' | 'practice' | 'checkin';
 type Scope = { accountId: string; patternId: string };
@@ -61,6 +61,22 @@ function Choice({ testID, title, selected, onPress }: { testID: string; title: s
   </Pressable>;
 }
 
+const soft = { backgroundColor: '#faf6f1', borderColor: '#eee5db', color: '#30241d' };
+const accent = '#a7461b';
+function DemoTop({ title, back, backLabel, id }: { title: string; back: () => void; backLabel: string; id: string }) {
+  return <View className="flex-row items-center justify-between">
+    <Pressable testID={id} accessibilityRole="button" accessibilityLabel={backLabel} onPress={back} style={{ width: 44, height: 44, justifyContent: 'center' }}><DevVisualIcon name="chevron-back" color={soft.color} size={22} /></Pressable>
+    <Text className="text-xl font-bold" style={{ color: soft.color }}>{title}</Text><View style={{ width: 44 }} />
+  </View>;
+}
+function DemoTabs({ current, change }: { current: Page; change: (page: Page) => void }) {
+  return <View className="flex-row border-t" style={{ backgroundColor: soft.backgroundColor, borderColor: soft.borderColor }}>
+    {(['chat', 'me'] as const).map(item => <Pressable key={item} testID={`nav-${item}`} accessibilityRole="button" accessibilityState={{ selected: item === current }} accessibilityLabel={item === 'chat' ? '聊天' : '我的'} onPress={() => change(item)} className="flex-1 items-center gap-1 py-2" style={{ minHeight: 54 }}>
+      <DevVisualIcon name={item === 'chat' ? 'chatbubble-ellipses-outline' : 'person-outline'} size={21} color={item === current ? accent : '#74675d'} />
+      <Text style={{ color: item === current ? accent : '#74675d', fontSize: 12 }}>{item === 'chat' ? '聊天' : '我的'}</Text>
+    </Pressable>)}
+  </View>;
+}
 /** Explicit page-local storage, never a browser profile or a separate server account. */
 function createTemporaryStorage(): SyncStorage {
   const values = new Map<string, string>();
@@ -70,14 +86,16 @@ function createTemporaryStorage(): SyncStorage {
 export default function SyntheticDemoScreen() {
   const [temporary, setTemporary] = useState(false);
   const [temporaryStorage] = useState<SyncStorage>(createTemporaryStorage);
+  const [visualStorage, setVisualStorage] = useState<SyncStorage | null>(null);
   // Changing the key destroys every old draft, request controller and repository handle.
-  return <DemoWorkspace key={temporary ? 'temporary' : 'browser'} temporary={temporary}
-    temporaryStorage={temporaryStorage} onChangeSpace={setTemporary} />;
+  return <DemoWorkspace key={visualStorage ? 'visual' : temporary ? 'temporary' : 'browser'} temporary={Boolean(visualStorage) || temporary}
+    temporaryStorage={visualStorage ?? temporaryStorage} onChangeSpace={setTemporary} visual={Boolean(visualStorage)}
+    openVisual={() => setVisualStorage(createTemporaryStorage())} closeVisual={() => setVisualStorage(null)} />;
 }
 
 /** DEV only. Local journey state stays separate from explicit real chat transport. */
-function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
-  temporary: boolean; temporaryStorage: SyncStorage; onChangeSpace: (temporary: boolean) => void;
+function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, openVisual, closeVisual }: {
+  temporary: boolean; temporaryStorage: SyncStorage; onChangeSpace: (temporary: boolean) => void; visual: boolean; openVisual: () => void; closeVisual: () => void;
 }) {
   const router = useRouter();
   const repository = useRef<DemoRepository | null>(null);
@@ -98,7 +116,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
   const [enteredCode, setEnteredCode] = useState('');
   const [chatGeneration, setChatGeneration] = useState(0);
   // The temporary fixture survives only navigation within this mounted workspace.
-  const [chatExample, setChatExample] = useState<DevPatternExample | null>(null);
+  const [chatExample, setChatExample] = useState<DevPatternExample | null>(() => visual ? { kind: 'similar', followups: [] } : null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const accountSession = useRef<object>({});
   const practiceCard = useRef<PracticeCandidateCardHandle | null>(null);
@@ -127,7 +145,13 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
         throw new Error('此 DEV 演示仅支持网页浏览器的本地存储。当前环境不可用，不会连接真实聊天。');
       }
       const repo = temporary ? createDemoRepository(temporaryStorage, { allowPathExamples: true }) : createDemoRepository(window.localStorage);
-      const next = repo.snapshot();
+      let next = repo.snapshot();
+      if (visual && !next.session) {
+        repo.login(repo.requestCode(DEMO_NUMBER));
+        next = repo.snapshot();
+        if (next.session) repo.loadPathExamples(next.session);
+        next = repo.snapshot();
+      }
       repository.current = repo;
       setSnapshot(next);
     } catch (error) {
@@ -135,7 +159,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
       setSnapshot(null);
       setInitialError(errorText(error, '本地演示无法初始化。'));
     }
-  }, [invalidatePractice, temporary, temporaryStorage]);
+  }, [invalidatePractice, temporary, temporaryStorage, visual]);
   useEffect(() => {
     let active = true;
     mounted.current = true;
@@ -450,18 +474,52 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
     const usePathList = temporary && state.path.some(entry => entry.source === '来自虚构聊天示例');
     const focusedEntry = usePathList && pathEntryId ? dateOrder.find(entry => entry.entryId === pathEntryId) : undefined;
     const active = dateOrder.filter(entry => entry.linked);
+    if (visual && focusedEntry) {
+      const entry = focusedEntry;
+      const scope = { accountId: state.pattern.accountId, patternId: state.pattern.patternId };
+      return <View testID="path-inline" className="gap-4">
+        <DemoTop id="path-entry-back" title="路径记录" backLabel="返回路径列表" back={() => { changeDraft(null); setPathEntryId(null); }} />
+        <View className="gap-2 px-1">
+          <Text className="text-xl font-bold" style={{ color: soft.color }}>{entry.fact}</Text>
+          <Text className="text-sm text-stone-600">{new Date(entry.createdAt).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric' })} · {entry.source}</Text>
+        </View>
+        <View testID={`path-entry-${entry.entryId}`} className="gap-3">
+          <View className="gap-2 rounded-2xl border p-4" style={{ borderColor: soft.borderColor }}>
+            <View className="flex-row items-center gap-2"><DevVisualIcon name="leaf-outline" size={19} color="#50693e" /><Text className="text-base font-bold" style={{ color: soft.color }}>当时发生了什么</Text></View>
+            <Text className="text-base" style={{ color: soft.color }}>{entry.fact}</Text>
+          </View>
+          <View className="gap-2 rounded-2xl border p-4" style={{ borderColor: soft.borderColor }}>
+            <View className="flex-row items-center gap-2"><DevVisualIcon name="link-outline" size={19} color="#50693e" /><Text className="text-base font-bold" style={{ color: soft.color }}>可能的关联</Text></View>
+            <Text className="text-base" style={{ color: soft.color }}>{entry.explanation || '未补充'}</Text>
+            {!!entry.feeling && <Text className="text-sm text-stone-600">我的感受：{entry.feeling}</Text>}
+            {!entry.linked && <Text className="text-sm text-stone-600">已解除关联 · 原始事实仍保留</Text>}
+          </View>
+          <View className="flex-row gap-2">
+            <Pressable testID="path-edit" accessibilityRole="button" accessibilityLabel="编辑感受与解释" onPress={() => { if (currentView()) changeDraft({ kind: 'path', ...scope, entry, explanation: entry.explanation ?? '', feeling: entry.feeling ?? '' }); }} className="flex-1 flex-row items-center justify-center gap-1 rounded-xl px-2" style={{ minHeight: 44, backgroundColor: accent }}><DevVisualIcon name="create-outline" size={17} color="#fff" /><Text className="font-medium text-white">编辑记录</Text></Pressable>
+            {entry.linked && <Pressable testID="path-remove" accessibilityRole="button" accessibilityLabel="解除关联" onPress={() => { if (currentView()) changeDraft({ kind: 'unlink', ...scope, entry }); }} className="flex-1 flex-row items-center justify-center gap-1 rounded-xl border px-2" style={{ minHeight: 44, borderColor: accent }}><DevVisualIcon name="unlink-outline" size={17} color={accent} /><Text className="font-medium" style={{ color: accent }}>移除关联</Text></Pressable>}
+          </View>
+        </View>
+      </View>;
+    }
     return <View testID="path-inline" className="gap-4">
       <Text className="text-xl font-semibold text-stone-900">{focusedEntry ? '路径记录' : usePathList ? '这条模式的路径' : '我的路径'}</Text>
       {focusedEntry && <Button testID="path-entry-back" title="返回路径列表" secondary onPress={() => { changeDraft(null); setPathEntryId(null); }} />}
       {usePathList && !focusedEntry && <>
         {active.length === 0 && <Text className="text-stone-600">还没有关联的路径记录。</Text>}
-        {active.map(entry => <Pressable key={entry.entryId} accessibilityRole="button" testID={`path-open-${entry.entryId}`} onPress={() => { if (currentView()) { changeDraft(null); setPathEntryId(entry.entryId); } }} className="gap-2 rounded-xl border border-stone-200 bg-white p-4">
+        {active.map(entry => visual ? <View key={entry.entryId} className="flex-row gap-2">
+          <View className="items-center"><View className="mt-2 h-3 w-3 rounded-full" style={{ backgroundColor: '#789260' }} /><View className="w-px flex-1" style={{ backgroundColor: '#e8dccc' }} /></View>
+          <View className="flex-1 gap-1"><Text className="font-bold" style={{ color: soft.color }}>{new Date(entry.createdAt).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric' })}</Text>
+            <Pressable accessibilityRole="button" testID={`path-open-${entry.entryId}`} onPress={() => { if (currentView()) { changeDraft(null); setPathEntryId(entry.entryId); } }} className="flex-row items-center gap-2 rounded-2xl border p-3" style={{ borderColor: soft.borderColor, minHeight: 56 }}>
+              <DevVisualIcon name="document-text-outline" size={19} color="#796b5e" /><View className="flex-1 gap-1"><Text className="font-bold" style={{ color: soft.color }}>{entry.fact}</Text><Text className="text-xs text-stone-600">来自聊天</Text></View><DevVisualIcon name="chevron-forward" size={18} color="#74675d" />
+            </Pressable>
+          </View>
+        </View> : <Pressable key={entry.entryId} accessibilityRole="button" testID={`path-open-${entry.entryId}`} onPress={() => { if (currentView()) { changeDraft(null); setPathEntryId(entry.entryId); } }} className="gap-2 rounded-xl border border-stone-200 bg-white p-4">
           <Text className="text-sm text-green-800">{new Date(entry.createdAt).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric' })} · {entry.source}</Text>
           <Text className="font-semibold text-stone-900">{entry.fact} ›</Text>
         </Pressable>)}
         {dateOrder.some(entry => !entry.linked) && <Text className="text-sm text-stone-500">已解除关联的记录不再计入此路径；原始记录保留。</Text>}
       </>}
-      <Text className="text-sm text-stone-600">这里只显示这个模式已保存的事实与来源。解释和感受可以修正；解除关联不会删除原始事实。</Text>
+      {!visual && <Text className="text-sm text-stone-600">这里只显示这个模式已保存的事实与来源。解释和感受可以修正；解除关联不会删除原始事实。</Text>}
       {state.path.length === 0 && <Text className="text-stone-600">这个模式还没有保存的路径记录。</Text>}
       {(usePathList ? (focusedEntry ? [focusedEntry] : []) : dateOrder).map(entry => {
         const record = state.records.find(item => item.recordId === entry.recordId);
@@ -524,7 +582,16 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
         <Button testID="login" title="登录演示账号" onPress={() => write(repo => repo.login(enteredCode), '已进入虚构演示账号。')} />
       </>}
     </Card>;
-    if (page === 'chat') return <DevConversation temporaryTestSpace={temporary} example={chatExample} onExampleChange={temporary ? setChatExample : undefined} beforeSend={beforeChatSend} resetKey={chatGeneration} onConfirm={candidate} onDraftDiscard={discardChatDraft} onPracticeCandidate={receivePracticeCandidate} onPracticeInvalidate={invalidatePractice} footer={<>{renderPracticeCandidate()}{renderDraft()}</>} />;
+    if (page === 'chat') return <DevConversation temporaryTestSpace={temporary} example={chatExample} visualPreview={visual} onExampleChange={temporary ? setChatExample : undefined} beforeSend={beforeChatSend} resetKey={chatGeneration} onConfirm={candidate} onDraftDiscard={discardChatDraft} onPracticeCandidate={receivePracticeCandidate} onPracticeInvalidate={invalidatePractice} footer={<>{renderPracticeCandidate()}{renderDraft()}</>} />;
+    if (visual && page === 'me') return <>
+      <View className="flex-row items-center justify-between"><Text className="text-2xl font-bold" style={{ color: soft.color }}>我的</Text><Pressable accessibilityRole="button" accessibilityLabel="退出手机界面预览" onPress={closeVisual} style={{ minHeight: 44, justifyContent: 'center' }}><DevVisualIcon name="settings-outline" size={21} color={soft.color} /></Pressable></View>
+      <View className="flex-row items-center gap-3 py-2"><View className="rounded-full items-center justify-center" style={{ width: 54, height: 54, backgroundColor: '#f8e4d1' }}><DevVisualIcon name="paw-outline" size={26} color={accent} /></View>
+        <View><Text className="text-base font-bold" style={{ color: soft.color }}>情绪练习者</Text><Text style={{ color: '#74675d' }}>虚构演示账号</Text></View></View>
+      <Pressable testID="mode-open" accessibilityRole="button" accessibilityLabel="我的模式" onPress={() => navigate('patterns')} className="flex-row items-center gap-3 rounded-2xl border p-3" style={{ borderColor: soft.borderColor, minHeight: 64 }}>
+        <View className="rounded-full items-center justify-center" style={{ width: 36, height: 36, backgroundColor: '#edf0e5' }}><DevVisualIcon name="leaf-outline" size={20} color="#50693e" /></View>
+        <View className="flex-1"><Text className="text-base font-bold" style={{ color: soft.color }}>我的模式</Text><Text className="text-sm" style={{ color: '#74675d' }}>回看可能反复出现的经历</Text></View><DevVisualIcon name="chevron-forward" size={18} color="#74675d" />
+      </Pressable>
+    </>;
     if (page === 'me') return <>
       <Text className="text-2xl font-semibold text-stone-900">我的</Text>
       <Card><Text className="text-lg font-semibold text-stone-900">我的模式</Text><Text className="text-stone-600">查看自己确认的理解、各自的练习和路径。</Text>
@@ -537,14 +604,15 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
         }} /></Card>
     </>;
     if (page === 'patterns') return <View testID="patterns-list" className="gap-4">
+      {visual ? <><DemoTop id="patterns-back" title="我的模式" backLabel="返回我的" back={() => navigate('me')} /><Text className="text-sm text-stone-600">ⓘ 这些是待观察的线索，你可以随时修改。</Text></> : <>
       <Button testID="patterns-back" title="返回我的" secondary onPress={() => navigate('me')} />
       <Text className="text-2xl font-semibold text-stone-900">我的模式</Text>
-      <Text className="text-stone-600">选择一条，查看它的理解、练习和路径。这里只保留你明确保存的内容。</Text>
+      <Text className="text-stone-600">选择一条，查看它的理解、练习和路径。这里只保留你明确保存的内容。</Text></>}
       {temporary && list.status === 'ready' && list.data.length === 0 && snapshot.session && <Button testID="load-path-examples" title="加载两条虚构模式" secondary onPress={() => { const session = snapshot.session; if (session) write(repo => repo.loadPathExamples(session), '已加载虚构示例，仅本页可见。'); }} />}
       {list.status === 'error' ? <Card><Text className="text-red-800">模式列表未能加载：{list.error}</Text><Button testID="list-retry" title="重试读取列表" secondary onPress={retryList} /></Card>
         : list.status !== 'ready' ? <Text className="text-stone-600">正在读取模式…</Text>
           : list.data.length === 0 ? <Card testID="patterns-empty"><Text className="text-stone-700">还没有保存的发现。聊天无需逐轮确认；想留下某次发现时，可选择“保存这次发现”，编辑后明确保存。</Text><Button title="去聊天" onPress={() => navigate('chat')} /></Card>
-            : list.data.map(({ pattern: item, path }) => <Pressable key={item.patternId} testID={`pattern-open-${item.patternId}`} accessibilityRole="button" accessibilityLabel={`查看模式：${item.name}`}
+            : list.data.map(({ pattern: item, path }, i) => visual ? <Pressable key={item.patternId} testID={`pattern-open-${item.patternId}`} accessibilityRole="button" accessibilityLabel={`查看模式：${item.name}`} onPress={() => navigate('detail', item.patternId)} className="flex-row items-center gap-3 rounded-2xl border p-3" style={{ borderColor: soft.borderColor, minHeight: 76 }}><DevVisualIcon name={i === 0 ? 'people-outline' : 'laptop-outline'} size={22} color={i === 0 ? '#50693e' : accent} /><View className="flex-1 gap-2"><Text className="text-base font-bold" style={{ color: soft.color }}>{item.name}</Text><View className="flex-row flex-wrap items-center gap-2"><Text className="rounded-full px-2 py-1 text-xs" style={{ backgroundColor: '#edf0e5', color: '#425837' }}>{item.decision === 'uncertain' ? '待观察' : decisionLabels[item.decision]}</Text><Text className="text-sm text-stone-600">{path.filter(entry => entry.linked).length} 条路径记录</Text></View></View><DevVisualIcon name="chevron-forward" size={18} color="#74675d" /></Pressable> : <Pressable key={item.patternId} testID={`pattern-open-${item.patternId}`} accessibilityRole="button" accessibilityLabel={`查看模式：${item.name}`}
               onPress={() => navigate('detail', item.patternId)} className="rounded-2xl border border-stone-200 bg-white p-5 gap-2" style={{ minHeight: 80 }}>
               <View className="flex-row items-center gap-3"><Text className="flex-1 text-lg font-semibold text-orange-800">{item.name}</Text><Text className="text-xl text-orange-700">›</Text></View>
               <Text className="text-stone-700" numberOfLines={2}>{item.currentUnderstanding || '尚未填写当前理解'}</Text>
@@ -562,10 +630,10 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
       return <View testID="path-record-detail" className="gap-4">{renderPath(selected)}{renderDraft()}</View>;
     }
     if (page === 'detail') return <View testID="pattern-detail" className="gap-5">
-      <View className={compactJourney ? 'self-start' : ''}><Button testID="pattern-back" title="返回模式列表" secondary onPress={() => navigate('patterns')} /></View>
-      <View className="gap-2"><Text className="text-sm text-stone-600">模式详情</Text><Text className="text-2xl font-semibold text-orange-800">{pattern.name}</Text>
+      {visual ? <DemoTop id="pattern-back" title="模式详情" backLabel="返回模式列表" back={() => navigate('patterns')} /> : <View className={compactJourney ? 'self-start' : ''}><Button testID="pattern-back" title="返回模式列表" secondary onPress={() => navigate('patterns')} /></View>}
+      <View className="gap-2">{!visual && <Text className="text-sm text-stone-600">模式详情</Text>}<Text className={visual ? 'text-xl font-bold text-stone-900' : 'text-2xl font-semibold text-orange-800'}>{pattern.name}</Text>
         <Text className="text-sm text-stone-600">{pattern.decision === 'uncertain' && temporary && selected.path.some(entry => entry.source === '来自虚构聊天示例') ? '待观察' : decisionLabels[pattern.decision]} · {pattern.demoSource === 'dev-api-test' ? 'DEV 回复 · 用户保存' : '历史合成示例'} · 不是诊断</Text></View>
-      <Card><Text className="text-lg font-semibold text-stone-900">我的当前理解</Text>
+      <Card><Text className="text-lg font-semibold text-stone-900">{visual ? '当前理解' : '我的当前理解'}</Text>
         <Text testID="pattern-understanding-current" className="text-base text-stone-800">{!understandingExpanded && pattern.currentUnderstanding.length > 180 ? `${pattern.currentUnderstanding.slice(0, 180)}…` : pattern.currentUnderstanding || '尚未填写当前理解。'}</Text>
         {pattern.currentUnderstanding.length > 180 && <Button testID="understanding-toggle" title={understandingExpanded ? '收起理解' : '展开完整理解'} secondary onPress={() => { if (currentView()) setUnderstandingExpanded(value => !value); }} />}
         <Button testID="pattern-edit" title="编辑理解与重新判断" secondary onPress={() => { if (currentView()) changeDraft({ kind: 'mode', ...scope, name: pattern.name, understanding: pattern.currentUnderstanding, decision: pattern.decision, decisionExplicit: false, version: pattern.version }); }} />
@@ -622,16 +690,17 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace }: {
   }
 
   return <Screen backgroundColor="#fafaf9" statusBarStyle="dark">
-    <View className="flex-1 bg-stone-50">
-      {compactJourney ? <View className="border-b border-stone-200 bg-stone-50 px-5 py-2"><Text className="text-xs text-stone-600">DEV · 虚构示例 · 刷新重置</Text></View> : <View className="border-b border-orange-200 bg-orange-50 px-5 py-3"><Text className="font-semibold text-orange-900">DEV · 真实聊天与本地体验流程</Text>
+    <View className="flex-1 bg-stone-50" testID={visual ? "visual-demo" : undefined} style={visual ? { width: "100%", maxWidth: 430, alignSelf: "center", backgroundColor: soft.backgroundColor } : undefined}>
+      {visual ? <View className="flex-row items-center justify-between px-4" style={{ minHeight: 32 }}><Text className="text-xs text-stone-600">DEV · 纯本地虚构示例</Text><Pressable accessibilityRole="button" testID="close-visual-demo" accessibilityLabel="退出预览" onPress={closeVisual} className="justify-center px-2" style={{ minHeight: 32 }}><Text className="text-xs" style={{ color: accent }}>退出预览</Text></Pressable></View> : compactJourney ? <View className="border-b border-stone-200 bg-stone-50 px-5 py-2"><Text className="text-xs text-stone-600">DEV · 虚构示例 · 刷新重置</Text></View> : <View className="border-b border-orange-200 bg-orange-50 px-5 py-3"><Text className="font-semibold text-orange-900">DEV · 真实聊天与本地体验流程</Text>
         <Text className="text-xs text-orange-900">{temporary ? '本页临时测试空间 · 模式、练习和路径仅存于本页内存，刷新后不保留。' : '原浏览器空间 · 模式、练习和路径保存在本浏览器。'}虚构账号，无短信；聊天仅在点击发送后调用现有 DEV API。</Text>
+        <Button testID="open-visual-demo" title="预览手机界面（仅虚构示例）" onPress={openVisual} />
         <Button testID="return-live-chat" title="返回原聊天与历史" secondary onPress={() => { if (currentView()) { navigate('chat'); router.replace('/'); } }} />
       </View>}
       {notice && <View accessibilityLiveRegion="polite" className={`rounded-xl p-4 ${notice.kind === 'error' ? 'bg-red-50' : 'bg-green-50'}`}><Text className={notice.kind === 'error' ? 'text-red-800' : 'text-green-800'}>{notice.text}</Text></View>}
-      {signedIn && page === 'chat' && !initialError ? renderBody() : <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 16, maxWidth: 720, width: '100%', alignSelf: 'center', paddingBottom: 32 }}>
+      {signedIn && page === 'chat' && !initialError ? renderBody() : <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: visual ? 16 : 20, gap: visual ? 14 : 16, maxWidth: 720, width: '100%', alignSelf: 'center', paddingBottom: 32 }}>
         {renderBody()}
       </ScrollView>}
-      {(!compactJourney || page === 'chat' || page === 'me') && <View className={compactJourney ? 'mx-auto w-full max-w-lg flex-row gap-4 border-t border-stone-200 bg-white px-5 py-1' : 'flex-row border-t border-stone-200 bg-white px-5 py-3 gap-4'}>
+      {visual ? (page === 'chat' || page === 'me') && <DemoTabs current={page} change={navigate} /> : (!compactJourney || page === 'chat' || page === 'me') && <View className={compactJourney ? 'mx-auto w-full max-w-lg flex-row gap-4 border-t border-stone-200 bg-white px-5 py-1' : 'flex-row border-t border-stone-200 bg-white px-5 py-3 gap-4'}>
         <View className="flex-1"><Button testID="nav-chat" title="聊天" green={!compactJourney} secondary={page !== 'chat'} onPress={() => navigate('chat')} /></View>
         <View className="flex-1"><Button testID="nav-me" title="我的" green={!compactJourney} secondary={page === 'chat'} onPress={() => navigate('me')} /></View>
       </View>}
