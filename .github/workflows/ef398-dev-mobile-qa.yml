@@ -34,7 +34,7 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/browserqa/node_modules/playwright
           QA_OUTPUT: ${{ runner.temp }}/ef398-viewport
-          EXPECTED_DEV_SHA: e280a06a05c57c6e3a7a5aced404a213d47816ba
+          EXPECTED_DEV_SHA: c588069a80b52ba06bdb9dbdc2ddd9147d37d3b3
         run: node scripts/qa/ef398-dev-mobile.cjs && cat "$QA_OUTPUT/viewport-report.json"
       - name: Retain screenshots of fictional preview for review
         if: success()
