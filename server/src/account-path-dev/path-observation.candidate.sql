@@ -27,9 +27,7 @@ CREATE TABLE ef_quiz_account_dev.chat_path_continuation (
   account_id uuid NOT NULL REFERENCES ef_quiz_account_dev.account(id) ON DELETE CASCADE,
   request_id uuid NOT NULL,
   path_id uuid NOT NULL REFERENCES ef_quiz_account_dev.chat_path_observation(id) ON DELETE CASCADE,
-  payload_digest text NOT NULL CHECK (payload_digest ~ '^[a-f0-9]{64}
-COMMIT;
-),
+  payload_digest text NOT NULL CHECK (payload_digest ~ '^[a-f0-9]{64}$'),
   revision integer NOT NULL CHECK (revision>0),
   PRIMARY KEY (account_id,request_id)
 );
