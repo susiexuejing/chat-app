@@ -7,6 +7,7 @@ import cors from 'cors';
 import crypto from 'crypto';
 import * as path from 'path';
 import * as fs from 'fs';
+import { admitDevLiveResponseQa } from './devLiveResponseQa';
 import { recognizeEmotion, recognizeEvent } from './flows/recognizer';
 import type { EmotionTag, EventTag } from './flows/frontFlows';
 import { detectUserState, extractKeywords } from './flows/stateDetector';
@@ -1280,6 +1281,10 @@ async function handleChatStart(req: express.Request, res: express.Response, isDe
       if (!begun.ok) {
         if (begun.pending) res.setHeader('X-Dev-Retry-State', 'pending');
         return res.status(begun.status).json({ error: 'dev_conversation_unavailable' });
+      }
+      if (req.body.liveResponseQa === true && !admitDevLiveResponseQa(req.body, receivedAt)) {
+        devConversations.end(authenticated.session.id, requestId);
+        return res.status(404).json({ error: 'resource_not_found' });
       }
       devConversation = begun.conversation;
       devReplay = begun.replay;

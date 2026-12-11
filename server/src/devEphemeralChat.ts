@@ -27,7 +27,9 @@ export function isFreshDevRequestId(requestId: unknown, now: number): boolean {
 export function isValidDevEphemeralRequest(body: unknown, recoveryNegotiated = false): boolean {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
   const input = body as Record<string, unknown>;
-  const allowed = ['requestMode', 'roleId', 'message', 'requestId', 'devConversationId', 'afterRequestId'];
+  const allowed = ['requestMode', 'roleId', 'message', 'requestId', 'devConversationId', 'afterRequestId', 'liveResponseQa'];
+  if (Object.hasOwn(input, 'liveResponseQa') && (input.liveResponseQa!==true
+    || ['devConversationId','afterRequestId','retryOfRequestId'].some(key=>Object.hasOwn(input,key)))) return false;
   if (recoveryNegotiated) allowed.push('retryOfRequestId');
   const isRetry = Object.hasOwn(input, 'retryOfRequestId');
   if (isRetry && (!recoveryNegotiated || !safeId(input.retryOfRequestId)

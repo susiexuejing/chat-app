@@ -108,7 +108,7 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
       if (controller.current === instance) { setDiagnosticArmed(false); setDiagnostic(null); setPresentation('unavailable'); }
     }, onResult: result => {
       if (controller.current === instance && diagnosticAllowed) setDiagnostic(result);
-    } });
+    } }, livePreview);
     controller.current = instance;
     void Promise.resolve().then(() => {
       if (controller.current !== instance) return;

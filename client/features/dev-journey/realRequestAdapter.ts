@@ -21,7 +21,7 @@ function assertAllowed(signal: AbortSignal) {
 }
 
 /** Uses only the existing authenticated helpers. Never reads/persists chat history. */
-export function createDevRealRequestTransport(): DevRealRequestTransport {
+export function createDevRealRequestTransport(liveResponseQa = false): DevRealRequestTransport {
   return {
     start: async (input, signal) => {
       assertAllowed(signal);
@@ -46,6 +46,7 @@ export function createDevRealRequestTransport(): DevRealRequestTransport {
         process.env.EXPO_PUBLIC_DEV_PRACTICE_V2 === '1' ? 'dev-reply-practice-v2' : 'dev-reply-practice-v1',
         { contract: 'dev-manual-retry-v1', ...(input.retryOfRequestId ? { retryOfRequestId: input.retryOfRequestId } : {}) },
         input.candidateDiagnostic === true,
+        liveResponseQa,
       );
       assertAllowed(signal);
       if (result.requestMode !== 'dev-ephemeral-v1') throw new Error('dev_isolation_not_confirmed');
@@ -131,13 +132,13 @@ export function createDevRealRequestTransport(): DevRealRequestTransport {
 }
 
 /** Construction/subscription never initiates authentication or any request. */
-export function createDevRealRequestControllerForRuntime(diagnostics?: { allow: boolean; onExpiry?: () => void; onResult: Parameters<typeof createDevRealRequestController>[0]['onCandidateDiagnostic'] }): DevRealRequestController {
+export function createDevRealRequestControllerForRuntime(diagnostics?: { allow: boolean; onExpiry?: () => void; onResult: Parameters<typeof createDevRealRequestController>[0]['onCandidateDiagnostic'] }, liveResponseQa = false): DevRealRequestController {
   return createDevRealRequestController({
     enabled: process.env.EXPO_PUBLIC_APP_ENV === 'DEV',
     allowCandidateDiagnostics: process.env.EXPO_PUBLIC_APP_ENV === 'DEV' && diagnostics?.allow === true,
     onCandidateDiagnostic: diagnostics?.onResult,
     onCandidateDiagnosticExpiry: diagnostics?.onExpiry,
-    transport: createDevRealRequestTransport(),
+    transport: createDevRealRequestTransport(liveResponseQa),
     createRequestId: () => `${Date.now()}_${Crypto.randomUUID()}`,
   });
 }
