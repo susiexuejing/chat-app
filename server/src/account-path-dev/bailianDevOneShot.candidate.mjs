@@ -1,5 +1,6 @@
 // CLI only: a single fixed DEV provider request, not a service or route.
 import {readFile,lstat,readlink,open} from 'node:fs/promises';
+import {constants} from 'node:fs';
 import {createRequire} from 'node:module';
 import {BAILIAN_DEV_FIXTURE,createBailianDevFixtureCompletion} from './bailianDevCompletion.candidate.mjs';
 
@@ -33,12 +34,29 @@ try {
   stage='dev-marker';
   if (env.get('NODE_ENV')!=='development') throw 0;
   stage='config-file';
-  const file=root+'/.env';
-  const stat=await lstat(file);
-  if (!stat.isFile()||stat.isSymbolicLink()||stat.size>65536) throw 0;
-  const parsed=createRequire(root+'/package.json')('dotenv').parse(await readFile(file));
+  // The verified DEV file is larger than 64 KiB. Read a bounded regular
+  // file without following links; retain only settings needed for this request.
+  const fd=await open(root+'/.env',constants.O_RDONLY|constants.O_NOFOLLOW);
+  const configured=new Map();
+  try {
+    const cap=262144;
+    const stat=await fd.stat();
+    if (!stat.isFile()||stat.size>cap) throw 0;
+    const buffer=Buffer.alloc(cap+1);
+    try {
+      let size=0;
+      while (size<buffer.length) {
+        const r=await fd.read(buffer,size,buffer.length-size,size);
+        if (!r.bytesRead) break;
+        size+=r.bytesRead;
+      }
+      if (size>cap) throw 0;
+      const parsed=createRequire(root+'/package.json')('dotenv').parse(buffer.subarray(0,size));
+      for (const key of keys) if (Object.hasOwn(parsed,key)) configured.set(key,parsed[key]);
+    } finally {buffer.fill(0);}
+  } finally {await fd.close();}
   stage='provider-settings';
-  const setting=k=>env.has(k)?env.get(k):parsed[k];
+  const setting=k=>env.has(k)?env.get(k):configured.get(k);
   if ((setting('DASHSCOPE_BASE_URL')||base)!==base||(setting('MODEL_DEEP')||'qwen3.6-plus')!=='qwen3.6-plus') throw 0;
   const apiKey=setting('DASHSCOPE_API_KEY')||setting('DASHSCOPE_API_KEY_LIGHT');
   if (!apiKey?.trim()) throw 0;
