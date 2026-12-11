@@ -1,4 +1,5 @@
 'use strict';
+/* global exports */
 // Proposed browser client. The existing DEV rehearsal does not import this module yet.
 const ORIGIN='https://dev.douhaoyu.cn';
 const BASE='/ceshi/api/auth/v1/chat-path';

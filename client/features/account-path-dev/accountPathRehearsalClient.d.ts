@@ -11,6 +11,8 @@ export function createAccountPathRehearsalClient(options:{
   enabled:boolean;environment:string;origin:string;request:(path:string,options:RequestInit)=>Promise<Response>;
 }): {
   list(signal?:AbortSignal):Promise<{status:'signed-in';records:AccountPathRow[]}|Failure>;
+  editNote(input:{id:string;revision:number;note:string},signal?:AbortSignal):Promise<{status:'updated';revision:number}|Failure>;
+  unlink(input:{id:string;revision:number},signal?:AbortSignal):Promise<{status:'unlinked';revision:number}|Failure>;
 };
 
 export function createBrowserAccountPathRehearsal(options:{enabled:boolean;environment?:string;browser?:Window}):

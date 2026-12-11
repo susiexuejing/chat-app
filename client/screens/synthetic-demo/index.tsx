@@ -116,28 +116,69 @@ function AccountPathPanel({back}: {back: () => void}) {
   const [rows,setRows]=useState<readonly AccountPathRow[]>([]);
   const [selected,setSelected]=useState<AccountPathRow|null>(null);
   const [status,setStatus]=useState('idle');
+  const [draft,setDraft]=useState<string|null>(null);
+  const [askUnlink,setAskUnlink]=useState(false);
+  const [notice,setNotice]=useState('');
+  const [saving,setSaving]=useState(false);
   const active=useRef<AbortController|null>(null);
+  const pick=(row:AccountPathRow|null)=>{setSelected(row);setDraft(null);setAskUnlink(false);setNotice('');};
   useEffect(()=>()=>{active.current?.abort();},[]);
   async function load() {
     if (typeof window==='undefined'||process.env.EXPO_PUBLIC_APP_ENV!=='DEV') return;
     active.current?.abort();
     const request=new AbortController();
     active.current=request;
-    setSelected(null); setRows([]); setStatus('loading');
+    pick(null); setRows([]); setStatus('loading');
     const client=createBrowserAccountPathRehearsal({enabled:true,environment:process.env.EXPO_PUBLIC_APP_ENV,browser:window});
     const result=await client.list(request.signal);
     if (request.signal.aborted||active.current!==request) return;
     if(result.status==='signed-in') setRows(result.records);
     setStatus(result.status);
   }
+  async function save(which:'note'|'unlink') {
+    const row=selected;
+    if (saving||!row||typeof window==='undefined'||process.env.EXPO_PUBLIC_APP_ENV!=='DEV'
+      ||(which==='note'&&draft===null)||(which==='unlink'&&(row.unlinked||!askUnlink))) return;
+    active.current?.abort();
+    const request=new AbortController();
+    active.current=request;
+    setSaving(true); setNotice('');
+    const client=createBrowserAccountPathRehearsal({enabled:true,environment:process.env.EXPO_PUBLIC_APP_ENV,browser:window});
+    const key={id:row.id,revision:row.revision};
+    const result=which==='note'?await client.editNote({...key,note:draft??''},request.signal):await client.unlink(key,request.signal);
+    if (request.signal.aborted||active.current!==request) return;
+    setSaving(false);
+    if(result.status==='updated'||result.status==='unlinked') {
+      const revised={...row,revision:result.revision,note:result.status==='updated'?(draft??'').trim():row.note,
+        unlinked:row.unlinked||result.status==='unlinked'};
+      setRows(current=>current.map(r=>r.id===row.id?revised:r));
+      pick(revised);
+      setNotice(result.status==='updated'?'已保存你的理解。':'已取消关联，原记录仍保留。');
+    } else if(result.status==='login-required'||result.status==='not-available'||result.status==='not-permitted') {
+      pick(null);setRows([]);setStatus(result.status);
+    } else {
+      setNotice(result.status==='not-current'?'记录有更新，未覆盖。请返回路径列表重新读取。':'操作未完成，没有自动重试。');
+    }
+  }
   if(selected) return <>
-    <DemoTop id="account-qa-path-back" title="路径记录" backLabel="返回路径列表" back={()=>setSelected(null)} />
+    <DemoTop id="account-qa-path-back" title="路径记录" backLabel="返回路径列表" back={()=>{if(!saving)pick(null);}} />
     <Card>
       <Text className="font-semibold text-stone-900">发生了什么</Text><Text>{selected.summary.event}</Text>
       <Text className="font-semibold text-stone-900">我的回应</Text><Text>{selected.summary.response}</Text>
       {selected.summary.followThrough!==null&&<><Text className="font-semibold text-stone-900">后来我试了什么</Text><Text>{selected.summary.followThrough}</Text></>}
       {!!selected.note&&<><Text className="font-semibold text-stone-900">我的理解</Text><Text>{selected.note}</Text></>}
       {selected.unlinked&&<Text>已取消关联，记录仍保留。</Text>}
+      {draft===null?<Button testID="account-qa-edit" title="编辑我的理解" secondary disabled={saving||askUnlink} onPress={()=>setDraft(selected.note)} />:<>
+        <Field testID="account-qa-note" label="我的理解" value={draft} onChange={value=>{if(!saving)setDraft(value);}} multiline maxLength={500} />
+        <Button testID="account-qa-note-save" title="保存" disabled={saving} onPress={()=>void save('note')} />
+        <Button title="取消编辑" secondary disabled={saving} onPress={()=>setDraft(null)} />
+      </>}
+      {!selected.unlinked&&draft===null&&!askUnlink&&<Button testID="account-qa-unlink" title="取消关联" secondary disabled={saving} onPress={()=>setAskUnlink(true)} />}
+      {askUnlink&&<><Text>只取消这条记录与模式的关联，不删除记录。</Text>
+        <Button testID="account-qa-unlink-confirm" title="确认取消关联" disabled={saving} onPress={()=>void save('unlink')} />
+        <Button title="返回" secondary disabled={saving} onPress={()=>setAskUnlink(false)} />
+      </>}
+      {notice!==''&&<Text accessibilityLiveRegion="polite">{notice}</Text>}
     </Card>
   </>;
   return <>
@@ -146,11 +187,11 @@ function AccountPathPanel({back}: {back: () => void}) {
     <Button testID="account-qa-load" title="读取测试账号路径" secondary disabled={status==='loading'} onPress={()=>void load()} />
     {status==='loading'&&<Text>正在读取…</Text>}
     {status==='login-required'&&<Text>请先用现有的手机号登录入口登录 DEV 测试账号，再回来读取。</Text>}
-    {status==='not-available'&&<Text>当前未开启账号路径演练，或此账号不在测试范围内。</Text>}
+    {(status==='not-available'||status==='not-permitted')&&<Text>当前未开启账号路径演练，或此账号不在测试范围内。</Text>}
     {status==='try-again'&&<Text>暂时无法读取。没有用演示数据替代，你可以重试。</Text>}
     {status==='signed-in'&&<Card><Text className="font-semibold text-stone-900">待观察 · 路径记录</Text>
       {rows.length===0&&<Text>还没有记录。</Text>}
-      {rows.map(row=><Button key={row.id} testID="account-qa-path-entry" title={row.summary.event} secondary onPress={()=>setSelected(row)} />)}
+      {rows.map(row=><Button key={row.id} testID="account-qa-path-entry" title={row.summary.event} secondary onPress={()=>pick(row)} />)}
     </Card>}
   </>;
 }
