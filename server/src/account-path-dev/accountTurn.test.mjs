@@ -67,3 +67,27 @@ test('an observation with raw data inside the summary is never sent to storage',
   assert.equal((await unsafe.send(auth,request)).hint,null);
   assert.deepEqual(unsafe.calls,[['reserve',auth,requestId]]);
 });
+
+test('confirmed continuation updates one record, does not create a new event or show a hint',async()=>{
+  const continuation=async()=>({reply:'你后来问清楚了是谁负责。',observation:{
+    patternKey:FIRST_PATTERN,evidence,relation:'same-event',
+    summary:{...summary,followThrough:'asked-about-ownership'},
+  }});
+  const updates=[];
+  const a=make({generate:continuation,resolveContinuation:async()=>null,store:{
+    recordObservation:async()=>assert.fail('do not create an event'),
+    continueObservation:async()=>assert.fail('do not update an ambiguous event'),
+  }});
+  assert.equal((await a.send(auth,request)).hint,null);
+  const b=make({generate:continuation,resolveContinuation:async(owner,payload)=>{
+    assert.equal(owner,auth);
+    assert.equal(payload.requestId,requestId);
+    assert.equal(Object.hasOwn(payload,'text'),false);
+    return {id:priorId,revision:2};
+  },store:{
+    recordObservation:async()=>assert.fail('do not create an event'),
+    continueObservation:async(owner,input)=>(updates.push([owner,input]),{status:'updated'}),
+  }});
+  assert.equal((await b.send(auth,request)).hint,null);
+  assert.deepEqual(updates,[[auth,{requestId,id:priorId,revision:2,summary:{...summary,followThrough:'asked-about-ownership'}}]]);
+});
