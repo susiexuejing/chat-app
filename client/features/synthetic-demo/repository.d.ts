@@ -36,7 +36,7 @@ export interface DemoRepository {
  /** Explicitly creates a new, locally confirmed synthetic pattern. Never edits an existing one. */
  loadPathExamples(accountId: string, variant?: 'visual'): Snapshot;
  /** Exact fictional prompts only; never writes caller text to the path. */
- rehearsePathTurn(accountId: string, input: string): { snapshot: Snapshot; reply: string; similar: boolean };
+ rehearsePathTurn(accountId: string, input: string, capture?: boolean): { snapshot: Snapshot; reply: string; similar: boolean };
  createPattern(accountId: string, text: string): Snapshot;
  /** Local confirmation only; this does not attest an upstream provider/model. Creation requires version 0 and no patternId; correction requires the selected patternId and its current version. */
  confirmDevUnderstanding(accountId: string, payload: DevUnderstandingOrigin & { text: string; relation: 'create-new' | 'correct-current' }, expectedVersion: number, patternId?: string): Snapshot;

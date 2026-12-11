@@ -218,14 +218,14 @@ function createDemoRepository(storage, { now = () => Date.now(), random = () => 
       entry(s,'event','evt-1',{fact:'用户明确保存了一条合成理解。',source:'用户确认保存'},at);
       return write(d);
     },
-    rehearsePathTurn(accountId, input) {
+    rehearsePathTurn(accountId, input, capture = true) {
       requireThat(allowPathRehearsal, '仅临时虚构排练可使用此功能。');
       const d = authorized(accountId);
       const [reply, cue] = REHEARSAL_TURNS.get(typeof input === 'string' ? input.trim() : '') ?? [
         '这是虚构排练，没有分析或保存这条消息。可以用示例体验路径记录。', null,
       ];
       const done = (snapshot = view(d), similar = false) => ({snapshot, reply, similar});
-      if (!cue) return done();
+      if (!cue || capture !== true) return done();
       let current = d.patterns.find(item => item.path.some(event => event.source === REHEARSAL_SOURCE));
       const episode = cue === 'follow' ? 'meeting' : cue;
       const prior = current?.path.find(event => event.source === REHEARSAL_SOURCE && event.fact === REHEARSAL_FACTS[episode]);
