@@ -59,6 +59,9 @@ async function main() {
     await ctx.route('**/*', async route => {
       const req = route.request(), url = new URL(req.url());
       const reply = (status, json) => route.fulfill({ status, json });
+      if (url.origin === origin && url.pathname === '/demo' && url.search === '?preview=chat' && req.method() === 'GET' && req.resourceType() === 'document') {
+        return route.fulfill({ status: 200, contentType: 'text/html', body: '<main>Chat return target (fixture only)</main>' });
+      }
       if (url.origin !== origin || !url.pathname.startsWith(prefix)) {
         unexpected.push([req.method(), url.origin, url.pathname]); return route.abort();
       }
@@ -349,6 +352,19 @@ async function main() {
     }
     assert.equal(kindnessWrites.length,2);
     assert.equal(kindnessByAccount.get(testPhone).length,1);
+    phase = 'chat-entry-return';
+    signedIn = null; challenge = null; requests.length = 0;
+    const reportCount = reports.size;
+    await p.goto(origin + prefix + 'login/?entry=chat');
+    await p.getByTestId('chat-entry-login').waitFor();
+    await p.getByRole('button',{name:'返回聊天',exact:true}).click();
+    await p.waitForURL(origin + '/demo?preview=chat');
+    assert.deepEqual(requests,[]);
+    await p.goto(origin + prefix + 'login/?entry=chat');
+    await login();
+    await p.waitForURL(origin + '/demo?preview=chat');
+    assert.deepEqual(requests,['POST challenge','POST verify']);
+    assert.equal(reports.size,reportCount);
     assert.deepEqual(unexpected,[]);
     assert.deepEqual(errors,[]);
     console.log('Public client browser contract: PASS; standalone registration/login without a quiz write, 93 mixed choices, EI tie, four interpretations retained on same-account readback; five-question save retry recovers one report without another SMS, then same-account history works, a different account sees an empty history, and browser restoration hides report/history with a read-only reopening path; no DEV/real SMS/backend tested.');
