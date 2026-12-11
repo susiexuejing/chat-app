@@ -4,7 +4,8 @@ import {createFixtureAdmission,createOptedInFixtureResolver} from './fixtureAdmi
 import {composeQuizAndPath} from './accountDispatch.candidate.mjs';
 import {createDevAccountTurn} from './accountTurn.mjs';
 import {createDevPathTransport} from './pathTransport.mjs';
-import {readFile,lstat,realpath,mkdtemp,rm} from 'node:fs/promises';
+import {createOperatorWindowReader,createPrivateWindowClaim,createStandingFixtureReservation} from './standingFixtureReservation.candidate.mjs';
+import {readFile,lstat,realpath,mkdtemp,rm,writeFile,mkdir} from 'node:fs/promises';
 import {createServer,request} from 'node:http';
 import {once} from 'node:events';
 import {createDevPathStore,FIRST_PATTERN} from './pathStore.mjs';
@@ -157,7 +158,7 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       const dispatchPath=createDevPathTransport({enabled:true,store,authorizeFixtureAccount:isSyntheticAccount,syntheticTurn:{
         enabled:true,environment:'DEV',isSyntheticAccount,send,
       },resolveExistingSession:async cookie=>fixtureSessions.get(cookie)??null});
-      const dispatch=composeQuizAndPath({enablePath:true,enableSyntheticTurn:true,dispatchPath,
+      let dispatch=composeQuizAndPath({enablePath:true,enableSyntheticTurn:true,dispatchPath,
         dispatchQuiz:async()=>({http:200,body:{status:'legacy-quiz'}})});
       const turnReq=(n,text,cookie=headers.cookie)=>({method:'POST',path:url+'/rehearse',headers:{...headers,cookie},
         rawBody:JSON.stringify({requestId:idFor(n),text,consent:true})});
@@ -246,6 +247,56 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       assert.equal(await resolveFixture(activeDemo),null);
       assert.equal((await overSocket({method:'GET',path:url,headers:{...headers,cookie:secondCookie}})).http,404);
       assert.equal((await store.listPaths(activeDemo)).records.length,2); // Ending access does not delete history.
+
+      // Fresh fixture, existing private HTTP harness, no provider, no real account.
+      const boundedOwner='84be0c7a-e643-4c8e-8e32-f9cd3808ed3d';
+      const armedId='84be0c7a-e643-4c8e-8e32-f9cd3808ed3e';
+      const boundedCookie='ef399_fixture=bounded', afterCookie='ef399_fixture=after';
+      await db.query('INSERT INTO ef_quiz_account_dev.account VALUES ($1)',[boundedOwner]);
+      const boundedAuth=await session('7','8',boundedOwner);
+      fixtureSessions.set(boundedCookie,boundedAuth);
+      await db.query("INSERT INTO ef_quiz_account_dev.chat_path_fixture_account VALUES ($1,now()+interval '5 min')",[boundedOwner]);
+      const arm=wireDir+'/test-arm', claims=wireDir+'/test-claims';
+      await mkdir(claims,{mode:0o700});
+      const readArm=createOperatorWindowReader(arm,{operatorUid:process.getuid()});
+      let boundedGenerated=0;
+      function buildBounded() {
+        const reserve=createStandingFixtureReservation({enabled:true,environment:'DEV',
+          readArmedWindow:readArm,resolveEligibleFixture:resolveFixture,claim:createPrivateWindowClaim(claims)});
+        const send=createDevAccountTurn({enabled:true,store,reserve,compare:async()=>null,generate:async text=>{
+          boundedGenerated++;
+          assert.equal(text,meet);
+          return {reply:'固定验收回复。',observation:{patternKey:FIRST_PATTERN,summary:event,relation:'new-cue',evidence:text}};
+        }});
+        const dispatchPath=createDevPathTransport({enabled:true,store,authorizeFixtureAccount:isSyntheticAccount,
+          resolveExistingSession:async cookie=>fixtureSessions.get(cookie)??null,
+          syntheticTurn:{enabled:true,environment:'DEV',isSyntheticAccount,send}});
+        return composeQuizAndPath({enablePath:true,enableSyntheticTurn:true,dispatchPath,
+          dispatchQuiz:async()=>({http:200,body:{status:'legacy-quiz'}})});
+      }
+      dispatch=buildBounded();
+      const getFor=cookie=>overSocket({method:'GET',path:url,headers:{...headers,cookie}});
+      assert.deepEqual((await getFor(boundedCookie)).body.records,[]);
+      assert.equal((await overSocket(turnReq(20,meet,boundedCookie))).http,409); // neither armed nor opted in
+      await writeFile(arm,[armedId,boundedOwner,String(Date.now()+60_000)].join(' ')+'\n',{mode:0o600,flag:'wx'});
+      assert.equal((await overSocket(turnReq(21,meet,boundedCookie))).http,409); // arm never replaces opt-in
+      assert.equal(boundedGenerated,0);
+      await db.query('INSERT INTO ef_quiz_account_dev.chat_path_preference VALUES ($1,true)',[boundedOwner]);
+      assert.equal((await overSocket(turnReq(22,meet,boundedCookie))).http,200);
+      const [createdRecord]= (await getFor(boundedCookie)).body.records;
+      assert.ok(createdRecord?.id);
+      assert.equal((await getFor(boundedCookie)).body.records.length,1);
+      dispatch=buildBounded(); // same receipt storage, new runtime
+      assert.equal((await overSocket(turnReq(23,meet,boundedCookie))).body.status,'already-attempted');
+      const reauth=await session('7','6',boundedOwner);
+      fixtureSessions.delete(boundedCookie);
+      fixtureSessions.set(afterCookie,reauth);
+      assert.equal((await getFor(boundedCookie)).http,401);
+      assert.equal((await overSocket(turnReq(24,meet,afterCookie))).body.status,'already-attempted');
+      assert.deepEqual((await getFor(afterCookie)).body.records.map(row=>row.id),[createdRecord.id]);
+      assert.equal(boundedGenerated,1);
+      console.log('EF399_BOUNDED_PRIVATE_HTTP_PATH_READBACK_PASS');
+
 
     } finally { await db.end(); }
   });
