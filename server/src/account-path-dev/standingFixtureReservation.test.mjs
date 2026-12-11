@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,readdirSync,readFileSync,rmSync,mkdirSync,symlinkSync} from 'node:fs';
+import {mkdtempSync,readdirSync,readFileSync,rmSync,mkdirSync,symlinkSync,writeFileSync,chmodSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {createPrivateWindowClaim,createStandingFixtureReservation} from './standingFixtureReservation.candidate.mjs';
+import {createPrivateWindowClaim,createStandingFixtureReservation,createOperatorWindowReader} from './standingFixtureReservation.candidate.mjs';
 
 const windowId='84be0c7a-e643-4c8e-8e32-f9cd3808ed3a';
 const fixtureId='84be0c7a-e643-4c8e-8e32-f9cd3808ed3b';
@@ -43,7 +43,32 @@ test('a claim is unavailable in nonprivate, missing or symlinked directories',()
   const root=mkdtempSync(join(tmpdir(),'ef399-budget-qa.'));
   try{
     mkdirSync(join(root,'public'),{mode:0o755});
+    chmodSync(join(root,'public'),0o755);
     symlinkSync(root,join(root,'link'));
     for(const name of ['public','link','missing']) assert.equal(createPrivateWindowClaim(join(root,name))(windowId),'unavailable');
+  }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+test('armed window is strict, operator-owned and never follows a symlink',()=>{
+  const root=mkdtempSync(join(tmpdir(),'ef399-arm-qa.'));
+  try{
+    const path=join(root,'armed'),deadline=1800000000000;
+    const body=windowId+' '+fixtureId+' '+deadline+'\n';
+    const options={operatorUid:process.getuid()};
+    const read=createOperatorWindowReader(path,options);
+    assert.equal(read(),null);
+    writeFileSync(path,body,{mode:0o600});
+    assert.deepEqual(read(),{id:windowId,fixtureId,until:deadline});
+    assert.equal(createOperatorWindowReader(path,{operatorUid:options.operatorUid+1})(),null);
+    symlinkSync(path,join(root,'link'));
+    assert.equal(createOperatorWindowReader(join(root,'link'),options)(),null);
+    chmodSync(path,0o622);
+    assert.equal(read(),null);
+    chmodSync(path,0o600);
+    writeFileSync(path,body.replace('1800000000000','180000000000x'));
+    assert.equal(read(),null);
+    writeFileSync(path,body);
+    chmodSync(root,0o722);
+    assert.equal(read(),null);
   }finally{rmSync(root,{recursive:true,force:true});}
 });

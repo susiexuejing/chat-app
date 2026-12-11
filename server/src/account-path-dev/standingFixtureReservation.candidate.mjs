@@ -1,10 +1,34 @@
 // EF-399 candidate only. No active route, operator arming, database grant, or provider.
-import {closeSync,openSync,lstatSync,realpathSync} from 'node:fs';
-import {join,isAbsolute,normalize} from 'node:path';
+import {closeSync,openSync,lstatSync,realpathSync,constants,fstatSync,readSync} from 'node:fs';
+import {join,isAbsolute,normalize,dirname} from 'node:path';
 
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const validId=id=>typeof id==='string'&&uuid.test(id);
 const maxWindowMs=5*60_000;
+
+// A reviewed DEV operator provides this file; the application never creates or updates it.
+// Format is one fixed-width line: window UUID, fixture UUID, deadline milliseconds.
+// A separate service-owned receipt dir persists across application restarts.
+export function createOperatorWindowReader(file,{operatorUid=0}={}) {
+  return function readWindow() {
+    if(typeof file!=='string'||!isAbsolute(file)||normalize(file)!==file||
+      !Number.isSafeInteger(operatorUid)||operatorUid<0)return null;
+    let fd;
+    try{
+      const parent=dirname(file), dir=lstatSync(parent);
+      if(!dir.isDirectory()||dir.uid!==operatorUid||(dir.mode&0o022)!==0||realpathSync(parent)!==parent)return null;
+      fd=openSync(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+      const stat=fstatSync(fd);
+      if(!stat.isFile()||stat.uid!==operatorUid||stat.nlink!==1||(stat.mode&0o022)!==0||stat.size!==88)return null;
+      const buf=Buffer.alloc(89);
+      if(readSync(fd,buf,0,buf.length,null)!==88||buf[87]!==10)return null;
+      const [id,fixtureId,end,...extra]=buf.toString('latin1',0,87).split(' ');
+      if(extra.length||!validId(id)||!validId(fixtureId)||!/^\d{13}$/.test(end))return null;
+      return {id,fixtureId,until:Number(end)};
+    }catch{return null;}
+    finally{if(fd!==undefined)closeSync(fd);}
+  };
+}
 
 // Only a fixed, already-created, private directory selected by the operator.
 // The receipt contains no request ID, session value, chat text or provider data.
