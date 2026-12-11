@@ -93,7 +93,7 @@ async function main() {
         await drawer.waitFor({state:'hidden'});
       }
       await existingTestId('nav-me').click();
-      await capture('2-me','情绪练习者',true);
+      await capture('2-me',process.env.QA_REQUIRE_LOGIN_ENTRY === '1' ? '登录 / 注册' : '情绪练习者',true);
       await existingTestId('mode-open').click();
       await capture('3-mode-list','忙起来时，容易忽略自己的感受',false);
       await preview.getByRole('button',{name:'查看模式：没人接话时，容易先怪自己',exact:true}).click();
@@ -108,7 +108,31 @@ async function main() {
       await existingTestId('close-visual-demo').click();
       await preview.waitFor({state:'detached'});
       assert.equal(requests.length,0,JSON.stringify(requests));
-      report.push({sha,width,height,screens,outsideStaticRequests:0});
+      let reusedLoginRoute = null;
+      if (process.env.QA_REQUIRE_LOGIN_ENTRY === '1') {
+        await page.getByRole('button',{name:'预览手机界面（仅虚构示例）',exact:true}).click();
+        await existingTestId('nav-me').click();
+        // This separate navigation permits only the existing form and its own static files;
+        // any business call is intercepted, and no field or SMS control is used.
+        await ctx.unroute('**/*');
+        const loginBlocked = [];
+        await ctx.route('**/*', route => {
+          const req=route.request(), u=new URL(req.url());
+          if (u.origin === origin && req.method() === 'GET' &&
+            (u.pathname === '/ceshi/login/' || /^[/]ceshi[/](?:_expo|assets)[/]/.test(u.pathname) || u.pathname === '/ceshi/favicon.ico' || u.pathname === '/ceshi/metadata.json')) return route.continue();
+          loginBlocked.push({method:req.method(),path:u.pathname});
+          return route.abort();
+        });
+        await Promise.all([page.waitForURL(origin+'/ceshi/login/',{timeout:12000}),existingTestId('visual-open-existing-login').click()]);
+        await page.getByTestId('quiz-account-phone').waitFor({state:'visible',timeout:12000});
+        await page.getByRole('button',{name:'获取验证码',exact:true}).waitFor({state:'visible',timeout:8000});
+        assert.ok(!loginBlocked.some(x=>x.method==='POST'),'page entry attempted a write');
+        const name=width+'-7-existing-login.png';
+        await page.screenshot({path:path.join(out,name),animations:'disabled'});
+        screens.push({id:'7-existing-login',name,width,height});
+        reusedLoginRoute={path:'/ceshi/login/',businessRequestsAllowed:0,smsSent:false};
+      }
+      report.push({sha,width,height,screens,outsideStaticRequests:0,reusedLoginRoute});
       await ctx.close();
     }
     await fs.writeFile(path.join(out,'viewport-report.json'),JSON.stringify(report,null,2));
