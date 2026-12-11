@@ -34,6 +34,6 @@ jobs:
         with:
           node-version: 20
       - run: pnpm --filter server... install --frozen-lockfile
-      - run: node --test server/src/account-path-dev/pathStore*.test.mjs
+      - run: node --test server/src/account-path-dev/*.test.mjs
         env:
           EF399_LOCAL_PG_FIXTURE: '1'
