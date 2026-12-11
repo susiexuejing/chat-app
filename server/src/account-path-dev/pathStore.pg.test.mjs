@@ -218,6 +218,9 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       activeDemo=await session('d','9',demoOwner);
       assert.equal((await store.listPaths(demoAuth)).status,'login-required');
       assert.equal((await dispatch({method:'GET',path:url,headers},false)).http,404);
+      // The fixture's existing-session adapter mirrors logout and re-login:
+      // the old cookie is discarded here, and its old DB digest was independently rejected above.
+      assert.equal(fixtureSessions.delete(firstCookie),true);
       fixtureSessions.set(secondCookie,activeDemo);
       assert.equal((await overSocket({method:'GET',path:url,headers})).http,401);
       const crossAccount=await overSocket({method:'GET',path:url,headers:{...headers,cookie:otherCookie}});
