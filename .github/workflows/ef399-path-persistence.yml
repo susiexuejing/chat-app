@@ -38,3 +38,6 @@ jobs:
       - run: node --test server/src/account-path-dev/*.test.mjs
         env:
           EF399_LOCAL_PG_FIXTURE: '1'
+      - run: bash server/src/account-path-dev/standing-dev-grants-ci.sh
+        env:
+          EF399_CI_PG_ID: ${{ job.services.postgres.id }}
