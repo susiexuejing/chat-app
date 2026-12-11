@@ -38,23 +38,24 @@ const normalizePhone = (input: string) => {
   return /^1[3-9]\d{9}$/.test(value) ? '+86'+value : /^\+861[3-9]\d{9}$/.test(value) ? value : null;
 };
 
-function Button({label,action,secondary=false,disabled=false,testID,selected}:{
-  label:string;action:()=>void;secondary?:boolean;disabled?:boolean;testID?:string;selected?:boolean;
+function Button({label,action,secondary=false,disabled=false,testID,selected,chatStyle=false}:{
+  label:string;action:()=>void;secondary?:boolean;disabled?:boolean;testID?:string;selected?:boolean;chatStyle?:boolean;
 }) {
   return <Pressable accessibilityRole="button" accessibilityState={{disabled, selected}} aria-pressed={selected} testID={testID}
-    onPress={action} disabled={disabled} style={[styles.button,secondary&&styles.secondary,selected&&styles.chosen,disabled&&styles.disabled]}>
-    <Text style={[styles.buttonText,secondary&&styles.secondaryText]}>{label}</Text>
+    onPress={action} disabled={disabled} style={[styles.button,secondary&&styles.secondary,selected&&styles.chosen,chatStyle&&(secondary?chatSkin.secondary:chatSkin.primary),disabled&&styles.disabled]}>
+    <Text style={[styles.buttonText,secondary&&(chatStyle?chatSkin.secondaryText:styles.secondaryText)]}>{label}</Text>
   </Pressable>;
 }
 
 type EntryProps = {
   standalone?: boolean;
+  chatEntry?: boolean;
   restoreAfterStandalone?: boolean;
   onStandaloneComplete?: () => void;
   onStandaloneCancel?: () => void;
 };
 export default function QuizAccountOfflineScreen({
-  standalone=false, restoreAfterStandalone=false, onStandaloneComplete, onStandaloneCancel,
+  standalone=false, chatEntry=false, restoreAfterStandalone=false, onStandaloneComplete, onStandaloneCancel,
 }: EntryProps = {}) {
   const [state,setState]=useState(()=>ctl.initialState());
   const stateRef=useRef(state);
@@ -314,33 +315,33 @@ export default function QuizAccountOfflineScreen({
     'submission-conflict':'提交状态有冲突，旧报告暂不替换。',
     'login-required':'登录已失效。请重新登录后查询已保存的报告。',
   } as Record<string,string>)[state.notice??''];
-  return <Screen backgroundColor="#faf9f3"><View style={styles.page}>
-    <Text style={styles.kicker}>{noSmsQuizPreview?'EmotionFlow · DEV 测试预览':publicQuizAccountReal?'EmotionFlow · 测试':protectedQuizAccountDev?'EmotionFlow · 受保护 DEV 合成验收':'EmotionFlow · 本机离线验收'}</Text>
+  return <Screen backgroundColor={chatEntry?"#faf6f1":"#faf9f3"}><View testID={chatEntry?"chat-entry-login":undefined} style={[styles.page,chatEntry&&chatSkin.page]}>
+    <Text style={[styles.kicker,chatEntry&&chatSkin.kicker]}>{chatEntry?'EmotionFlow · 聊天':noSmsQuizPreview?'EmotionFlow · DEV 测试预览':publicQuizAccountReal?'EmotionFlow · 测试':protectedQuizAccountDev?'EmotionFlow · 受保护 DEV 合成验收':'EmotionFlow · 本机离线验收'}</Text>
     {noSmsQuizPreview&&<Text testID="EF_QUIZ_EXISTING_DEV_CESHI_BUILD" accessibilityLabel="DEV 测试预览：https://dev.douhaoyu.cn。无需登录，不发送短信，不保存报告。" style={styles.copy}>测试预览：无需登录，不发送短信，不保存报告。</Text>}
     {kindness && <View nativeID={kindnessResult?'ef-quiz-protected-report':undefined} style={viewingLogin?{display:'none'}:undefined}>
       <KindnessQuiz onBack={exitKindness} onSubmit={publicQuizAccountReal?submitKindness:undefined} result={kindnessResult?.winners} busy={busy}/>
     </View>}
     {kindness&&!viewingLogin ? null : viewingLogin ? <>
-      <Text accessibilityRole="header" style={styles.heading}>{returning||kindnessLogin==='history'?'登录 / 注册':'测试已完成'}</Text>
-      <Text style={styles.copy}>{kindnessLogin==='history'?'登录后查看该账号的历史结果。':returning?'不用先做测试。新手机号首次验证成功即注册，已有账号会直接登录。':'验证后查看并保存本次结果。取消不会丢失答案。'}</Text>
-      <Text style={styles.copy}>{publicQuizAccountReal?'答题不需要手机号。只有你主动获取验证码时，才会提交手机号用于登录验证。':protectedQuizAccountDev?'仅供获准测试人员使用指定合成身份，请勿输入真实手机号。本验收不发真实短信。':'仅使用本机演示身份。此候选不连真实短信服务。'}</Text>
+      <Text accessibilityRole="header" style={[styles.heading,chatEntry&&chatSkin.heading]}>{returning||kindnessLogin==='history'?'登录 / 注册':'测试已完成'}</Text>
+      <Text style={styles.copy}>{chatEntry?'新手机号首次验证即注册，已有账号直接登录。':kindnessLogin==='history'?'登录后查看该账号的历史结果。':returning?'不用先做测试。新手机号首次验证成功即注册，已有账号会直接登录。':'验证后查看并保存本次结果。取消不会丢失答案。'}</Text>
+      <Text style={styles.copy}>{publicQuizAccountReal?(chatEntry?'只有你主动获取验证码时，才会提交手机号用于登录验证。':'答题不需要手机号。只有你主动获取验证码时，才会提交手机号用于登录验证。'):protectedQuizAccountDev?'仅供获准测试人员使用指定合成身份，请勿输入真实手机号。本验收不发真实短信。':'仅使用本机演示身份。此候选不连真实短信服务。'}</Text>
       <Text style={styles.copy}>{publicQuizAccountReal?'验证码请勿转发。新手机号首次验证成功后会创建账号，报告保存到该账号。':protectedQuizAccountDev?'指定测试号码仅用于模拟验证。首次验证成功会在临时测试环境创建演示账号。':'手机号只用于本机验证。首次验证成功会创建本机演示账号。'}</Text>
       <TextInput accessibilityLabel="中国大陆手机号" testID="quiz-account-phone"
         placeholder="中国大陆手机号" inputMode="tel" autoComplete="off" value={phoneInput}
-        onChangeText={setPhoneInput} editable={!sendTried&&!busy} maxLength={18} style={styles.input}/>
+        onChangeText={setPhoneInput} editable={!sendTried&&!busy} maxLength={18} style={[styles.input,chatEntry&&chatSkin.input]}/>
       {publicQuizAccountReal&&consentControl}
       <View style={styles.codeRow}>
         <TextInput accessibilityLabel="六位验证码" testID="quiz-account-code" placeholder="6 位验证码"
           inputMode="numeric" autoComplete="sms-otp" value={code}
-          onChangeText={setCode} editable={!!challenge&&!verifyTried&&!busy} maxLength={6} style={[styles.input,styles.codeInput]}/>
-        <Button label={challenge?'验证码已发送':'获取验证码'} testID="quiz-account-send" action={()=>void submitPhone()} secondary
+          onChangeText={setCode} editable={!!challenge&&!verifyTried&&!busy} maxLength={6} style={[styles.input,styles.codeInput,chatEntry&&chatSkin.input]}/>
+        <Button label={challenge?'验证码已发送':'获取验证码'} testID="quiz-account-send" action={()=>void submitPhone()} secondary chatStyle={chatEntry}
           disabled={!!challenge||busy||sendTried||(publicQuizAccountReal&&!consent)||!normalizedInput||!isQuizAuthPhoneAllowed(normalizedInput)}/>
       </View>
       {challenge&&!publicQuizAccountReal&&consentControl}
       {challenge&&!publicQuizAccountReal&&<Text style={styles.copy}>{protectedQuizAccountDev?'仅用于受保护测试环境合成验收，不代表正式用户协议或隐私政策。请勿使用真实手机号。':'仅用于本机流程验收，不代表正式用户协议或隐私政策。请勿使用真实手机号。'}</Text>}
-      <Button label={returning?'继续':kindnessLogin==='history'?'继续查看历史结果':'继续查看结果'} testID="quiz-account-verify" action={()=>void verify()}
+      <Button chatStyle={chatEntry} label={chatEntry?'验证并进入聊天':returning?'继续':kindnessLogin==='history'?'继续查看历史结果':'继续查看结果'} testID="quiz-account-verify" action={()=>void verify()}
         disabled={!challenge||busy||verifyTried||!consent||!/^\d{6}$/.test(code)}/>
-      <Button label={returning||kindnessLogin==='history'?'返回测试列表':'返回修改答案'} testID="quiz-account-cancel-login" action={cancelLogin} secondary disabled={busy}/>
+      <Button chatStyle={chatEntry} label={chatEntry?'返回聊天':returning||kindnessLogin==='history'?'返回测试列表':'返回修改答案'} testID="quiz-account-cancel-login" action={cancelLogin} secondary disabled={busy}/>
     </> : kindnessHistory!==null ? <View nativeID="ef-quiz-protected-report" style={styles.catalog}>
       <Text accessibilityRole="header" style={styles.heading}>历史结果：你是哪种懂事</Text>
       {kindnessHistory.length===0&&<Text style={styles.copy}>这个账号还没有已保存的五题测试结果。</Text>}
@@ -443,3 +444,13 @@ const styles=StyleSheet.create({
   notice:{color:'#85491e',fontSize:15,lineHeight:22},
 });
 
+
+const chatSkin=StyleSheet.create({
+  page:{maxWidth:430,padding:16,gap:14},
+  kicker:{color:'#4e673c'},
+  heading:{color:'#30241d'},
+  input:{color:'#30241d',backgroundColor:'#fffcf9',borderColor:'#e2d7cc',borderRadius:16},
+  primary:{backgroundColor:'#a7461b',borderRadius:16},
+  secondary:{backgroundColor:'#fffcf9',borderColor:'#e2d7cc',borderRadius:16},
+  secondaryText:{color:'#a7461b'},
+});
