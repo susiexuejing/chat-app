@@ -31,7 +31,8 @@ async function main() {
       const existingTestId = id => preview.getByTestId(id);
       const onlyNewUI = async () => {
         await existingTestId('chat-input').waitFor({state:'visible',timeout:15000});
-        for (const id of ['open-visual-demo','close-visual-demo','return-live-chat','switch-space']) {
+        assert.equal(await page.getByText('DEV · 纯本地虚构示例',{exact:true}).count(),0,'old top-left notice remains visible');
+        for (const id of ['open-visual-demo','close-visual-demo','return-live-chat','switch-space','visual-preview-banner']) {
           assert.equal(await page.getByTestId(id).count(),0,'retired control: '+id);
         }
       };
