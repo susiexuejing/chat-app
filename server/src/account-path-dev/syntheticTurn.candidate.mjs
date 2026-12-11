@@ -20,6 +20,7 @@ export function restrictToSyntheticDevPath({enabled=false,environment,isSyntheti
     try {
       if (await isSyntheticAccount(verified)!==true) return hidden();
     } catch { return hidden(); }
+    if (request.consent!==true) return {status:'consent-required'};
     if (signal?.aborted) return {status:'cancelled'};
     return send(verified,request,signal);
   };

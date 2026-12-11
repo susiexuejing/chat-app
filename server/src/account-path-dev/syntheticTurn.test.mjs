@@ -29,3 +29,13 @@ test('cohort errors fail closed and aborted approved calls never reach send',asy
   const ctl=new AbortController();ctl.abort();
   assert.deepEqual(await restrictToSyntheticDevPath({...base,isSyntheticAccount:async()=>true})(auth,request,ctl.signal),{status:'cancelled'});
 });
+
+test('fixture admission never substitutes for explicit send consent',async()=>{
+  const send=restrictToSyntheticDevPath({enabled:true,environment:'DEV',
+    isSyntheticAccount:async value=>value===auth,
+    send:()=>assert.fail('provider not reached without explicit consent')});
+  for(const consent of [undefined,false,1,'true']) {
+    assert.deepEqual(await send(auth,{...request,consent}),{status:'consent-required'});
+  }
+  assert.deepEqual(await send({}, {...request,consent:false}),{status:'not-found'});
+});
