@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createDevAccountTurn} from './accountTurn.mjs';
+import {createDevPathTransport} from './pathTransport.mjs';
 import {readFile} from 'node:fs/promises';
 import {createDevPathStore,FIRST_PATTERN} from './pathStore.mjs';
 
@@ -89,5 +91,52 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       assert.equal((await store.listPaths(relogged)).records.find(r=>r.id===saved.id).unlinked,true);
       await db.query('UPDATE ef_quiz_account_dev.session SET expires_at=now() WHERE browser_digest=$1',[relogged.browserDigest]);
       assert.equal((await store.listPaths(relogged)).status,'login-required');
+      // Synthetic complete journey using the real store and dispatcher, no external provider.
+      const demoOwner='84be0c7a-e643-4c8e-8e32-f9cd3808ed3c';
+      await db.query('INSERT INTO ef_quiz_account_dev.account VALUES ($1)',[demoOwner]);
+      const demoAuth=await session('d','f',demoOwner);
+      const meet='开会发言后无人接话，我先想自己是不是说错了。';
+      const continued='还是刚才那场会，我后来直接问了大家怎么看。';
+      const friend='朋友消息没回，我先怀疑自己是不是说错了。';
+      const mint='明天我准备买盆薄荷。';
+      const event={context:'meeting-no-reply',reaction:'questioned-own-words'};
+      const examples=new Map([
+        [meet,{summary:event,relation:'new-cue'}],
+        [continued,{summary:{...event,followThrough:'asked-for-views'},relation:'same-event'}],
+        [friend,{summary:{...event,context:'message-no-reply'},relation:'same-cue'}],
+      ]);
+      const getMeeting=async(auth)=>(await store.listPaths(auth)).records
+        .find(item=>item.summary?.event==='会上发言后，没有收到回应。'&&!item.unlinked);
+      let generated=0;
+      const send=createDevAccountTurn({enabled:true,store,
+        reserve:async(auth)=>(await store.listPaths(auth)).status==='signed-in'?'admitted':'login-required',
+        generate:async(text)=>{generated++;return {reply:'我在听。',observation:examples.has(text)?
+          {...examples.get(text),patternKey:FIRST_PATTERN,evidence:text}:null};},
+        compare:async(auth)=>(await getMeeting(auth))?.id,
+        resolveContinuation:async(auth)=>(await getMeeting(auth))??null,
+      });
+      const idFor=n=>'8fbc554c-403f-4461-9857-3fcd64b38e'+String(n).padStart(2,'0');
+      const turn=(n,text)=>send(demoAuth,{requestId:idFor(n),text,consent:true});
+      assert.equal((await turn(10,meet)).status,'complete');
+      assert.deepEqual((await store.listPaths(demoAuth)).records,[]);
+      await db.query('INSERT INTO ef_quiz_account_dev.chat_path_preference VALUES ($1,true)',[demoOwner]);
+      assert.equal((await turn(11,meet)).hint,null);
+      const original=await getMeeting(demoAuth);
+      assert.equal((await turn(12,continued)).hint,null);
+      assert.equal((await store.listPaths(demoAuth)).records.length,1);
+      assert.deepEqual((await turn(13,friend)).hint,{anchor:idFor(13)});
+      assert.equal((await turn(14,mint)).hint,null);
+      assert.equal(generated,5);
+      const loggedInAgain=await session('d','9',demoOwner);
+      const dispatch=createDevPathTransport({enabled:true,store,
+        resolveExistingSession:async cookie=>cookie==='test fixture'?loggedInAgain:null});
+      const url='/ceshi/api/auth/v1/chat-path', headers={host:'dev.douhaoyu.cn',cookie:'test fixture'};
+      assert.equal((await dispatch({method:'GET',url,headers},false)).http,404);
+      const response=await dispatch({method:'GET',url,headers},true);
+      assert.equal(response.http,200);
+      assert.equal(response.body.records.length,2);
+      assert.equal(response.body.records.find(z=>z.id===original.id).summary.followThrough,'后来我直接问了大家怎么看。');
+      assert.equal(JSON.stringify(response.body).includes(continued),false);
+
     } finally { await db.end(); }
   });
