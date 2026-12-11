@@ -14,6 +14,7 @@ CREATE TABLE ef_quiz_account_dev.chat_path_observation (
     '{"context":"extra-task-assigned","reaction":"took-on-extra-work","followThrough":"asked-about-ownership"}'::jsonb
   )),
   prior_id uuid,
+  unlinked_at timestamptz,
   payload_digest text NOT NULL CHECK (payload_digest ~ '^[a-f0-9]{64}$'),
   note text NOT NULL DEFAULT '' CHECK (char_length(note)<=500),
   revision integer NOT NULL DEFAULT 1 CHECK (revision>0),

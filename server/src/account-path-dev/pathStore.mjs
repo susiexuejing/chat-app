@@ -11,21 +11,24 @@ const record = `WITH owner AS (
 ), eligible_prior AS (
   SELECT p.id FROM ef_quiz_account_dev.chat_path_observation p
   JOIN owner o ON o.account_id=p.account_id WHERE p.id=$6::uuid
-    AND p.pattern_key=$4 AND (p.summary->>'reaction')=(($5::jsonb)->>'reaction') AND p.request_id<>$3::uuid
+    AND p.pattern_key=$4 AND (p.summary->>'reaction')=(($5::jsonb)->>'reaction') AND p.request_id<>$3::uuid AND p.unlinked_at IS NULL
+  FOR UPDATE OF p
 ), saved AS (
   INSERT INTO ef_quiz_account_dev.chat_path_observation AS existing
     (account_id, request_id, pattern_key, summary, prior_id, payload_digest)
   SELECT account_id,$3::uuid,$4,$5::jsonb,(SELECT id FROM eligible_prior),$7 FROM owner
   ON CONFLICT (account_id,request_id) DO UPDATE SET request_id=EXCLUDED.request_id
   WHERE existing.payload_digest=EXCLUDED.payload_digest
-  RETURNING id,prior_id
+  RETURNING id,prior_id,unlinked_at
 )
-SELECT EXISTS(SELECT FROM owner) AS authorized,saved.id,saved.prior_id
+SELECT EXISTS(SELECT FROM owner) AS authorized,saved.id,
+  CASE WHEN saved.unlinked_at IS NULL AND saved.prior_id=(SELECT id FROM eligible_prior)
+    THEN saved.prior_id ELSE NULL END AS prior_id
 FROM (SELECT 1) AS control LEFT JOIN saved ON true`;
-const list = `SELECT p.id,p.summary,p.created_at,p.note,p.revision
+const list = `SELECT p.id,p.summary,p.created_at,p.note,p.revision,p.unlinked_at
 FROM ef_quiz_account_dev.session s
 LEFT JOIN LATERAL (
-  SELECT id,summary,created_at,note,revision FROM ef_quiz_account_dev.chat_path_observation
+  SELECT id,summary,created_at,note,revision,unlinked_at FROM ef_quiz_account_dev.chat_path_observation
   WHERE account_id=s.account_id AND pattern_key=$3
   ORDER BY created_at DESC,id DESC LIMIT 25
 ) p ON true WHERE ${active} ORDER BY p.created_at DESC,p.id DESC`;
@@ -60,6 +63,17 @@ const edit = `WITH owner AS (
   SET note=$5, revision=p.revision+1 FROM owner
   WHERE p.account_id=owner.account_id AND p.id=$3::uuid AND p.revision=$4
   RETURNING p.id,p.revision
+)
+SELECT EXISTS(SELECT FROM owner) AS authorized,updated.revision
+FROM (SELECT 1) AS control LEFT JOIN updated ON true`;
+
+const unlink = `WITH owner AS (
+  SELECT account_id FROM ef_quiz_account_dev.session WHERE ${active} FOR UPDATE
+), updated AS (
+  UPDATE ef_quiz_account_dev.chat_path_observation p
+  SET prior_id=NULL,unlinked_at=clock_timestamp(),revision=p.revision+1 FROM owner
+  WHERE p.account_id=owner.account_id AND p.id=$3::uuid AND p.revision=$4 AND p.unlinked_at IS NULL
+  RETURNING p.revision
 )
 SELECT EXISTS(SELECT FROM owner) AS authorized,updated.revision
 FROM (SELECT 1) AS control LEFT JOIN updated ON true`;
@@ -122,8 +136,19 @@ export function createDevPathStore(db) {
         if (!result.rows.length) return signedOut;
         return {status:'signed-in',patternKey:FIRST_PATTERN,records:result.rows.filter(r=>r.id).map(r=>({
           id:r.id, summary:showPathSummary(r.summary), createdAt:new Date(r.created_at).toISOString(),
-          note:r.note, revision:r.revision
+          note:r.note, revision:r.revision, unlinked:r.unlinked_at!=null
         }))};
+      } catch {return unavailable;}
+    },
+    async unlinkObservation(verified,input) {
+      const auth=credentials(verified);
+      if (!auth) return signedOut;
+      const {id,revision}=input??{};
+      if (!isUuid(id)||!Number.isInteger(revision)||revision<1||revision>=2147483647) return invalid;
+      try {
+        const row=(await db.query(unlink,[...auth,id,revision])).rows[0];
+        if (!row?.authorized) return signedOut;
+        return row.revision==null?{status:'not-current'}:{status:'unlinked',revision:row.revision};
       } catch {return unavailable;}
     },
     async editNote(verified,input) {

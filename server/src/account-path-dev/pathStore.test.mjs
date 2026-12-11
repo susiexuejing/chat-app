@@ -50,7 +50,7 @@ test('validates coded summaries, request ID and supported observation before any
 test('reload reads only session account rows and strips internal identity fields',async()=>{
   const {store,calls}=make(()=>({rows:[{id,summary,note:'我的理解',revision:2,created_at:'2026-12-11T01:00:00Z',account_id:'not public'}]}));
   assert.deepEqual(await store.listPaths(credentials),{status:'signed-in',patternKey:FIRST_PATTERN,
-    records:[{id,summary:{event:'接到了一项原本不属于自己的任务。',response:'我先把额外的任务接了下来。',followThrough:null},note:'我的理解',revision:2,createdAt:'2026-12-11T01:00:00.000Z'}]});
+    records:[{id,summary:{event:'接到了一项原本不属于自己的任务。',response:'我先把额外的任务接了下来。',followThrough:null},note:'我的理解',revision:2,unlinked:false,createdAt:'2026-12-11T01:00:00.000Z'}]});
   assert.match(calls[0].sql,/account_id=s\.account_id AND pattern_key=\$3/);
   assert.deepEqual(await make(()=>({rows:[{id:null}]})).store.listPaths(credentials),{status:'signed-in',patternKey:FIRST_PATTERN,records:[]});
   assert.equal((await make(()=>({rows:[]})).store.listPaths(credentials)).status,'login-required');

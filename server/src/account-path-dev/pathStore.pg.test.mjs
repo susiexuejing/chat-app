@@ -67,6 +67,17 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       const same=afterContinuation.find(r=>r.id===saved.id);
       assert.equal(same.summary.followThrough,'后来我问清楚了这项任务由谁负责。');
       assert.equal(same.note,'我可以先问问是否真的需要我。');
+      assert.equal((await store.unlinkObservation(outsider,{id:saved.id,revision:3})).status,'not-current');
+      assert.equal((await store.unlinkObservation(relogged,{id:saved.id,revision:2})).status,'not-current');
+      assert.deepEqual(await store.unlinkObservation(relogged,{id:saved.id,revision:3}),{status:'unlinked',revision:4});
+      const afterUnlink=(await store.listPaths(relogged)).records.find(r=>r.id===saved.id);
+      assert.equal(afterUnlink.unlinked,true);
+      assert.equal(afterUnlink.note,same.note);
+      assert.equal(afterUnlink.summary.followThrough,same.summary.followThrough);
+      assert.equal((await store.recordObservation(relogged,{...two,priorId:saved.id})).hintAnchor,null);
+      assert.equal((await store.recordObservation(relogged,{
+        ...two,requestId:'8fbc554c-403f-4461-9857-3fcd64b38e07',priorId:saved.id,
+      })).hintAnchor,null);
       await db.query('UPDATE ef_quiz_account_dev.session SET expires_at=now() WHERE browser_digest=$1',[relogged.browserDigest]);
       assert.equal((await store.listPaths(relogged)).status,'login-required');
     } finally { await db.end(); }
