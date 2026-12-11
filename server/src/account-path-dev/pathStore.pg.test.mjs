@@ -29,6 +29,11 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       const store=createDevPathStore(db);
       const one={requestId:'8fbc554c-403f-4461-9857-3fcd64b38e04',patternKey:FIRST_PATTERN,summary:{context:'extra-task-assigned',reaction:'took-on-extra-work',followThrough:null}};
       const two={...one,requestId:'8fbc554c-403f-4461-9857-3fcd64b38e05'};
+      assert.deepEqual(await store.recordObservation(first,one),{status:'path-disabled'});
+      assert.deepEqual((await store.listPaths(first)).records,[]);
+      await db.query('INSERT INTO ef_quiz_account_dev.chat_path_preference(account_id) VALUES ($1),($2)',[owner,other]);
+      assert.deepEqual(await store.recordObservation(first,one),{status:'path-disabled'});
+      await db.query('UPDATE ef_quiz_account_dev.chat_path_preference SET capture_enabled=true WHERE account_id IN ($1,$2)',[owner,other]);
       const saved=await store.recordObservation(first,one);
       assert.equal(saved.status,'saved');
       assert.equal(saved.hintAnchor,null);
@@ -78,6 +83,10 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       assert.equal((await store.recordObservation(relogged,{
         ...two,requestId:'8fbc554c-403f-4461-9857-3fcd64b38e07',priorId:saved.id,
       })).hintAnchor,null);
+      await db.query('UPDATE ef_quiz_account_dev.chat_path_preference SET capture_enabled=false WHERE account_id=$1',[owner]);
+      assert.equal((await store.recordObservation(relogged,{...two,requestId:'8fbc554c-403f-4461-9857-3fcd64b38e08'})).status,'path-disabled');
+      assert.equal((await store.continueObservation(relogged,{...update,revision:4})).status,'path-disabled');
+      assert.equal((await store.listPaths(relogged)).records.find(r=>r.id===saved.id).unlinked,true);
       await db.query('UPDATE ef_quiz_account_dev.session SET expires_at=now() WHERE browser_digest=$1',[relogged.browserDigest]);
       assert.equal((await store.listPaths(relogged)).status,'login-required');
     } finally { await db.end(); }

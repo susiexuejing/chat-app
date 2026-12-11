@@ -57,13 +57,14 @@ export function createDevAccountTurn({enabled=false,reserve,generate,compare,res
         const updated=await store.continueObservation(verifiedSession,{
           requestId,id:target.id,revision:target.revision,summary
         });
-        return updated.status==='updated'?done:{...done,pathStatus:'not-saved'};
+        return ['updated','path-disabled'].includes(updated.status)?done:{...done,pathStatus:'not-saved'};
       }
       const id=observation.relation==='same-cue'?await compare(verifiedSession,{summary}):null;
       if (signal?.aborted) return {status:'cancelled'};
       const saved=await store.recordObservation(verifiedSession,{
         requestId,patternKey:FIRST_PATTERN,summary,priorId:isUuid(id)?id:null
       });
+      if (saved.status==='path-disabled') return done;
       if (saved.status!=='saved') return {...done,pathStatus:'not-saved'};
       return saved.priorId&&saved.hintAnchor===requestId?{...done,hint:{anchor:requestId}}:done;
     } catch { return {...done,pathStatus:'not-saved'}; }

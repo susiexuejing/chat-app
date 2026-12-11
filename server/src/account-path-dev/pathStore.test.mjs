@@ -22,7 +22,7 @@ test('never queries without both server-derived digests; anonymous browser guest
   assert.equal(calls.length,0);
 });
 test('recording uses the active session, own prior record, stable retry digest and anchor',async()=>{
-  const {store,calls}=make(()=>({rows:[{authorized:true,id,prior_id:priorId}]}));
+  const {store,calls}=make(()=>({rows:[{authorized:true,path_enabled:true,id,prior_id:priorId}]}));
   const got=await store.recordObservation(credentials,{...input,accountId:'ignored'});
   const retry=await store.recordObservation(credentials,input);
   assert.deepEqual(got,{status:'saved',id,priorId,hintAnchor:requestId});
@@ -35,9 +35,9 @@ test('recording uses the active session, own prior record, stable retry digest a
   assert.match(calls[0].sql,/ON CONFLICT \(account_id,request_id\)[\s\S]*existing.payload_digest=EXCLUDED.payload_digest/);
 });
 test('no linked own prior means no hint; conflicting replay does not replace the old entry',async()=>{
-  const safe=make(()=>({rows:[{authorized:true,id,prior_id:null}]}));
+  const safe=make(()=>({rows:[{authorized:true,path_enabled:true,id,prior_id:null}]}));
   assert.equal((await safe.store.recordObservation(credentials,input)).hintAnchor,null);
-  const conflicted=make(()=>({rows:[{authorized:true,id:null}]}));
+  const conflicted=make(()=>({rows:[{authorized:true,path_enabled:true,id:null}]}));
   assert.deepEqual(await conflicted.store.recordObservation(credentials,input),{status:'conflict'});
 });
 test('validates coded summaries, request ID and supported observation before any write',async()=>{
@@ -71,4 +71,10 @@ test('fails closed for expired sessions or database errors without echoing detai
   assert.deepEqual(await broken.store.recordObservation(credentials,input),{status:'try-again'});
   assert.deepEqual(await broken.store.listPaths(credentials),{status:'try-again'});
   assert.deepEqual(await broken.store.editNote(credentials,{id,revision:1,note:''}),{status:'try-again'});
+});
+
+test('default-off path permission blocks automatic recording without rejecting login',async()=>{
+  const {store}=make(()=>({rows:[{authorized:true,path_enabled:false,id:null}]}));
+  assert.deepEqual(await store.recordObservation(credentials,input),{status:'path-disabled'});
+  assert.deepEqual(await store.continueObservation(credentials,{requestId,id,revision:1,summary:{...summary,followThrough:'asked-about-ownership'}}),{status:'path-disabled'});
 });

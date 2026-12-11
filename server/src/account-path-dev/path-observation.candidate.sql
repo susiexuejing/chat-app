@@ -1,6 +1,11 @@
 -- EF-399 candidate for the existing DEV account database only. Not applied or
 -- granted by chat deployments. The standing DEV runtime and grants are a separate review.
 BEGIN;
+CREATE TABLE ef_quiz_account_dev.chat_path_preference (
+  account_id uuid PRIMARY KEY REFERENCES ef_quiz_account_dev.account(id) ON DELETE CASCADE,
+  capture_enabled boolean NOT NULL DEFAULT false
+);
+REVOKE ALL ON ef_quiz_account_dev.chat_path_preference FROM PUBLIC;
 CREATE TABLE ef_quiz_account_dev.chat_path_observation (
   id uuid NOT NULL DEFAULT pg_catalog.gen_random_uuid(),
   account_id uuid NOT NULL REFERENCES ef_quiz_account_dev.account(id) ON DELETE CASCADE,

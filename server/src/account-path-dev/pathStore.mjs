@@ -6,9 +6,11 @@ const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-
 export const FIRST_PATTERN = 'carry-responsibility-first';
 
 const active = 'browser_digest=$1 AND token_digest=$2 AND expires_at > clock_timestamp()';
+const pathEnabled = `SELECT c.account_id FROM ef_quiz_account_dev.chat_path_preference c
+  JOIN owner o USING (account_id) WHERE c.capture_enabled IS TRUE FOR UPDATE OF c`;
 const record = `WITH owner AS (
   SELECT account_id FROM ef_quiz_account_dev.session WHERE ${active} FOR UPDATE
-), eligible_prior AS (
+), enabled AS (${pathEnabled}), eligible_prior AS (
   SELECT p.id FROM ef_quiz_account_dev.chat_path_observation p
   JOIN owner o ON o.account_id=p.account_id WHERE p.id=$6::uuid
     AND p.pattern_key=$4 AND (p.summary->>'reaction')=(($5::jsonb)->>'reaction') AND p.request_id<>$3::uuid AND p.unlinked_at IS NULL
@@ -16,12 +18,12 @@ const record = `WITH owner AS (
 ), saved AS (
   INSERT INTO ef_quiz_account_dev.chat_path_observation AS existing
     (account_id, request_id, pattern_key, summary, prior_id, payload_digest)
-  SELECT account_id,$3::uuid,$4,$5::jsonb,(SELECT id FROM eligible_prior),$7 FROM owner
+  SELECT account_id,$3::uuid,$4,$5::jsonb,(SELECT id FROM eligible_prior),$7 FROM enabled
   ON CONFLICT (account_id,request_id) DO UPDATE SET request_id=EXCLUDED.request_id
   WHERE existing.payload_digest=EXCLUDED.payload_digest
   RETURNING id,prior_id,unlinked_at
 )
-SELECT EXISTS(SELECT FROM owner) AS authorized,saved.id,
+SELECT EXISTS(SELECT FROM owner) AS authorized,EXISTS(SELECT FROM enabled) AS path_enabled,saved.id,
   CASE WHEN saved.unlinked_at IS NULL AND saved.prior_id=(SELECT id FROM eligible_prior)
     THEN saved.prior_id ELSE NULL END AS prior_id
 FROM (SELECT 1) AS control LEFT JOIN saved ON true`;
@@ -34,13 +36,13 @@ LEFT JOIN LATERAL (
 ) p ON true WHERE ${active} ORDER BY p.created_at DESC,p.id DESC`;
 const continuePath = `WITH owner AS (
   SELECT account_id FROM ef_quiz_account_dev.session WHERE ${active} FOR UPDATE
-), existing AS (
+), enabled AS (${pathEnabled}), existing AS (
   SELECT c.path_id,c.payload_digest,c.revision FROM ef_quiz_account_dev.chat_path_continuation c
   JOIN owner o USING (account_id) WHERE c.request_id=$3::uuid
 ), updated AS (
   UPDATE ef_quiz_account_dev.chat_path_observation p
-  SET summary=$6::jsonb,revision=p.revision+1 FROM owner
-  WHERE p.account_id=owner.account_id AND p.id=$4::uuid AND p.revision=$5
+  SET summary=$6::jsonb,revision=p.revision+1 FROM enabled
+  WHERE p.account_id=enabled.account_id AND p.id=$4::uuid AND p.revision=$5
     AND (p.summary->>'context')=(($6::jsonb)->>'context')
     AND (p.summary->>'reaction')=(($6::jsonb)->>'reaction')
     AND NOT EXISTS (SELECT FROM existing)
@@ -54,7 +56,7 @@ const continuePath = `WITH owner AS (
   SELECT path_id,revision FROM saved
   UNION ALL SELECT path_id,revision FROM existing WHERE payload_digest=$7
 )
-SELECT EXISTS(SELECT FROM owner) AS authorized,matched.path_id,matched.revision
+SELECT EXISTS(SELECT FROM owner) AS authorized,EXISTS(SELECT FROM enabled) AS path_enabled,matched.path_id,matched.revision
 FROM (SELECT 1) AS control LEFT JOIN matched ON true`;
 const edit = `WITH owner AS (
   SELECT account_id FROM ef_quiz_account_dev.session WHERE ${active} FOR UPDATE
@@ -108,6 +110,7 @@ export function createDevPathStore(db) {
         const result=await db.query(record,[...auth,requestId,patternKey,encoded,priorId,digest]);
         const row=result.rows[0];
         if (!row?.authorized) return signedOut;
+        if (!row.path_enabled) return {status:'path-disabled'};
         if (!row.id) return {status:'conflict'};
         return {status:'saved',id:row.id, priorId:row.prior_id??null, hintAnchor:row.prior_id?requestId:null};
       } catch {return unavailable;}
@@ -125,6 +128,7 @@ export function createDevPathStore(db) {
       try {
         const row=(await db.query(continuePath,[...auth,requestId,id,revision,encoded,digest])).rows[0];
         if (!row?.authorized) return signedOut;
+        if (!row.path_enabled) return {status:'path-disabled'};
         return row.path_id?{status:'updated',id:row.path_id,revision:row.revision}:{status:'not-current'};
       } catch {return unavailable;}
     },
