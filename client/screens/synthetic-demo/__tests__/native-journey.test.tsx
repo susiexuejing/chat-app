@@ -216,9 +216,10 @@ describe('EF-385 native journey with the real controller, views and local reposi
       await mount(<DemoEntry />);
       expect(nodes('visual-demo')).toHaveLength(1);
       expect(nodes('chat-input')).toHaveLength(1);
-      for (const hidden of ['open-visual-demo', 'close-visual-demo', 'return-live-chat', 'switch-space']) {
+      for (const hidden of ['open-visual-demo', 'close-visual-demo', 'return-live-chat', 'switch-space', 'visual-preview-banner']) {
         expect(nodes(hidden)).toHaveLength(0);
       }
+      expect(output()).not.toContain('DEV · 纯本地虚构示例');
       expect(mockCreateController).not.toHaveBeenCalled();
       expect(storage.getItem).not.toHaveBeenCalled();
       expect(storage.setItem).not.toHaveBeenCalled();
