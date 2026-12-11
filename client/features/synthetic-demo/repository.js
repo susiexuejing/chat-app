@@ -27,6 +27,13 @@ const CANDIDATE = '累的时候，会不会容易先把责任揽到自己身上�
 const PATTERN_ID = 'mode-fatigue-self-criticism-v1';
 const PRACTICE_ID = 'practice-pause-10s-v1';
 const PRACTICE_TEXT = '听到自责时，先叫儿子的名字，停十秒，回到眼前。';
+const PATH_REHEARSAL = Object.freeze(["今天好累。", "开完会，最后那句话没人接。我还在想是不是我说错了。", "还是刚才那场会，我后来直接问了大家怎么看。", "朋友没回消息，我第一反应是自己是不是说错了。", "明天我想买一盆薄荷。"]);
+const REHEARSAL_TURNS = new Map([["今天好累。", ["听起来今天挺累的。", null]], ["开完会，最后那句话没人接。我还在想是不是我说错了。", ["会议已经结束了，但没人接话那一刻，你还在想是不是自己说错了。", "meeting"]], ["还是刚才那场会，我后来直接问了大家怎么看。", ["这次你没有只在心里反复想，而是直接问了大家。", "follow"]], ["朋友没回消息，我第一反应是自己是不是说错了。", ["朋友还没回消息，你就先开始猜是不是自己说错了。", "friend"]], ["明天我想买一盆薄荷。", ["一盆薄荷，放窗边也挺好。", null]]]);
+const REHEARSAL_FIRST_TITLE = '这次没收到回应，我先怀疑自己';
+const REHEARSAL_PATTERN = '没人回应时，我有时会先怀疑自己';
+const REHEARSAL_FACTS = {meeting: '开会发言后没有收到回应。', friend: '给朋友发消息后暂时没收到回复。'};
+const REHEARSAL_REACTION = '我先怀疑是不是自己说错了。';
+const REHEARSAL_SOURCE = '来自虚构聊天排练';
 const decisions = ['candidate', 'confirmed', 'uncertain', 'rejected'];
 const clone = value => JSON.parse(JSON.stringify(value));
 const plain = x => !!x && Object.getPrototypeOf(x) === Object.prototype;
@@ -61,7 +68,7 @@ function validateState(s, accountId, legacy = false) {
   requireThat(Array.isArray(s.records) && Array.isArray(s.path) && (!s.records.length || !!q));
   requireThat(s.records.every(r => marked(r,id) && r.practiceId === q.practiceId && version(r.practiceVersion) && r.practiceVersion <= q.version && text(r.recordId,150) && text(r.operationId,100) && stamp(r.createdAt) && validPayload(r) && (r.practiceSnapshot === undefined || validPracticeSnapshot(r.practiceSnapshot))));
   requireThat(new Set(s.records.map(r=>r.recordId)).size === s.records.length && new Set(s.records.map(r=>r.operationId)).size === s.records.length);
-  requireThat(s.path.every(e => marked(e,id) && text(e.entryId,150) && ['event','correction','practice','exception'].includes(e.type) && text(e.fact,2000) && text(e.source,200) && e.userConfirmed === true && typeof e.linked === 'boolean' && version(e.version) && stamp(e.createdAt) && (e.explanation === undefined || text(e.explanation,1000,true)) && (e.feeling === undefined || text(e.feeling,1000,true)) && (e.type !== 'correction' || (text(e.oldUnderstanding,2000,true) && text(e.currentUnderstanding,2000,true))) && (e.type !== 'practice' || s.records.some(r=>r.recordId === e.recordId && e.entryId === r.recordId))));
+  requireThat(s.path.every(e => marked(e,id) && text(e.entryId,150) && ['event','correction','practice','exception'].includes(e.type) && text(e.fact,2000) && text(e.source,200) && (e.userConfirmed === true || (!legacy && e.userConfirmed === false && e.demoSource === 'synthetic' && e.type === 'event' && e.source === REHEARSAL_SOURCE)) && typeof e.linked === 'boolean' && version(e.version) && stamp(e.createdAt) && (e.explanation === undefined || text(e.explanation,1000,true)) && (e.feeling === undefined || text(e.feeling,1000,true)) && (e.type !== 'correction' || (text(e.oldUnderstanding,2000,true) && text(e.currentUnderstanding,2000,true))) && (e.type !== 'practice' || s.records.some(r=>r.recordId === e.recordId && e.entryId === r.recordId))));
   requireThat(new Set(s.path.map(e=>e.entryId)).size === s.path.length);
   requireThat(s.records.every(r=>s.path.filter(e=>e.type === 'practice' && e.recordId === r.recordId).length === 1));
   requireThat(s.path.filter(e=>e.type === 'event' && e.entryId === 'evt-1').length === 1);
@@ -96,7 +103,7 @@ function canSavePracticeSuggestionTarget(pattern) {
   return !!pattern && (pattern.decision === 'confirmed' || (pattern.decision === 'candidate'
     && pattern.demoSource === 'dev-api-test' && validOrigin(pattern.origin)));
 }
-function createDemoRepository(storage, { now = () => Date.now(), random = () => Math.random(), allowPathExamples = false } = {}) {
+function createDemoRepository(storage, { now = () => Date.now(), random = () => Math.random(), allowPathExamples = false, allowPathRehearsal = false } = {}) {
   let challenge = null, lastCode = null, observedLegacy, seenV2 = false;
   const bases = new WeakMap();
   function read() {
@@ -211,6 +218,43 @@ function createDemoRepository(storage, { now = () => Date.now(), random = () => 
       entry(s,'event','evt-1',{fact:'用户明确保存了一条合成理解。',source:'用户确认保存'},at);
       return write(d);
     },
+    rehearsePathTurn(accountId, input) {
+      requireThat(allowPathRehearsal, '仅临时虚构排练可使用此功能。');
+      const d = authorized(accountId);
+      const [reply, cue] = REHEARSAL_TURNS.get(typeof input === 'string' ? input.trim() : '') ?? [
+        '这是虚构排练，没有分析或保存这条消息。可以用示例体验路径记录。', null,
+      ];
+      const done = (snapshot = view(d), similar = false) => ({snapshot, reply, similar});
+      if (!cue) return done();
+      let current = d.patterns.find(item => item.path.some(event => event.source === REHEARSAL_SOURCE));
+      const episode = cue === 'follow' ? 'meeting' : cue;
+      const prior = current?.path.find(event => event.source === REHEARSAL_SOURCE && event.fact === REHEARSAL_FACTS[episode]);
+      if (cue === 'follow') {
+        if (!prior?.linked || prior.explanation !== REHEARSAL_REACTION) return done();
+        prior.explanation = REHEARSAL_REACTION + ' 后来我直接问了大家怎么看。';
+        prior.version += 1;
+        return done(write(d));
+      }
+      // Replays never create a duplicate or re-attach a removed occurrence.
+      if (prior || current?.pattern.decision === "rejected") return done();
+      const at = time();
+      if (!current) {
+        current = newPattern(d, '两次不同经历里出现相似反应时，可以留意一下。', 'synthetic', undefined, at);
+        current.pattern.name = REHEARSAL_FIRST_TITLE;
+        current.pattern.decision = 'uncertain';
+      }
+      const similar = current.path.some(event => event.source === REHEARSAL_SOURCE && event.linked);
+      if (similar && current.pattern.name === REHEARSAL_FIRST_TITLE && current.pattern.version === 1) {
+        current.pattern.name = REHEARSAL_PATTERN;
+        current.pattern.version += 1;
+        current.pattern.updatedAt = time(current.pattern.updatedAt);
+      }
+      entry(current, 'event', current.path.length ? 'rehearsal-' + episode : 'evt-1', {
+        fact: REHEARSAL_FACTS[episode], source: REHEARSAL_SOURCE,
+        explanation: REHEARSAL_REACTION, userConfirmed: false,
+      }, at);
+      return done(write(d), similar);
+    },
     loadPathExamples(accountId, variant) {
       requireThat(allowPathExamples,'仅临时测试空间可加载虚构示例。');
       const d = authorized(accountId);
@@ -290,4 +334,4 @@ function createDemoRepository(storage, { now = () => Date.now(), random = () => 
   };
   return Object.freeze(api);
 }
-module.exports = {STORAGE_KEY,LEGACY_STORAGE_KEY,DEMO_NUMBER,CHAT_INPUT,CANDIDATE,PATTERN_ID,PRACTICE_ID,PRACTICE_TEXT,createDemoRepository,canSavePracticeSuggestionTarget};
+module.exports = {PATH_REHEARSAL,STORAGE_KEY,LEGACY_STORAGE_KEY,DEMO_NUMBER,CHAT_INPUT,CANDIDATE,PATTERN_ID,PRACTICE_ID,PRACTICE_TEXT,createDemoRepository,canSavePracticeSuggestionTarget};

@@ -92,19 +92,21 @@ export default function SyntheticDemoScreen({ visualOnly = false }: { visualOnly
   const [visualStorage, setVisualStorage] = useState<SyncStorage | null>(() =>
     visualOnly || (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.search === '?preview=chat')
       ? createTemporaryStorage() : null);
+  const [pathRehearsal] = useState(() => visualOnly && Platform.OS === 'web' && typeof window !== 'undefined'
+    && new URLSearchParams(window.location.search).get('rehearsal') === 'path');
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined' || window.location?.search !== '?preview=chat') return;
     window.history.replaceState(window.history.state, '', '/demo');
   }, []);
   // Changing the key destroys every old draft, request controller and repository handle.
   return <DemoWorkspace key={visualStorage ? 'visual' : temporary ? 'temporary' : 'browser'} temporary={Boolean(visualStorage) || temporary}
-    temporaryStorage={visualStorage ?? temporaryStorage} onChangeSpace={setTemporary} visual={Boolean(visualStorage)}
+    temporaryStorage={visualStorage ?? temporaryStorage} onChangeSpace={setTemporary} visual={Boolean(visualStorage)} pathRehearsal={pathRehearsal}
     openVisual={() => setVisualStorage(createTemporaryStorage())} closeVisual={visualOnly ? undefined : () => setVisualStorage(null)} />;
 }
 
 /** DEV only. Local journey state stays separate from explicit real chat transport. */
-function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, openVisual, closeVisual }: {
-  temporary: boolean; temporaryStorage: SyncStorage; onChangeSpace: (temporary: boolean) => void; visual: boolean; openVisual: () => void; closeVisual?: () => void;
+function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, openVisual, closeVisual, pathRehearsal }: {
+  temporary: boolean; temporaryStorage: SyncStorage; onChangeSpace: (temporary: boolean) => void; visual: boolean; openVisual: () => void; closeVisual?: () => void; pathRehearsal: boolean;
 }) {
   const router = useRouter();
   const repository = useRef<DemoRepository | null>(null);
@@ -129,7 +131,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
   const [chatExample, setChatExample] = useState<DevPatternExample | null>(null);
   const previewNextId = useRef(2);
   const [preview, setPreview] = useState<{ activeId: number; rows: { id: number; example: DevPatternExample }[] }>({
-    activeId: 1, rows: [{ id: 1, example: { kind: 'similar', followups: [] } },
+    activeId: 1, rows: pathRehearsal ? [{ id: 1, example: { kind: 'empty', followups: [] } }] : [{ id: 1, example: { kind: 'similar', followups: [] } },
       { id: 0, example: { kind: 'different', followups: [] } }],
   });
   const previewExample = preview.rows.find(row => row.id === preview.activeId)?.example ?? null;
@@ -172,12 +174,12 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
       if (Platform.OS !== 'web' || typeof window === 'undefined') {
         throw new Error('此 DEV 演示仅支持网页浏览器的本地存储。当前环境不可用，不会连接真实聊天。');
       }
-      const repo = temporary ? createDemoRepository(temporaryStorage, { allowPathExamples: true }) : createDemoRepository(window.localStorage);
+      const repo = temporary ? createDemoRepository(temporaryStorage, { allowPathExamples: true, allowPathRehearsal: pathRehearsal }) : createDemoRepository(window.localStorage);
       let next = repo.snapshot();
       if (visual && !next.session) {
         repo.login(repo.requestCode(DEMO_NUMBER));
         next = repo.snapshot();
-        if (next.session) repo.loadPathExamples(next.session, 'visual');
+        if (next.session && !pathRehearsal) repo.loadPathExamples(next.session, 'visual');
         next = repo.snapshot();
       }
       repository.current = repo;
@@ -187,7 +189,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
       setSnapshot(null);
       setInitialError(errorText(error, '本地演示无法初始化。'));
     }
-  }, [invalidatePractice, temporary, temporaryStorage, visual]);
+  }, [invalidatePractice, temporary, temporaryStorage, visual, pathRehearsal]);
   useEffect(() => {
     let active = true;
     mounted.current = true;
@@ -499,7 +501,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
 
   function renderPath(state: PatternState) {
     const dateOrder = [...state.path].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    const usePathList = temporary && state.path.some(entry => entry.source === '来自虚构聊天示例');
+    const usePathList = temporary && (pathRehearsal || state.path.some(entry => entry.source === '来自虚构聊天示例'));
     const focusedEntry = usePathList && pathEntryId ? dateOrder.find(entry => entry.entryId === pathEntryId) : undefined;
     const active = dateOrder.filter(entry => entry.linked);
     if (visual && focusedEntry) {
@@ -516,10 +518,18 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
             <View className="flex-row items-center gap-2"><DevVisualIcon name="leaf-outline" size={19} color="#50693e" /><Text className="text-base font-bold" style={{ color: soft.color }}>当时发生了什么</Text></View>
             <Text className="text-base" style={{ color: soft.color }}>{entry.fact}</Text>
           </View>
-          <View className="gap-2 rounded-2xl border p-4" style={{ borderColor: soft.borderColor }}>
-            <View className="flex-row items-center gap-2"><DevVisualIcon name="link-outline" size={19} color="#50693e" /><Text className="text-base font-bold" style={{ color: soft.color }}>可能的关联</Text></View>
+          {pathRehearsal && entry.type === 'event' && <View testID="path-my-response" className="gap-2 rounded-2xl border p-4" style={{ borderColor: soft.borderColor }}>
+            <Text className="text-base font-bold" style={{ color: soft.color }}>我的回应</Text>
             <Text className="text-base" style={{ color: soft.color }}>{entry.explanation || '未补充'}</Text>
             {!!entry.feeling && <Text className="text-sm text-stone-600">我的感受：{entry.feeling}</Text>}
+          </View>}
+          <View testID={pathRehearsal ? 'path-possible-association' : undefined} className="gap-2 rounded-2xl border p-4" style={{ borderColor: soft.borderColor }}>
+            <View className="flex-row items-center gap-2"><DevVisualIcon name="link-outline" size={19} color="#50693e" /><Text className="text-base font-bold" style={{ color: soft.color }}>可能的关联</Text></View>
+            <Text className="text-base" style={{ color: soft.color }}>{pathRehearsal && entry.type === 'event'
+              ? entry.linked && state.pattern.decision !== 'rejected' && active.filter(item => item.type === 'event').length >= 2
+                ? '另一次经历也出现了相似反应，可以先留意。' : '暂不归纳为反复出现的模式。'
+              : entry.explanation || '未补充'}</Text>
+            {(!pathRehearsal || entry.type !== 'event') && !!entry.feeling && <Text className="text-sm text-stone-600">我的感受：{entry.feeling}</Text>}
             {!entry.linked && <Text className="text-sm text-stone-600">已解除关联 · 原始事实仍保留</Text>}
           </View>
           <View className="flex-row gap-2">
@@ -610,7 +620,19 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
         <Button testID="login" title="登录演示账号" onPress={() => write(repo => repo.login(enteredCode), '已进入虚构演示账号。')} />
       </>}
     </Card>;
-    if (page === 'chat') return <DevConversation temporaryTestSpace={temporary} example={visual ? previewExample : chatExample} visualPreview={visual} onExampleChange={visual ? updatePreviewExample : temporary ? setChatExample : undefined} previewHistory={visual ? {
+    if (page === 'chat') return <DevConversation rehearsePathTurn={pathRehearsal ? text => {
+      const session = snapshot?.session;
+      if (!session || !currentView() || !repository.current) return null;
+      try {
+        const { snapshot: next, reply, similar } = repository.current.rehearsePathTurn(session, text);
+        setSnapshot(next);
+        setNotice(null);
+        return { reply, similar };
+      } catch {
+        setNotice({ kind: 'error', text: '虚构路径未保存，原记录没有改变。' });
+        return null;
+      }
+    } : undefined} temporaryTestSpace={temporary} example={visual ? previewExample : chatExample} visualPreview={visual} onExampleChange={visual ? updatePreviewExample : temporary ? setChatExample : undefined} previewHistory={visual ? {
       activeId: preview.activeId,
       rows: preview.rows.map(({ id, example }) => ({ id, title: example.kind === 'similar' ? '开会后一直在想' : example.kind === 'different' ? '下楼散步' : example.followups[0]?.slice(0, 32) || '新对话' })),
       select: id => setPreview(current => ({ ...current, activeId: id })),
@@ -618,10 +640,10 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
     } : undefined} beforeSend={beforeChatSend} resetKey={chatGeneration} onConfirm={candidate} onDraftDiscard={discardChatDraft} onPracticeCandidate={receivePracticeCandidate} onPracticeInvalidate={invalidatePractice} footer={<>{renderPracticeCandidate()}{renderDraft()}</>} />;
     if (visual && page === 'me') return <>
       <View className="flex-row items-center justify-between"><Text className="text-2xl font-bold" style={{ color: soft.color }}>我的</Text><Pressable accessibilityRole="button" accessibilityLabel="账户信息" onPress={() => setShowVisualAccount(true)} style={{ minHeight: 44, justifyContent: 'center' }}><DevVisualIcon name="settings-outline" size={21} color={soft.color} /></Pressable></View>
-      <Pressable testID="visual-open-existing-login" accessibilityRole="link" accessibilityLabel="登录 / 注册" onPress={() => {
+      {!pathRehearsal && <Pressable testID="visual-open-existing-login" accessibilityRole="link" accessibilityLabel="登录 / 注册" onPress={() => {
         if (typeof window !== 'undefined') window.location.assign('/ceshi/login/?entry=chat');
       }} className="flex-row items-center gap-3 py-2"><DevVisualFox large />
-        <View><Text className="text-lg font-bold" style={{ color: soft.color }}>登录 / 注册</Text><Text style={{ color: '#74675d' }}>使用手机号验证 ›</Text></View></Pressable>
+        <View><Text className="text-lg font-bold" style={{ color: soft.color }}>登录 / 注册</Text><Text style={{ color: '#74675d' }}>使用手机号验证 ›</Text></View></Pressable>}
       <Pressable testID="mode-open" accessibilityRole="button" accessibilityLabel="我的模式" onPress={() => navigate('patterns')} className="flex-row items-center gap-3 rounded-2xl border p-3" style={{ borderColor: soft.borderColor, minHeight: 64 }}>
         <View className="rounded-full items-center justify-center" style={{ width: 36, height: 36, backgroundColor: '#edf0e5' }}><DevVisualIcon name="leaf-outline" size={20} color="#50693e" /></View>
         <View className="flex-1"><Text className="text-base font-bold" style={{ color: soft.color }}>我的模式</Text><Text className="text-sm" style={{ color: '#74675d' }}>回看可能反复出现的经历</Text></View><DevVisualIcon name="chevron-forward" size={18} color="#74675d" />
@@ -650,10 +672,10 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
       <Button testID="patterns-back" title="返回我的" secondary onPress={() => navigate('me')} />
       <Text className="text-2xl font-semibold text-stone-900">我的模式</Text>
       <Text className="text-stone-600">选择一条，查看它的理解、练习和路径。这里只保留你明确保存的内容。</Text></>}
-      {temporary && list.status === 'ready' && list.data.length === 0 && snapshot.session && <Button testID="load-path-examples" title="加载两条虚构模式" secondary onPress={() => { const session = snapshot.session; if (session) write(repo => repo.loadPathExamples(session), '已加载虚构示例，仅本页可见。'); }} />}
+      {temporary && !pathRehearsal && list.status === 'ready' && list.data.length === 0 && snapshot.session && <Button testID="load-path-examples" title="加载两条虚构模式" secondary onPress={() => { const session = snapshot.session; if (session) write(repo => repo.loadPathExamples(session), '已加载虚构示例，仅本页可见。'); }} />}
       {list.status === 'error' ? <Card><Text className="text-red-800">模式列表未能加载：{list.error}</Text><Button testID="list-retry" title="重试读取列表" secondary onPress={retryList} /></Card>
         : list.status !== 'ready' ? <Text className="text-stone-600">正在读取模式…</Text>
-          : list.data.length === 0 ? <Card testID="patterns-empty"><Text className="text-stone-700">还没有保存的发现。聊天无需逐轮确认；想留下某次发现时，可选择“保存这次发现”，编辑后明确保存。</Text><Button title="去聊天" onPress={() => navigate('chat')} /></Card>
+          : list.data.length === 0 ? <Card testID="patterns-empty"><Text className="text-stone-700">{pathRehearsal ? '还没有路径线索。这里不会预填示例，试试先在聊天里发送一条虚构经历。' : '还没有保存的发现。聊天无需逐轮确认；想留下某次发现时，可选择“保存这次发现”，编辑后明确保存。'}</Text><Button title="去聊天" onPress={() => navigate('chat')} /></Card>
             : list.data.map(({ pattern: item, path }, i) => visual ? <Pressable key={item.patternId} testID={`pattern-open-${item.patternId}`} accessibilityRole="button" accessibilityLabel={`查看模式：${item.name}`} onPress={() => navigate('detail', item.patternId)} className="flex-row items-center gap-3 rounded-2xl border p-3" style={{ borderColor: soft.borderColor, minHeight: 83 }}><View className="h-9 w-9 items-center justify-center rounded-full" style={{ backgroundColor: i === 0 ? '#edf0e5' : '#f8ead9' }}><DevVisualIcon name={i === 0 ? 'people' : 'laptop-outline'} size={21} color={i === 0 ? '#50693e' : accent} /></View><View className="flex-1 gap-2"><Text className="text-base font-bold" style={{ color: soft.color }}>{item.name}</Text><View className="flex-row flex-wrap items-center gap-2"><Text className="rounded-full px-2 py-1 text-xs" style={{ backgroundColor: '#edf0e5', color: '#425837' }}>{item.decision === 'uncertain' ? '待观察' : decisionLabels[item.decision]}</Text><Text className="text-sm text-stone-600">{path.filter(entry => entry.linked).length} 条路径记录</Text></View></View><DevVisualIcon name="chevron-forward" size={18} color="#74675d" /></Pressable> : <Pressable key={item.patternId} testID={`pattern-open-${item.patternId}`} accessibilityRole="button" accessibilityLabel={`查看模式：${item.name}`}
               onPress={() => navigate('detail', item.patternId)} className="rounded-2xl border border-stone-200 bg-white p-5 gap-2" style={{ minHeight: 80 }}>
               <View className="flex-row items-center gap-3"><Text className="flex-1 text-lg font-semibold text-orange-800">{item.name}</Text><Text className="text-xl text-orange-700">›</Text></View>
@@ -668,7 +690,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
         <Button testID="pattern-retry" title="重试读取详情" secondary onPress={retryDetail} /></Card>
     </>;
     const scope = { accountId: pattern.accountId, patternId: pattern.patternId };
-    if (page === 'detail' && pathEntryId && temporary && selected.path.some(entry => entry.source === '来自虚构聊天示例')) {
+    if (page === 'detail' && pathEntryId && temporary && (pathRehearsal || selected.path.some(entry => entry.source === '来自虚构聊天示例'))) {
       return <View testID="path-record-detail" className="gap-4">{renderPath(selected)}{renderDraft()}</View>;
     }
     if (page === 'detail') return <View testID="pattern-detail" className="gap-5">
@@ -765,5 +787,3 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
     </View>
   </Screen>;
 }
-
-

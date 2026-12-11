@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { useFocusEffect } from 'expo-router';
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { PATH_REHEARSAL } from '@/features/synthetic-demo/repository';
 import { MessageListView } from '@/screens/chat/components/MessageListView';
 import { MultimodalInputView } from '@/screens/chat/components/MultimodalInputView';
 import type { ChatMessage } from '@/screens/chat/types';
@@ -29,7 +30,7 @@ export function DevVisualFox({ large = false }: { large?: boolean }) {
   </View>;
 }
 
-export type DevPatternExample = { kind: 'similar' | 'different' | 'empty'; followups: string[] };
+export type DevPatternExample = { kind: 'similar' | 'different' | 'empty'; followups: string[]; rehearsalReplies?: { reply: string; similar: boolean }[] };
 type PreviewHistory = { rows: { id: number; title: string }[]; activeId: number; select: (id: number) => void; add: (kind: DevPatternExample['kind']) => void };
 export interface DevUnderstandingDraft { text: string; input: string; requestId: string }
 const initial: DevRealRequestSnapshot = {
@@ -48,7 +49,8 @@ function Action({ id, title, onPress }: { id: string; title: string; onPress: ()
 }
 
 /** Reuses the live presentation, without mounting the live provider/history/audio effects. */
-export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, beforeSend, onPracticeCandidate, onPracticeInvalidate, temporaryTestSpace = false, example = null, visualPreview = false, onExampleChange, previewHistory }: {
+export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, beforeSend, onPracticeCandidate, onPracticeInvalidate, temporaryTestSpace = false, example = null, visualPreview = false, onExampleChange, previewHistory, rehearsePathTurn }: {
+  rehearsePathTurn?: (text: string) => { reply: string; similar: boolean } | null;
   previewHistory?: PreviewHistory;
   visualPreview?: boolean;
   example?: DevPatternExample | null;
@@ -150,7 +152,12 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
     if (patternExample) {
       const text = input.trim();
       if (!text) return;
-      onExampleChange?.(current => current ? { ...current, followups: [...current.followups, text] } : null);
+      const result = rehearsePathTurn?.(text);
+      if (rehearsePathTurn && !result) return;
+      onExampleChange?.(current => current ? {
+        ...current, followups: [...current.followups, text],
+        ...(result ? { rehearsalReplies: [...(current.rehearsalReplies ?? []), result] } : {}),
+      } : null);
       setInput('');
       return;
     }
@@ -183,7 +190,11 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
   ] : [];
   const displayMessages: ChatMessage[] = patternExample ? [
     ...starter,
-    ...exampleFollowups.map((content, index): ChatMessage => ({ id: `mock-followup-${index}`, role: 'user', content, timestamp: 0 })),
+    ...exampleFollowups.flatMap((content, index): ChatMessage[] => {
+      const response = example?.rehearsalReplies?.[index];
+      const user: ChatMessage = { id: `mock-followup-${index}`, role: 'user', content, timestamp: 0 };
+      return response ? [user, { id: `rehearsal-reply-${index}`, role: 'assistant', content: response.reply, responseLayer: 'deep', timestamp: 0 }] : [user];
+    }),
   ] : messages;
   const statusText = patternExample ? '固定模拟对话，只在本页显示，不调用模型。' : state.error ?? {
     idle: '仅点击发送才会请求。同一对话可连续发送，不加载原聊天历史。',
@@ -204,7 +215,11 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
         <DevVisualFox />
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel="AI 陪伴，非诊断；切换虚构样例" onPress={() => setShowSafetyControls(value => !value)} className="self-start rounded-full px-2 py-1" style={{ backgroundColor: '#f0e9e1', minHeight: 28 }}><Text className="text-xs" style={{ color: '#51433a' }}>AI 陪伴 · 非诊断 ⓘ</Text></Pressable>
-      {showSafetyControls && <View className="gap-1"><Action id="dev-pattern-example-similar" title="模拟聊天：有相似经历" onPress={() => { previewHistory?.add('similar'); setInput(''); setShowSafetyControls(false); }} />
+      {rehearsePathTurn && <Text className="text-xs text-stone-600">虚构路径演练 · 点输入框左侧的 ＋ 选示例。只记示例摘要，刷新清空。</Text>}
+      {showSafetyControls && rehearsePathTurn && <View className="gap-1">
+        {PATH_REHEARSAL.map((sample, i) => <Action key={sample} id={`path-rehearsal-example-${i}`} title={sample} onPress={() => { setInput(sample); setShowSafetyControls(false); }} />)}
+      </View>}
+      {showSafetyControls && !rehearsePathTurn && <View className="gap-1"><Action id="dev-pattern-example-similar" title="模拟聊天：有相似经历" onPress={() => { previewHistory?.add('similar'); setInput(''); setShowSafetyControls(false); }} />
       <Action id="dev-pattern-example-different" title="模拟聊天：没有相似经历" onPress={() => { previewHistory?.add('different'); setInput(''); setShowSafetyControls(false); }} /></View>}
     </View>
     <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 14, gap: 12, paddingBottom: 20 }}>
@@ -215,7 +230,8 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
         <View className="shrink"><Text className="rounded-2xl border px-3 py-3 text-base" style={{ color: '#30241d', lineHeight: 24, backgroundColor: message.role === 'user' ? '#fae9d8' : '#fffcf9', borderColor: '#f1e7de' }}>{message.content}</Text>
         {i < starter.length && <Text className={`pt-1 text-xs text-stone-500 ${i === 0 ? 'text-right' : ''}`}>{i === 0 ? '09:12' : '09:13'}</Text>}</View>
       </View>
-      {message.id === 'mock-reply' && patternExample === 'similar' && <Text testID="pattern-similarity-hint" className="pl-8 text-sm" style={{ color: '#4e673c' }}>这段经历和之前聊过的有点像。</Text>}
+      {((message.id === 'mock-reply' && patternExample === 'similar') ||
+        (message.id.startsWith('rehearsal-reply-') && example?.rehearsalReplies?.[Number(message.id.slice('rehearsal-reply-'.length))]?.similar)) && <Text testID="pattern-similarity-hint" className="pl-8 text-sm" style={{ color: '#4e673c' }}>这段经历和之前聊过的有点像。</Text>}
       </React.Fragment>)}
     </ScrollView>
     <View className="flex-row items-center gap-2 px-4 py-2">
@@ -312,4 +328,3 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
     </>}
   </View>;
 }
-
