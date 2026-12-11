@@ -3,18 +3,38 @@ import assert from 'node:assert/strict';
 import {composeQuizAndPath} from './accountDispatch.candidate.mjs';
 import {createDevAccountTurn} from './accountTurn.mjs';
 import {createDevPathTransport} from './pathTransport.mjs';
-import {readFile} from 'node:fs/promises';
+import {readFile,lstat,realpath} from 'node:fs/promises';
 import {createDevPathStore,FIRST_PATTERN} from './pathStore.mjs';
+
+const privateSocket=process.env.EF399_PRIVATE_FIXTURE_SOCKET;
+async function fixtureHost() {
+  if (privateSocket===undefined) return '127.0.0.1'; // fixed CI postgres service only
+  assert.match(privateSocket,/^\/tmp\/ef399-db\.[A-Za-z0-9]{8}\/sock$/);
+  const root=privateSocket.slice(0,-5);
+  const [dir,parent,socket]=await Promise.all([lstat(privateSocket),lstat(root),lstat(privateSocket+'/.s.PGSQL.55439')]);
+  assert.equal(await realpath(privateSocket),privateSocket);
+  for (const item of [dir,parent]) {
+    assert.ok(item.isDirectory());
+    assert.equal(item.uid,process.getuid());
+    assert.equal(item.mode&0o777,0o700);
+  }
+  assert.ok(socket.isSocket());
+  assert.equal(socket.uid,process.getuid());
+  return privateSocket;
+}
 
 test('PostgreSQL: same account survives re-login; other account, duplicates and stale edits fail closed',
   {skip:process.env.EF399_LOCAL_PG_FIXTURE!=='1'},async()=>{
     const {Client}=await import('pg');
-    // Deliberately no environment-selected host, connection string or database.
-    const db=new Client({host:'127.0.0.1',port:55439,database:'ef399_fixture',user:'ef399_fixture'});
+    // Fixed CI service or a strictly validated, self-owned disposable Unix fixture only.
+    const host=await fixtureHost();
+    const db=new Client({host,port:55439,database:'ef399_fixture',user:'ef399_fixture'});
+
     await db.connect();
     try {
-      const dbName=(await db.query('SELECT current_database() AS name')).rows[0].name;
-      assert.equal(dbName,'ef399_fixture');
+      const identity=(await db.query('SELECT current_database() AS name, inet_server_addr() IS NULL AS unix')).rows[0];
+      assert.equal(identity.name,'ef399_fixture');
+      if (privateSocket!==undefined) assert.equal(identity.unix,true);
       await db.query('CREATE SCHEMA ef_quiz_account_dev');
       await db.query(`CREATE TABLE ef_quiz_account_dev.account(id uuid PRIMARY KEY);
         CREATE TABLE ef_quiz_account_dev.session(browser_digest text PRIMARY KEY,token_digest text NOT NULL,
