@@ -1,0 +1,21 @@
+-- EF-399 candidate for the existing DEV account database only. Not applied or
+-- granted by chat deployments. The standing DEV runtime and grants are a separate review.
+BEGIN;
+CREATE TABLE ef_quiz_account_dev.chat_path_observation (
+  id uuid NOT NULL DEFAULT pg_catalog.gen_random_uuid(),
+  account_id uuid NOT NULL REFERENCES ef_quiz_account_dev.account(id) ON DELETE CASCADE,
+  request_id uuid NOT NULL,
+  pattern_key text NOT NULL CHECK (pattern_key='carry-responsibility-first'),
+  excerpt text NOT NULL CHECK (char_length(excerpt) BETWEEN 1 AND 360),
+  prior_id uuid,
+  payload_digest text NOT NULL CHECK (payload_digest ~ '^[a-f0-9]{64}$'),
+  note text NOT NULL DEFAULT '' CHECK (char_length(note)<=500),
+  revision integer NOT NULL DEFAULT 1 CHECK (revision>0),
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (id),
+  UNIQUE (account_id, request_id)
+);
+CREATE INDEX chat_path_observation_owner_history
+  ON ef_quiz_account_dev.chat_path_observation(account_id,pattern_key,created_at DESC,id DESC);
+REVOKE ALL ON ef_quiz_account_dev.chat_path_observation FROM PUBLIC;
+COMMIT;
