@@ -43,7 +43,7 @@ export async function harness(options = {}) {
   const routes = new Map();
   const timers = new Map();
   let now = options.now ?? 100_000, timerId = 0, sessionId = 0;
-  const processMock = { env: { NODE_ENV: nodeEnv, DASHSCOPE_API_KEY: apiKey, DEV_CANDIDATE_DIAGNOSTICS: options.candidateDiagnosticEnabled, DEV_PRACTICE_V2: options.practiceV2Enabled, EF399_DEV_LIVE_RESPONSE_UNTIL: options.liveQaUntil,
+  const processMock = { env: { NODE_ENV: nodeEnv, DASHSCOPE_API_KEY: apiKey, DEV_CANDIDATE_DIAGNOSTICS: options.candidateDiagnosticEnabled, DEV_PRACTICE_V2: options.practiceV2Enabled,
     ...(Object.hasOwn(options, 'model') ? { MODEL_DEEP: options.model } : {}),
     ...(Object.hasOwn(options, 'baseUrl') ? { DASHSCOPE_BASE_URL: options.baseUrl } : {}),
   }, cwd: () => '/mock-server' };
@@ -218,14 +218,25 @@ export async function harness(options = {}) {
   const liveQaModule = await sourceModule('../devLiveResponseQa.ts');
   const qaReceipts = new Set();
   await liveQaModule.link(specifier => {
+    if (specifier === 'node:buffer') return new vm.SyntheticModule(['Buffer'], function () { this.setExport('Buffer', Buffer); }, { context });
     if (specifier !== 'node:fs') throw new Error('Unexpected live QA dependency');
-    return new vm.SyntheticModule(['openSync', 'closeSync'], function () {
-      this.setExport('openSync', tracked('qa.reserve', (name, mode, permissions) => {
+    return new vm.SyntheticModule(['openSync', 'closeSync', 'constants', 'fstatSync', 'readSync'], function () {
+      this.setExport('constants', { O_RDONLY:0, O_NOFOLLOW:1, O_NONBLOCK:2 });
+      this.setExport('fstatSync', () => ({ isFile: () => true, uid:options.liveQaUid ?? 0, mode:options.liveQaMode ?? 0o444, nlink:1, size:14 }));
+      this.setExport('readSync', (_fd, dest) => Buffer.from(String(options.liveQaUntil)+'\n').copy(dest));
+      const reserve=tracked('qa.reserve', (name, mode, permissions) => {
         if (!/^\/tmp\/ef399-dev-live-response-\d{13}\.once$/.test(name)
           || mode !== 'wx' || permissions !== 0o600 || qaReceipts.has(name)) throw new Error('Untrusted or repeated fixture reservation');
         qaReceipts.add(name);
         return 1;
-      }));
+      });
+      this.setExport('openSync', (name, mode, permissions) => {
+        if (name==='/run/ef399-dev-live-response.until') {
+          if (mode!==3 || options.liveQaUntil===undefined) throw new Error('Window unavailable');
+          return 2;
+        }
+        return reserve(name,mode,permissions);
+      });
       this.setExport('closeSync', () => {});
     }, { context });
   });

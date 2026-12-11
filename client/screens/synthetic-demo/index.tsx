@@ -96,8 +96,9 @@ export default function SyntheticDemoScreen({ visualOnly = false }: { visualOnly
     ? new URLSearchParams(window.location.search).get('rehearsal') : null);
   const consentRehearsal = rehearsal === 'path-consent';
   const pathRehearsal = rehearsal === 'path' || consentRehearsal;
+  // UI selector only. The server keeps this mode closed unless an operator arms one DEV turn.
   const liveResponseRehearsal = visualOnly && rehearsal === 'live-response'
-    && process.env.EXPO_PUBLIC_APP_ENV === 'DEV' && process.env.EXPO_PUBLIC_DEV_LIVE_RESPONSE_QA === '1';
+    && process.env.EXPO_PUBLIC_APP_ENV === 'DEV';
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined' || window.location?.search !== '?preview=chat') return;
     window.history.replaceState(window.history.state, '', '/demo');
