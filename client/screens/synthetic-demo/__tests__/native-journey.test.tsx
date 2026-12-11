@@ -154,7 +154,7 @@ describe('EF-385 native journey with the real controller, views and local reposi
     expect(node('visual-open-existing-login').props.accessibilityRole).toBe('link');
     await press('visual-open-existing-login');
     expect(assignLocation).toHaveBeenCalledTimes(1);
-    expect(assignLocation).toHaveBeenCalledWith('/ceshi/login/');
+    expect(assignLocation).toHaveBeenCalledWith('/ceshi/login/?entry=chat');
     await press('mode-open');
     expect(nodes('nav-chat')).toHaveLength(0);
     expect(output()).toContain('条路径记录');
