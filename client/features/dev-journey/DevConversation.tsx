@@ -49,7 +49,8 @@ function Action({ id, title, onPress }: { id: string; title: string; onPress: ()
 }
 
 /** Reuses the live presentation, without mounting the live provider/history/audio effects. */
-export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, beforeSend, onPracticeCandidate, onPracticeInvalidate, temporaryTestSpace = false, example = null, visualPreview = false, onExampleChange, previewHistory, rehearsePathTurn }: {
+export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, beforeSend, onPracticeCandidate, onPracticeInvalidate, temporaryTestSpace = false, example = null, visualPreview = false, onExampleChange, previewHistory, rehearsePathTurn, rehearsalNotice }: {
+  rehearsalNotice?: string;
   rehearsePathTurn?: (text: string) => { reply: string; similar: boolean } | null;
   previewHistory?: PreviewHistory;
   visualPreview?: boolean;
@@ -215,7 +216,7 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
         <DevVisualFox />
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel="AI 陪伴，非诊断；切换虚构样例" onPress={() => setShowSafetyControls(value => !value)} className="self-start rounded-full px-2 py-1" style={{ backgroundColor: '#f0e9e1', minHeight: 28 }}><Text className="text-xs" style={{ color: '#51433a' }}>AI 陪伴 · 非诊断 ⓘ</Text></Pressable>
-      {rehearsePathTurn && <Text className="text-xs text-stone-600">虚构路径演练 · 点输入框左侧的 ＋ 选示例。只记示例摘要，刷新清空。</Text>}
+      {rehearsePathTurn && <Text className="text-xs text-stone-600">虚构路径演练 · 点输入框左侧的 ＋ 选示例。{rehearsalNotice ?? '只记示例摘要，刷新清空。'}</Text>}
       {showSafetyControls && rehearsePathTurn && <View className="gap-1">
         {PATH_REHEARSAL.map((sample, i) => <Action key={sample} id={`path-rehearsal-example-${i}`} title={sample} onPress={() => { setInput(sample); setShowSafetyControls(false); }} />)}
       </View>}
