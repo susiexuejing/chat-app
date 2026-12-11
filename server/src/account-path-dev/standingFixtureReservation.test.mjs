@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,readdirSync,readFileSync,rmSync,mkdirSync,symlinkSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {createPrivateWindowClaim,createStandingFixtureReservation} from './standingFixtureReservation.candidate.mjs';
+
+const windowId='84be0c7a-e643-4c8e-8e32-f9cd3808ed3a';
+const fixtureId='84be0c7a-e643-4c8e-8e32-f9cd3808ed3b';
+const requestId='84be0c7a-e643-4c8e-8e32-f9cd3808ed3c';
+const secondId='84be0c7a-e643-4c8e-8e32-f9cd3808ed3d';
+
+test('one private receipt across two concurrent attempts and new runtime instances',async()=>{
+  const root=mkdtempSync(join(tmpdir(),'ef399-budget-qa.'));
+  try{
+    const options={enabled:true,environment:'DEV',now:()=>1000,
+      readArmedWindow:async()=>({id:windowId,fixtureId,until:2000}),
+      resolveEligibleFixture:async()=>({id:fixtureId,optedIn:true})};
+    const make=()=>createStandingFixtureReservation({...options,claim:createPrivateWindowClaim(root)});
+    const first=make(),second=make();
+    assert.deepEqual((await Promise.all([first({},requestId),second({},secondId)])).sort(),['admitted','already-attempted']);
+    assert.equal(await make()({},requestId),'already-attempted');
+    assert.deepEqual(readdirSync(root),['window-'+windowId+'.once']);
+    assert.equal(readFileSync(join(root,readdirSync(root)[0])).length,0);
+  }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+test('off, expired, long, wrong fixture and absent opt-in never consume an attempt',async()=>{
+  const base={enabled:true,environment:'DEV',now:()=>1000,
+    readArmedWindow:async()=>({id:windowId,fixtureId,until:2000}),
+    resolveEligibleFixture:async()=>({id:fixtureId,optedIn:true}),
+    claim:()=>assert.fail('closed reservation reached claim')};
+  for(const options of [{enabled:false},{environment:'production'},{readArmedWindow:()=>null},
+    {readArmedWindow:()=>({id:windowId,fixtureId,until:1000})},
+    {readArmedWindow:()=>({id:windowId,fixtureId,until:301001})},
+    {resolveEligibleFixture:()=>({id:secondId,optedIn:true})},{resolveEligibleFixture:()=>({id:fixtureId,optedIn:false})}]){
+    assert.equal(await createStandingFixtureReservation({...base,...options})({},requestId),'limited');
+  }
+  assert.equal(await createStandingFixtureReservation(base)(null,requestId),'login-required');
+  assert.equal(await createStandingFixtureReservation(base)({},'invalid'),'limited');
+});
+test('a claim is unavailable in nonprivate, missing or symlinked directories',()=>{
+  const root=mkdtempSync(join(tmpdir(),'ef399-budget-qa.'));
+  try{
+    mkdirSync(join(root,'public'),{mode:0o755});
+    symlinkSync(root,join(root,'link'));
+    for(const name of ['public','link','missing']) assert.equal(createPrivateWindowClaim(join(root,name))(windowId),'unavailable');
+  }finally{rmSync(root,{recursive:true,force:true});}
+});
