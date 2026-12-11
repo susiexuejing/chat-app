@@ -174,7 +174,12 @@ describe('EF-385 native journey with the real controller, views and local reposi
     await press('dev-preview-chat-0');
     expect(output()).toContain('今天下楼散了会儿步。');
     expect(nodes('pattern-similarity-hint')).toHaveLength(0);
+    expect(nodes('dev-new-chat')).toHaveLength(0);
+    await press('dev-chat-history');
+    expect(output().indexOf('dev-new-chat')).toBeLessThan(output().indexOf('dev-chat-history-section-label'));
+    expect(node('dev-chat-history-section-label').children.join('')).toBe('聊天记录');
     await press('dev-new-chat');
+    expect(nodes('dev-chat-history-panel')).toHaveLength(0);
     expect(output()).not.toContain('仍留在预览中');
     expect(output()).toContain('这是一个新对话');
     await send('换个话题：我明天想去买一盆薄荷。');
