@@ -88,12 +88,13 @@ function createTemporaryStorage(): SyncStorage {
 export default function SyntheticDemoScreen() {
   const [temporary, setTemporary] = useState(false);
   const [temporaryStorage] = useState<SyncStorage>(createTemporaryStorage);
-  const [visualStorage, setVisualStorage] = useState<SyncStorage | null>(null);
   // This URL selects a preview screen only. It does not authenticate or import data.
+  const [visualStorage, setVisualStorage] = useState<SyncStorage | null>(() =>
+    Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.search === '?preview=chat'
+      ? createTemporaryStorage() : null);
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined' || window.location?.search !== '?preview=chat') return;
     window.history.replaceState(window.history.state, '', '/demo');
-    setVisualStorage(createTemporaryStorage());
   }, []);
   // Changing the key destroys every old draft, request controller and repository handle.
   return <DemoWorkspace key={visualStorage ? 'visual' : temporary ? 'temporary' : 'browser'} temporary={Boolean(visualStorage) || temporary}
