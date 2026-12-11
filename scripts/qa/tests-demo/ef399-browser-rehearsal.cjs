@@ -179,6 +179,7 @@ async function verifyAccountPath(browser) {
     await page.getByTestId('account-qa-load').click();
     await page.getByText('还没有关联的路径记录。',{exact:true}).waitFor();
     assert.equal(calls.length,1);
+    await page.getByTestId('account-qa-patterns-back').click();
     await page.getByTestId('nav-chat').click();
     await page.getByTestId('account-qa-chat-fixture').click();
     await page.getByTestId('chat-send').click();
