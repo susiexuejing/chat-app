@@ -1,3 +1,4 @@
+import {normalizePathSummary,showPathSummary} from './pathSummary.mjs';
 import {createHash} from 'node:crypto';
 
 const DIGEST = /^[a-f0-9]{64}$/;
@@ -10,21 +11,21 @@ const record = `WITH owner AS (
 ), eligible_prior AS (
   SELECT p.id FROM ef_quiz_account_dev.chat_path_observation p
   JOIN owner o ON o.account_id=p.account_id WHERE p.id=$6::uuid
-    AND p.pattern_key=$4 AND p.request_id<>$3::uuid
+    AND p.pattern_key=$4 AND (p.summary->>'reaction')=(($5::jsonb)->>'reaction') AND p.request_id<>$3::uuid
 ), saved AS (
   INSERT INTO ef_quiz_account_dev.chat_path_observation AS existing
-    (account_id, request_id, pattern_key, excerpt, prior_id, payload_digest)
-  SELECT account_id,$3::uuid,$4,$5,(SELECT id FROM eligible_prior),$7 FROM owner
+    (account_id, request_id, pattern_key, summary, prior_id, payload_digest)
+  SELECT account_id,$3::uuid,$4,$5::jsonb,(SELECT id FROM eligible_prior),$7 FROM owner
   ON CONFLICT (account_id,request_id) DO UPDATE SET request_id=EXCLUDED.request_id
   WHERE existing.payload_digest=EXCLUDED.payload_digest
   RETURNING id,prior_id
 )
 SELECT EXISTS(SELECT FROM owner) AS authorized,saved.id,saved.prior_id
 FROM (SELECT 1) AS control LEFT JOIN saved ON true`;
-const list = `SELECT p.id,p.excerpt,p.created_at,p.note,p.revision
+const list = `SELECT p.id,p.summary,p.created_at,p.note,p.revision
 FROM ef_quiz_account_dev.session s
 LEFT JOIN LATERAL (
-  SELECT id,excerpt,created_at,note,revision FROM ef_quiz_account_dev.chat_path_observation
+  SELECT id,summary,created_at,note,revision FROM ef_quiz_account_dev.chat_path_observation
   WHERE account_id=s.account_id AND pattern_key=$3
   ORDER BY created_at DESC,id DESC LIMIT 25
 ) p ON true WHERE ${active} ORDER BY p.created_at DESC,p.id DESC`;
@@ -59,13 +60,14 @@ export function createDevPathStore(db) {
     async recordObservation(verified, input) {
       const auth=credentials(verified);
       if (!auth) return signedOut;
-      const {requestId,patternKey,excerpt,priorId=null}=input??{};
-      if (!isUuid(requestId) || patternKey!==FIRST_PATTERN || !bounded(excerpt,360)
+      const {requestId,patternKey,summary,priorId=null}=input??{};
+      const normalized=normalizePathSummary(summary);
+      if (!isUuid(requestId) || patternKey!==FIRST_PATTERN || !normalized
         || (priorId!==null && !isUuid(priorId))) return invalid;
-      const normalized=excerpt.trim();
+      const encoded=JSON.stringify(normalized);
       const digest=createHash('sha256').update(JSON.stringify([patternKey,normalized,priorId])).digest('hex');
       try {
-        const result=await db.query(record,[...auth,requestId,patternKey,normalized,priorId,digest]);
+        const result=await db.query(record,[...auth,requestId,patternKey,encoded,priorId,digest]);
         const row=result.rows[0];
         if (!row?.authorized) return signedOut;
         if (!row.id) return {status:'conflict'};
@@ -79,7 +81,7 @@ export function createDevPathStore(db) {
         const result=await db.query(list,[...auth,FIRST_PATTERN]);
         if (!result.rows.length) return signedOut;
         return {status:'signed-in',patternKey:FIRST_PATTERN,records:result.rows.filter(r=>r.id).map(r=>({
-          id:r.id, excerpt:r.excerpt, createdAt:new Date(r.created_at).toISOString(),
+          id:r.id, summary:showPathSummary(r.summary), createdAt:new Date(r.created_at).toISOString(),
           note:r.note, revision:r.revision
         }))};
       } catch {return unavailable;}

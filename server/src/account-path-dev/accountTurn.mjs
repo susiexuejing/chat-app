@@ -1,3 +1,4 @@
+import {normalizePathSummary} from './pathSummary.mjs';
 import {FIRST_PATTERN} from './pathStore.mjs';
 
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -43,13 +44,14 @@ export function createDevAccountTurn({enabled=false,reserve,generate,compare,sto
     const done={status:'complete',requestId,reply,hint:null};
     const observation=response?.observation;
     if (observation?.patternKey!==FIRST_PATTERN||!known(observation?.relation)) return done;
-    const excerpt=normalized(observation.excerpt,360);
-    if (!excerpt||!text.includes(excerpt)) return done;
+    const summary=normalizePathSummary(observation.summary);
+    const evidence=normalized(observation.evidence,360);
+    if (!summary||!evidence||!text.includes(evidence)) return done;
     try {
-      const id=observation.relation==='same-cue'?await compare(verifiedSession,{excerpt}):null;
+      const id=observation.relation==='same-cue'?await compare(verifiedSession,{summary}):null;
       if (signal?.aborted) return {status:'cancelled'};
       const saved=await store.recordObservation(verifiedSession,{
-        requestId,patternKey:FIRST_PATTERN,excerpt,priorId:isUuid(id)?id:null
+        requestId,patternKey:FIRST_PATTERN,summary,priorId:isUuid(id)?id:null
       });
       if (saved.status!=='saved') return {...done,pathStatus:'not-saved'};
       return saved.priorId&&saved.hintAnchor===requestId?{...done,hint:{anchor:requestId}}:done;

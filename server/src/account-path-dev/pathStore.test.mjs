@@ -6,7 +6,8 @@ const credentials={browserDigest:'a'.repeat(64),sessionDigest:'b'.repeat(64)};
 const requestId='6af5b861-5ace-4ba5-90aa-c19454a4ca04';
 const priorId='60cd7834-7028-40d6-b280-60b1e98d4ce2';
 const id='001ed9d7-2b12-4426-9a3e-2cb1baef765a';
-const input={requestId,patternKey:FIRST_PATTERN,excerpt:'开会后先想到要把别人的事也扛下来。',priorId};
+const summary={context:'extra-task-assigned',reaction:'took-on-extra-work',followThrough:null};
+const input={requestId,patternKey:FIRST_PATTERN,summary,priorId};
 const make=(produce)=>{
   const calls=[];
   const store=createDevPathStore({query(sql,values){calls.push({sql,values}); return produce();}});
@@ -27,7 +28,7 @@ test('recording uses the active session, own prior record, stable retry digest a
   assert.deepEqual(got,{status:'saved',id,priorId,hintAnchor:requestId});
   assert.deepEqual(got,retry);
   assert.deepEqual(calls[0].values,calls[1].values);
-  assert.deepEqual(calls[0].values.slice(0,6),[credentials.browserDigest,credentials.sessionDigest,requestId,FIRST_PATTERN,input.excerpt,priorId]);
+  assert.deepEqual(calls[0].values.slice(0,6),[credentials.browserDigest,credentials.sessionDigest,requestId,FIRST_PATTERN,JSON.stringify(summary),priorId]);
   assert.match(calls[0].values[6],/^[a-f0-9]{64}$/);
   assert.match(calls[0].sql,/token_digest=\$2 AND expires_at > clock_timestamp\(\) FOR UPDATE/);
   assert.match(calls[0].sql,/o\.account_id=p\.account_id[\s\S]*p\.pattern_key=\$4/);
@@ -39,17 +40,17 @@ test('no linked own prior means no hint; conflicting replay does not replace the
   const conflicted=make(()=>({rows:[{authorized:true,id:null}]}));
   assert.deepEqual(await conflicted.store.recordObservation(credentials,input),{status:'conflict'});
 });
-test('validates excerpt, request ID and supported observation before any write',async()=>{
+test('validates coded summaries, request ID and supported observation before any write',async()=>{
   const {store,calls}=make(()=>{throw Error('unexpected');});
-  for(const inputPatch of [{excerpt:'字'.repeat(361)},{patternKey:'unreviewed'},{requestId:'fake'},{priorId:'fake'},{excerpt:'\u0000'}]){
+  for(const inputPatch of [{summary:{...summary,raw:'不可保存'}},{patternKey:'unreviewed'},{requestId:'fake'},{priorId:'fake'},{summary:{...summary,context:'\u0000'}}]){
     assert.equal((await store.recordObservation(credentials,{...input,...inputPatch})).status,'invalid-request');
   }
   assert.equal(calls.length,0);
 });
 test('reload reads only session account rows and strips internal identity fields',async()=>{
-  const {store,calls}=make(()=>({rows:[{id,excerpt:'一条',note:'我的理解',revision:2,created_at:'2026-12-11T01:00:00Z',account_id:'not public'}]}));
+  const {store,calls}=make(()=>({rows:[{id,summary,note:'我的理解',revision:2,created_at:'2026-12-11T01:00:00Z',account_id:'not public'}]}));
   assert.deepEqual(await store.listPaths(credentials),{status:'signed-in',patternKey:FIRST_PATTERN,
-    records:[{id,excerpt:'一条',note:'我的理解',revision:2,createdAt:'2026-12-11T01:00:00.000Z'}]});
+    records:[{id,summary:{event:'接到了一项原本不属于自己的任务。',response:'我先把额外的任务接了下来。',followThrough:null},note:'我的理解',revision:2,createdAt:'2026-12-11T01:00:00.000Z'}]});
   assert.match(calls[0].sql,/account_id=s\.account_id AND pattern_key=\$3/);
   assert.deepEqual(await make(()=>({rows:[{id:null}]})).store.listPaths(credentials),{status:'signed-in',patternKey:FIRST_PATTERN,records:[]});
   assert.equal((await make(()=>({rows:[]})).store.listPaths(credentials)).status,'login-required');

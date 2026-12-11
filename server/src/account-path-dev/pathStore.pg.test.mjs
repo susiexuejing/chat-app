@@ -27,13 +27,13 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       }
       const first=await session('a','b',owner), outsider=await session('c','d',other);
       const store=createDevPathStore(db);
-      const one={requestId:'8fbc554c-403f-4461-9857-3fcd64b38e04',patternKey:FIRST_PATTERN,excerpt:'把别人的事也扛下来。'};
+      const one={requestId:'8fbc554c-403f-4461-9857-3fcd64b38e04',patternKey:FIRST_PATTERN,summary:{context:'extra-task-assigned',reaction:'took-on-extra-work',followThrough:null}};
       const two={...one,requestId:'8fbc554c-403f-4461-9857-3fcd64b38e05'};
       const saved=await store.recordObservation(first,one);
       assert.equal(saved.status,'saved');
       assert.equal(saved.hintAnchor,null);
       assert.deepEqual(await store.recordObservation(first,one),saved);
-      assert.equal((await store.recordObservation(first,{...one,excerpt:'不同输入'})).status,'conflict');
+      assert.equal((await store.recordObservation(first,{...one,summary:{...one.summary,followThrough:'asked-about-ownership'}})).status,'conflict');
       assert.deepEqual((await store.listPaths(outsider)).records,[]);
       assert.equal((await store.recordObservation(outsider,{...two,priorId:saved.id})).priorId,null);
       const linked=await store.recordObservation(first,{...two,priorId:saved.id});
@@ -46,6 +46,11 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       assert.equal((await store.listPaths(first)).status,'login-required');
       const found=(await store.listPaths(relogged)).records;
       assert.equal(found.length,2);
+      assert.equal(found[0].summary.response,'我先把额外的任务接了下来。');
+      assert.equal(Object.hasOwn(found[0],'excerpt'),false);
+      await assert.rejects(db.query(
+        'UPDATE ef_quiz_account_dev.chat_path_observation SET summary=$1 WHERE id=$2',
+        [JSON.stringify({...one.summary,raw:'不应保存的原句'}),saved.id]),{code:'23514'});
       assert.equal(found.find(r=>r.id===saved.id).note,'我可以先问问是否真的需要我。');
       await db.query('UPDATE ef_quiz_account_dev.session SET expires_at=now() WHERE browser_digest=$1',[relogged.browserDigest]);
       assert.equal((await store.listPaths(relogged)).status,'login-required');

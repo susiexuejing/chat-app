@@ -6,7 +6,13 @@ CREATE TABLE ef_quiz_account_dev.chat_path_observation (
   account_id uuid NOT NULL REFERENCES ef_quiz_account_dev.account(id) ON DELETE CASCADE,
   request_id uuid NOT NULL,
   pattern_key text NOT NULL CHECK (pattern_key='carry-responsibility-first'),
-  excerpt text NOT NULL CHECK (char_length(excerpt) BETWEEN 1 AND 360),
+  summary jsonb NOT NULL CHECK (summary IN (
+    '{"context":"meeting-no-reply","reaction":"questioned-own-words","followThrough":null}'::jsonb,
+    '{"context":"meeting-no-reply","reaction":"questioned-own-words","followThrough":"asked-for-views"}'::jsonb,
+    '{"context":"message-no-reply","reaction":"questioned-own-words","followThrough":null}'::jsonb,
+    '{"context":"extra-task-assigned","reaction":"took-on-extra-work","followThrough":null}'::jsonb,
+    '{"context":"extra-task-assigned","reaction":"took-on-extra-work","followThrough":"asked-about-ownership"}'::jsonb
+  )),
   prior_id uuid,
   payload_digest text NOT NULL CHECK (payload_digest ~ '^[a-f0-9]{64}$'),
   note text NOT NULL DEFAULT '' CHECK (char_length(note)<=500),
