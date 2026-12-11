@@ -1,0 +1,102 @@
+import {createHash} from 'node:crypto';
+
+const DIGEST = /^[a-f0-9]{64}$/;
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+export const FIRST_PATTERN = 'carry-responsibility-first';
+
+const active = 'browser_digest=$1 AND token_digest=$2 AND expires_at > clock_timestamp()';
+const record = `WITH owner AS (
+  SELECT account_id FROM ef_quiz_account_dev.session WHERE ${active} FOR UPDATE
+), eligible_prior AS (
+  SELECT p.id FROM ef_quiz_account_dev.chat_path_observation p
+  JOIN owner o ON o.account_id=p.account_id WHERE p.id=$6::uuid
+    AND p.pattern_key=$4 AND p.request_id<>$3::uuid
+), saved AS (
+  INSERT INTO ef_quiz_account_dev.chat_path_observation AS existing
+    (account_id, request_id, pattern_key, excerpt, prior_id, payload_digest)
+  SELECT account_id,$3::uuid,$4,$5,(SELECT id FROM eligible_prior),$7 FROM owner
+  ON CONFLICT (account_id,request_id) DO UPDATE SET request_id=EXCLUDED.request_id
+  WHERE existing.payload_digest=EXCLUDED.payload_digest
+  RETURNING id,prior_id
+)
+SELECT EXISTS(SELECT FROM owner) AS authorized,saved.id,saved.prior_id
+FROM (SELECT 1) AS control LEFT JOIN saved ON true`;
+const list = `SELECT p.id,p.excerpt,p.created_at,p.note,p.revision
+FROM ef_quiz_account_dev.session s
+LEFT JOIN LATERAL (
+  SELECT id,excerpt,created_at,note,revision FROM ef_quiz_account_dev.chat_path_observation
+  WHERE account_id=s.account_id AND pattern_key=$3
+  ORDER BY created_at DESC,id DESC LIMIT 25
+) p ON true WHERE ${active} ORDER BY p.created_at DESC,p.id DESC`;
+const edit = `WITH owner AS (
+  SELECT account_id FROM ef_quiz_account_dev.session WHERE ${active} FOR UPDATE
+), updated AS (
+  UPDATE ef_quiz_account_dev.chat_path_observation p
+  SET note=$5, revision=p.revision+1 FROM owner
+  WHERE p.account_id=owner.account_id AND p.id=$3::uuid AND p.revision=$4
+  RETURNING p.id,p.revision
+)
+SELECT EXISTS(SELECT FROM owner) AS authorized,updated.revision
+FROM (SELECT 1) AS control LEFT JOIN updated ON true`;
+
+const isUuid = (v) => typeof v === 'string' && UUID.test(v);
+const isDigest = (v) => typeof v === 'string' && DIGEST.test(v);
+const bounded = (v, cap, allowEmpty = false) => typeof v === 'string'
+  && (allowEmpty || v.trim().length > 0) && Array.from(v).length <= cap
+  && !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(v);
+const signedOut = Object.freeze({status:'login-required'});
+const invalid = Object.freeze({status:'invalid-request'});
+const unavailable = Object.freeze({status:'try-again'});
+const credentials = (verified) => isDigest(verified?.browserDigest) && isDigest(verified?.sessionDigest)
+  ? [verified.browserDigest,verified.sessionDigest] : null;
+
+/** Server-only: authentication transport must derive these digests from the two verified cookies.
+ * Never expose a route accepting account IDs, cookie digests, or observation classification as body inputs.
+ * SQL re-checks the live session on every operation. This module does not send provider requests. */
+export function createDevPathStore(db) {
+  if (typeof db?.query !== 'function') throw new TypeError('invalid path store');
+  return Object.freeze({
+    async recordObservation(verified, input) {
+      const auth=credentials(verified);
+      if (!auth) return signedOut;
+      const {requestId,patternKey,excerpt,priorId=null}=input??{};
+      if (!isUuid(requestId) || patternKey!==FIRST_PATTERN || !bounded(excerpt,360)
+        || (priorId!==null && !isUuid(priorId))) return invalid;
+      const normalized=excerpt.trim();
+      const digest=createHash('sha256').update(JSON.stringify([patternKey,normalized,priorId])).digest('hex');
+      try {
+        const result=await db.query(record,[...auth,requestId,patternKey,normalized,priorId,digest]);
+        const row=result.rows[0];
+        if (!row?.authorized) return signedOut;
+        if (!row.id) return {status:'conflict'};
+        return {status:'saved',id:row.id, priorId:row.prior_id??null, hintAnchor:row.prior_id?requestId:null};
+      } catch {return unavailable;}
+    },
+    async listPaths(verified) {
+      const auth=credentials(verified);
+      if (!auth) return signedOut;
+      try {
+        const result=await db.query(list,[...auth,FIRST_PATTERN]);
+        if (!result.rows.length) return signedOut;
+        return {status:'signed-in',patternKey:FIRST_PATTERN,records:result.rows.filter(r=>r.id).map(r=>({
+          id:r.id, excerpt:r.excerpt, createdAt:new Date(r.created_at).toISOString(),
+          note:r.note, revision:r.revision
+        }))};
+      } catch {return unavailable;}
+    },
+    async editNote(verified,input) {
+      const auth=credentials(verified);
+      if (!auth) return signedOut;
+      const {id,revision,note}=input??{};
+      if (!isUuid(id) || !Number.isInteger(revision) || revision<1 || revision>=2147483647
+        || !bounded(note,500,true)) return invalid;
+      try {
+        const result=await db.query(edit,[...auth,id,revision,note.trim()]);
+        const row=result.rows[0];
+        if (!row?.authorized) return signedOut;
+        // Intentionally indistinguishable for missing, wrong owner, or stale versions.
+        return row.revision==null?{status:'not-current'}:{status:'updated',revision:row.revision};
+      } catch {return unavailable;}
+    }
+  });
+}
