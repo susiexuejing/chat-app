@@ -11,3 +11,23 @@ Release gates before any live exposure:
 - Apply least-privilege candidate DB changes only on the verified DEV target. No production data or deployments.
 - Verify old quiz reads, candidate routes default-off, no provider/SMS side effects for reads, and rollback restores the previous routes.
 - Run the end-to-end authenticated DEV journey with fictional data before claiming the live feature.
+
+## DEV baseline observed 2026-12-11
+
+The existing login gateway, account service and DEV PostgreSQL were running. Read-only peer verification confirmed the DEV database/role and Unix connection, the existing session table, and absence of the candidate preference and observation tables.
+
+| File | Current DEV Git blob | Repository candidate at 7fe3df56 |
+| --- | --- | --- |
+| Unix HTTP listener | 315f46c54332891a366dd6dd6d7004ff6ba4294c | b18e867c7308d04f5dccfe1959a2a17e5d264281 |
+| Account runtime | b44b3bbd9e833aad614ad06488e29f03fe4b8e0f | 38e8be67c234ca6b2e9d0b0402f1cd20b18bb902 |
+| Existing cookie/quiz transport | 41ed48378ead154f6dfaafc78c91ab43d1f8c481 | 41ed48378ead154f6dfaafc78c91ab43d1f8c481 |
+
+Do not replace the standing listener or runtime with the historical candidate. Preserve current quiz behavior, including login/verification, existing related policies and report history.
+
+### Smallest next gate
+
+1. Rehearse against a disposable, Unix-only service and fixture database, with generated synthetic accounts and no real login data. No public route, new host, SMS, or model request. Run in the ordinary code-review/DEV release channel, keeping the active service unchanged. Exercise the existing dispatch shape and fixture-only option.
+2. Compare only the live program source sections needed for account guard configuration, exact route selection, successful response shape and active-session parsing, or use the already reviewed deployment diff if available. Do not display provider configuration, user data or session values. Capture a baseline guard before touching an existing listener.
+3. Only once eligible release scope and syntax are verified may the eventual change mount the candidate for an isolated cohort. Check the old login/read boundaries before and after. Rollback disables the new option and restores the pinned prior source/route; do not erase existing quiz data or path data as a side effect.
+
+No actual account path is deployed by this document or the main app workflow.
