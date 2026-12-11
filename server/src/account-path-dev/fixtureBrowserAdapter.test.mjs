@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createAccountPathRehearsalClient,createBrowserAccountPathRehearsal} from '../../../client/features/account-path-dev/accountPathRehearsalClient.mjs';
+import {createAccountPathRehearsalClient,createBrowserAccountPathRehearsal} from '../../../client/features/account-path-dev/accountPathRehearsalClient.js';
 const dev={enabled:true,environment:'DEV',origin:'https://dev.douhaoyu.cn'};
 const id='6af5b861-5ace-4ba5-90aa-c19454a4ca04';
 test('off by default, wrong host or arbitrary user text does not send a request',async()=>{

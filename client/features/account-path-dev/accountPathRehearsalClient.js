@@ -1,3 +1,4 @@
+'use strict';
 // Proposed browser client. The existing DEV rehearsal does not import this module yet.
 const ORIGIN='https://dev.douhaoyu.cn';
 const BASE='/ceshi/api/auth/v1/chat-path';
@@ -30,7 +31,7 @@ const recordsFrom=value=>{
   }
   return out;
 };
-export function createAccountPathRehearsalClient({enabled=false,environment,origin,request}={}) {
+function createAccountPathRehearsalClient({enabled=false,environment,origin,request}={}) {
   const active=enabled===true&&environment==='DEV'&&origin===ORIGIN&&typeof request==='function';
   async function call(path,{body,signal}={}) {
     const options={method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal};
@@ -78,8 +79,11 @@ export function createAccountPathRehearsalClient({enabled=false,environment,orig
 }
 
 /** The DEV view does not network directly. This adapter cannot choose a foreign origin. */
-export function createBrowserAccountPathRehearsal({enabled=false,environment,browser}={}) {
+function createBrowserAccountPathRehearsal({enabled=false,environment,browser}={}) {
   return createAccountPathRehearsalClient({enabled,environment,origin:browser?.location?.origin,
     request:typeof browser?.fetch==='function' ? (path,options)=>browser.fetch(path,options) : undefined,
   });
 }
+
+exports.createAccountPathRehearsalClient=createAccountPathRehearsalClient;
+exports.createBrowserAccountPathRehearsal=createBrowserAccountPathRehearsal;

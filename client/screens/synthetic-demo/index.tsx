@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Screen } from '@/components/Screen';
 import { useRouter } from 'expo-router';
-import { createBrowserAccountPathRehearsal, type AccountPathRow } from '@/features/account-path-dev/accountPathRehearsalClient.mjs';
+import { createBrowserAccountPathRehearsal, type AccountPathRow } from '@/features/account-path-dev/accountPathRehearsalClient';
 import {
   DEMO_NUMBER, STORAGE_KEY, LEGACY_STORAGE_KEY, createDemoRepository, canSavePracticeSuggestionTarget,
   type SyncStorage, type Decision, type DemoRepository, type Pattern, type PatternState, type PathEntry, type RecordPayload, type Snapshot,
