@@ -65,7 +65,7 @@ function createAccountPathRehearsalClient({enabled=false,environment,origin,requ
       const {data,failure}=await call('',{signal});
       if (failure) return failure;
       const records=data?.status==='signed-in'?recordsFrom(data.records):null;
-      return records?{status:'signed-in',records}:unavailable();
+      return records?{status:'signed-in',records,...(data.partial===true?{partial:true}:{})}:unavailable();
     },
     async sendFixture(key,requestId,signal) {
       if (!active) return closed();

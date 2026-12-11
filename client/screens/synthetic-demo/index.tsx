@@ -114,6 +114,7 @@ export default function SyntheticDemoScreen({ visualOnly = false }: { visualOnly
 // In this explicit QA mode account rows never enter the browser demo repository.
 function AccountPathPanel({back}: {back: () => void}) {
   const [rows,setRows]=useState<readonly AccountPathRow[]>([]);
+  const [partial,setPartial]=useState(false);
   const [selected,setSelected]=useState<AccountPathRow|null>(null);
   const [status,setStatus]=useState('idle');
   const [draft,setDraft]=useState<string|null>(null);
@@ -128,11 +129,11 @@ function AccountPathPanel({back}: {back: () => void}) {
     active.current?.abort();
     const request=new AbortController();
     active.current=request;
-    pick(null); setRows([]); setStatus('loading');
+    pick(null); setRows([]); setPartial(false); setStatus('loading');
     const client=createBrowserAccountPathRehearsal({enabled:true,environment:process.env.EXPO_PUBLIC_APP_ENV,browser:window});
     const result=await client.list(request.signal);
     if (request.signal.aborted||active.current!==request) return;
-    if(result.status==='signed-in') setRows(result.records);
+    if(result.status==='signed-in') { setRows(result.records); setPartial(result.partial===true); }
     setStatus(result.status);
   }
   async function save(which:'note'|'unlink') {
@@ -191,6 +192,7 @@ function AccountPathPanel({back}: {back: () => void}) {
     {status==='try-again'&&<Text>暂时无法读取。没有用演示数据替代，你可以重试。</Text>}
     {status==='signed-in'&&<Card><Text className="font-semibold text-stone-900">待观察 · 路径记录</Text>
       {rows.length===0&&<Text>还没有记录。</Text>}
+      {partial&&<Text className="text-sm text-stone-600">这里先显示最近的记录，其他记录仍保留。</Text>}
       {rows.map(row=><Button key={row.id} testID="account-qa-path-entry" title={row.summary.event} secondary onPress={()=>pick(row)} />)}
     </Card>}
   </>;

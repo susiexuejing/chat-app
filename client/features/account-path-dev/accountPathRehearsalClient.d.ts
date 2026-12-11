@@ -10,7 +10,7 @@ export type Failure = {status:'not-available'|'invalid-request'|'login-required'
 export function createAccountPathRehearsalClient(options:{
   enabled:boolean;environment:string;origin:string;request:(path:string,options:RequestInit)=>Promise<Response>;
 }): {
-  list(signal?:AbortSignal):Promise<{status:'signed-in';records:AccountPathRow[]}|Failure>;
+  list(signal?:AbortSignal):Promise<{status:'signed-in';records:AccountPathRow[];partial?:true}|Failure>;
   editNote(input:{id:string;revision:number;note:string},signal?:AbortSignal):Promise<{status:'updated';revision:number}|Failure>;
   unlink(input:{id:string;revision:number},signal?:AbortSignal):Promise<{status:'unlinked';revision:number}|Failure>;
 };

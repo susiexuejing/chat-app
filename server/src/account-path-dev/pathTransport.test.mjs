@@ -101,3 +101,15 @@ test('fixture cohort is required for all authenticated path actions',async()=>{
     enabled:true,resolveExistingSession:()=>null,store:{listPaths(){},editNote(){},unlinkObservation(){}},
   }),/missing path dependencies/);
 });
+
+test('standing listener receives a whole recent prefix when notes exceed the response budget',async()=>{
+  const records=Array.from({length:25},(_,id)=>({id,note:'\\'.repeat(497)+'家😀\n'}));
+  const transport=createDevPathTransport({enabled:true,resolveExistingSession:()=>({}),
+    authorizeFixtureAccount:()=>true,store:{listPaths:()=>({status:'signed-in',records}),editNote(){},unlinkObservation(){}}});
+  const reply=await transport(read,true);
+  assert.equal(reply.http,200);
+  assert.equal(reply.body.partial,true);
+  assert.ok(reply.body.records.length>0 && reply.body.records.length<25);
+  assert.deepEqual(reply.body.records,records.slice(0,reply.body.records.length));
+  assert.ok(Buffer.byteLength(JSON.stringify(reply.body))<=7900);
+});
