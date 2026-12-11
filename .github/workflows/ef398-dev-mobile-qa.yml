@@ -32,7 +32,7 @@ jobs:
           pnpm --dir "$RUNNER_TEMP/browserqa" exec playwright install --with-deps chromium
       - name: Wait for the intended DEV version
         env:
-          EXPECTED_DEV_SHA: 28310b502f30e2303122eb7e8c122010948cb7b5
+          EXPECTED_DEV_SHA: 309cdb09586b120f69a971718f711355b52f1962
         run: |
           for attempt in $(seq 1 44); do
             if curl --fail --silent --show-error --max-time 6 -H 'Cache-Control: no-cache' https://dev.douhaoyu.cn/deployment-version.html | grep -qF "$EXPECTED_DEV_SHA"; then exit 0; fi
@@ -44,7 +44,7 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/browserqa/node_modules/playwright
           QA_OUTPUT: ${{ runner.temp }}/ef398-viewport
-          EXPECTED_DEV_SHA: 28310b502f30e2303122eb7e8c122010948cb7b5
+          EXPECTED_DEV_SHA: 309cdb09586b120f69a971718f711355b52f1962
           QA_REQUIRE_DRAWER: '1'
           QA_REQUIRE_LOGIN_ENTRY: '1'
         run: node scripts/qa/ef398-dev-mobile.cjs && cat "$QA_OUTPUT/viewport-report.json"
