@@ -201,7 +201,6 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
       <View className="flex-row items-center justify-between gap-1">
         <Pressable testID="dev-chat-history" accessibilityRole="button" accessibilityLabel="对话列表" accessibilityState={{ expanded: historyOpen }} onPress={() => setHistoryOpen(true)} className="items-center justify-center" style={{ width: 44, height: 44 }}><Ionicons name="menu-outline" size={24} color="#69574b" /></Pressable>
         <Text className="flex-1 font-bold" style={{ color: '#30241d', fontSize: 22, fontFamily: 'Georgia' }}>EmotionFlow</Text>
-        <Pressable testID="dev-new-chat" accessibilityRole="button" accessibilityLabel="新对话" onPress={() => { setInput(''); setShowSafetyControls(false); previewHistory?.add('empty'); }} className="rounded-full px-3 justify-center" style={{ backgroundColor: '#a7461b', minHeight: 36 }}><Text className="text-white">＋ 新对话</Text></Pressable>
         <DevVisualFox />
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel="AI 陪伴，非诊断；切换虚构样例" onPress={() => setShowSafetyControls(value => !value)} className="self-start rounded-full px-2 py-1" style={{ backgroundColor: '#f0e9e1', minHeight: 28 }}><Text className="text-xs" style={{ color: '#51433a' }}>AI 陪伴 · 非诊断 ⓘ</Text></Pressable>
@@ -232,7 +231,15 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
             <Text accessibilityRole="header" className="text-xl font-bold" style={{ color: '#30241d' }}>对话列表</Text>
             <Pressable testID="dev-chat-history-close" accessibilityRole="button" accessibilityLabel="关闭对话列表" onPress={() => setHistoryOpen(false)} className="items-center justify-center rounded-full" style={{ width: 44, height: 44, backgroundColor: '#f0e9e1' }}><Ionicons name="close-outline" size={23} color="#69574b" /></Pressable>
           </View>
-          <Text className="mb-4 text-xs text-stone-600">虚构对话 · 只在本次预览保留</Text>
+          <Pressable testID="dev-new-chat" accessibilityRole="button" accessibilityLabel="新对话" onPress={() => {
+            setInput(''); setShowSafetyControls(false); previewHistory?.add('empty'); setHistoryOpen(false);
+          }} className="mb-4 flex-row items-center justify-center gap-2 rounded-xl px-3" style={{ minHeight: 46, backgroundColor: '#a7461b' }}>
+            <Ionicons name="add" size={21} color="#fff" /><Text className="font-semibold text-white">新对话</Text>
+          </Pressable>
+          <View className="mb-3 gap-1 border-t pt-3" style={{ borderColor: '#ede3d9' }}>
+            <Text testID="dev-chat-history-section-label" accessibilityRole="header" className="font-semibold" style={{ color: '#51433a' }}>聊天记录</Text>
+            <Text className="text-xs text-stone-600">虚构对话 · 只在本次预览保留</Text>
+          </View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
             {previewHistory?.rows.map(({ id, title }) => {
               const selected = id === previewHistory.activeId;
