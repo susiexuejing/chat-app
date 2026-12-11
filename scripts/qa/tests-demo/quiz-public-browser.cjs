@@ -373,6 +373,8 @@ async function main() {
     await chatPage.goto(chatLogin);
     await chatPage.getByTestId('chat-entry-login').waitFor();
     phase = 'chat-entry-consent';
+    await chatPage.getByRole('checkbox',{name:'我同意使用此手机号接收验证码并完成登录',exact:true}).waitFor();
+    assert.equal(await chatPage.getByText(/报告保存到该账号/).count(),0);
     await chatField('phone').fill(testPhone.slice(3));
     await chatField('consent').click();
     phase = 'chat-entry-send';
