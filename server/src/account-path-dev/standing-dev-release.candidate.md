@@ -8,3 +8,16 @@ The normal DEV chat deploy does not publish the standing account service or migr
 4. Browser acceptance on actual DEV: eligible fixture sign-in, explicit save, return after logout/re-login, edit, unlink without reattachment; verify a signed-out or noneligible browser gets no records. Recheck the existing questionnaire/login/report routes. Report fixture versus real API/phone outcomes separately. The checklist is not itself evidence of a deployment or sign-off.
 
 If a gate fails, disable the new route first, restore the previously pinned account artifact, and recheck legacy 401s and chat-path 404. Then reverse only new grants via the revoke companion. Keep the new tables for review rather than deleting data; no session or quiz database grants change.
+
+## Verified edge reuse and exact change boundary
+
+The running standing DEV edge was inspected read-only at 06:55 Beijing, December 12. Its observed configuration blob is `cafcee6a35017ad3e763917c95bd60bcbdefa781`. The existing same-origin `/ceshi/api/auth/v1/` prefix already forwards the route to the account Unix listener without replacing the URI. The old reports returned 401 and chat-path returned 404 with no cookies both through the private edge and on public DEV. No Nginx or domain change is proposed. If this fingerprint or behavior changes, check the deployment target again rather than widen a proxy rule.
+
+| Release evidence | What is and is not proven |
+| --- | --- |
+| Current draft browser and disposable PG | Empty → one mock save → same ID after simulated reconnect, unconfirmed-write UI, protected write and grant/revoke QA. This is not online authentication or a provider request. |
+| Pinned standing listener source copy | Existing quiz behavior and default-off path behavior verified through a private Unix listener. This is not a running-service update. |
+| Next reviewed DEV release | Stage only the fixed-shape listener/runtime changes and candidate artifacts; leave account-path off initially, preserve current edge and existing quiz release. Record exact artifact/version, database identity, and old read statuses. |
+| Separate sending rehearsal | Sender is not mounted by the current overlay. Adding it requires an exact fixture-only POST, affirmative consent, current fixture/account authorization, and an expiring request budget that survives process restart. The prior one-shot CLI and anonymous reply are not this authorization or a durable budget. Do not substitute mocked generation for a live outcome. |
+
+When the reviewed online test runs, start with no copy of the fixed episode in the dedicated account. Use the existing chat composer once and compare the exact ID found in My → My modes → Mode detail → Path record after true logout and re-login. Treat a reply without a confirmed saved record as a partial result. Do not use a personal account or rerun the standalone model call to evidence a path save.
