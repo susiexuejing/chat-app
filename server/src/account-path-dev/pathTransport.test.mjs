@@ -12,7 +12,9 @@ function harness(out='updated'){
   const transport=createDevPathTransport({enabled:true,
     resolveExistingSession(cookie){seen.push(['resolve',cookie]);return cookie===headers.cookie?auth:null;},
     store:{listPaths(value){seen.push(['list',value]);return {status:'signed-in',records:[]};},
-      editNote(value,input){seen.push(['edit',value,input]);return {status:out,...(out==='updated'?{revision:2}:{})};}}
+      editNote(value,input){seen.push(['edit',value,input]);return {status:out,...(out==='updated'?{revision:2}:{})};},
+      unlinkObservation(value,input){seen.push(['unlink',value,input]);return out==='not-current'
+        ?{status:'not-current'}:{status:'unlinked',revision:2};}}
   });
   return {transport,seen,auth};
 }
@@ -49,4 +51,23 @@ test('invalid cookie and stale edit are generic with no identity disclosure',asy
   assert.equal(edited.http,409);
   assert.deepEqual(edited.body,{status:'not-current'});
   assert.deepEqual(seen.at(-1),['edit',auth,note]);
+});
+
+test('unlink is a same-origin authenticated action; extra fields cannot change ownership or delete',async()=>{
+  const {transport,seen,auth}=harness();
+  const action={id:'fixture',revision:1};
+  const req={...write,url:url+'/unlink',rawBody:JSON.stringify(action)};
+  assert.equal((await transport(req,false)).http,404);
+  assert.equal((await transport({...req,url:url+'/unlink?force=true'},true)).http,404);
+  assert.equal((await transport({...req,method:'DELETE'},true)).http,404);
+  assert.equal((await transport({...req,headers:{...headers,origin:undefined}},true)).http,403);
+  assert.equal((await transport({...req,rawBody:JSON.stringify({...action,delete:true})},true)).http,400);
+  assert.equal(seen.length,0);
+  assert.equal((await transport({...req,headers:{...headers,cookie:'invalid'}},true)).http,401);
+  const done=await transport(req,true);
+  assert.deepEqual(done.body,{status:'unlinked',revision:2});
+  assert.equal(done.headers['Cache-Control'],'no-store');
+  assert.deepEqual(seen.at(-1),['unlink',auth,action]);
+  const missing=await harness('not-current').transport(req,true);
+  assert.deepEqual([missing.http,missing.body],[409,{status:'not-current'}]);
 });

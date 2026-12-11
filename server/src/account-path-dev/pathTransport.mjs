@@ -12,11 +12,13 @@ const unavailable = () => result(503,{status:'try-again'});
 export function createDevPathTransport({enabled=false, resolveExistingSession, store}={}) {
   if (enabled!==true) return async()=>hidden();
   if (typeof resolveExistingSession!=='function' || typeof store?.listPaths!=='function'
-    || typeof store?.editNote!=='function') throw new TypeError('missing path dependencies');
+    || typeof store?.editNote!=='function' || typeof store?.unlinkObservation!=='function') throw new TypeError('missing path dependencies');
   // Only the private listener can pass verifiedIngress. Do not read a header for that flag.
   return async function dispatch({method,url,headers,rawBody}={},verifiedIngress=false) {
-    if (verifiedIngress!==true || headers?.host!==HOST
-      || !((method==='GET'&&url===BASE)||(method==='POST'&&url===BASE+'/note'))) return hidden();
+    const editing=method==='POST'&&url===BASE+'/note';
+    const unlinking=method==='POST'&&url===BASE+'/unlink';
+    const reading=method==='GET'&&url===BASE;
+    if (verifiedIngress!==true || headers?.host!==HOST || !(reading||editing||unlinking)) return hidden();
     if ((headers.origin!==undefined&&headers.origin!==ORIGIN)
       || (headers['sec-fetch-site']!==undefined&&!['same-origin','none'].includes(headers['sec-fetch-site']))
       || (method==='POST'&&headers.origin!==ORIGIN)) return result(403,{status:'not-permitted'});
@@ -28,16 +30,19 @@ export function createDevPathTransport({enabled=false, resolveExistingSession, s
         || typeof headers['content-type']!=='string'
         || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(headers['content-type'])) return bad();
       try { input=JSON.parse(rawBody); } catch {return bad();}
-      if (!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==3
-        || !['id','revision','note'].every(k=>Object.hasOwn(input,k))) return bad();
+      const keys=unlinking?['id','revision']:['id','revision','note'];
+      if (!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==keys.length
+        || !keys.every(k=>Object.hasOwn(input,k))) return bad();
     } else if (rawBody!==undefined&&rawBody!=='') return bad();
     try {
       // This adapter is injected by the standing account listener: it rejects duplicate cookies
       // and derives digests using the existing private keys. Data methods check active DB owner again.
       const auth=await resolveExistingSession(headers.cookie);
       if (!auth) return unauth();
-      const r=method==='GET'?await store.listPaths(auth):await store.editNote(auth,input);
-      if ((method==='GET'&&r.status==='signed-in')||(method==='POST'&&r.status==='updated')) return result(200,r);
+      const r=reading?await store.listPaths(auth):
+        unlinking?await store.unlinkObservation(auth,input):await store.editNote(auth,input);
+      if ((reading&&r.status==='signed-in')||(editing&&r.status==='updated')
+        || (unlinking&&r.status==='unlinked')) return result(200,r);
       if (r.status==='login-required') return unauth();
       if (r.status==='invalid-request') return bad();
       if (r.status==='not-current') return result(409,{status:'not-current'});
