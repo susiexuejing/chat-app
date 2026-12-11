@@ -7,7 +7,7 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
   {skip:process.env.EF399_LOCAL_PG_FIXTURE!=='1'},async()=>{
     const {Client}=await import('pg');
     // Deliberately no environment-selected host, connection string or database.
-    const db=new Client({host:'127.0.0.1',port:55439,database:'ef399_fixture',user:'ef399_fixture',password:'ef399-local-only'});
+    const db=new Client({host:'127.0.0.1',port:55439,database:'ef399_fixture',user:'ef399_fixture'});
     await db.connect();
     try {
       const dbName=(await db.query('SELECT current_database() AS name')).rows[0].name;
