@@ -48,7 +48,7 @@ async function verify(browser, width, height) {
     await send(2);
     await openedMode();
     await page.getByText('1 条路径记录',{exact:true}).waitFor();
-    await mode.click();
+    await page.getByRole('button',{name:'查看模式：这次没收到回应，我先怀疑自己',exact:true}).click();
     await pathCards().first().click();
     await page.getByTestId('path-record-detail').waitFor();
     const response = page.getByTestId('path-my-response');
@@ -73,6 +73,9 @@ async function verify(browser, width, height) {
     assert.equal(await pathCards().count(),2);
     const pathsText=await page.getByTestId('pattern-detail').innerText();
     assert.ok(PATH_REHEARSAL.every(input=>!pathsText.includes(input)));
+    await pathCards().first().click();
+    await page.getByTestId('path-possible-association').getByText('另一次经历也出现了相似反应，可以先留意。',{exact:true}).waitFor();
+    await page.getByTestId('path-entry-back').click();
     await backAfterDetail();
     assert.equal(await hint.count(),1);
     await page.reload();
