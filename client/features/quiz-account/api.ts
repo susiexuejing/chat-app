@@ -58,7 +58,7 @@ async function request(route:string, body?:object):Promise<QuizReply> {
   const publicHome=href===CANONICAL_QUIZ_URL
     || href===CANONICAL_QUIZ_URL+'?fromLogin=1'
     || href===CANONICAL_QUIZ_URL.slice(0,-1)+'?fromLogin=1';
-  const publicStandalone=href===CANONICAL_QUIZ_URL+'login/'
+  const publicStandalone=(href===CANONICAL_QUIZ_URL+'login/' || href===CANONICAL_QUIZ_URL+'login/?entry=chat')
     && (route==='challenge'||route==='verify');
   const targetAllowed=publicQuizAccountReal
     ? publicBuildReady&&(publicHome||publicStandalone)
