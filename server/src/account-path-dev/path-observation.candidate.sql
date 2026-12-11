@@ -23,5 +23,16 @@ CREATE TABLE ef_quiz_account_dev.chat_path_observation (
 );
 CREATE INDEX chat_path_observation_owner_history
   ON ef_quiz_account_dev.chat_path_observation(account_id,pattern_key,created_at DESC,id DESC);
+CREATE TABLE ef_quiz_account_dev.chat_path_continuation (
+  account_id uuid NOT NULL REFERENCES ef_quiz_account_dev.account(id) ON DELETE CASCADE,
+  request_id uuid NOT NULL,
+  path_id uuid NOT NULL REFERENCES ef_quiz_account_dev.chat_path_observation(id) ON DELETE CASCADE,
+  payload_digest text NOT NULL CHECK (payload_digest ~ '^[a-f0-9]{64}
+COMMIT;
+),
+  revision integer NOT NULL CHECK (revision>0),
+  PRIMARY KEY (account_id,request_id)
+);
+REVOKE ALL ON ef_quiz_account_dev.chat_path_continuation FROM PUBLIC;
 REVOKE ALL ON ef_quiz_account_dev.chat_path_observation FROM PUBLIC;
 COMMIT;

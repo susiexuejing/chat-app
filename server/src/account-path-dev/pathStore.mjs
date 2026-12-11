@@ -29,6 +29,30 @@ LEFT JOIN LATERAL (
   WHERE account_id=s.account_id AND pattern_key=$3
   ORDER BY created_at DESC,id DESC LIMIT 25
 ) p ON true WHERE ${active} ORDER BY p.created_at DESC,p.id DESC`;
+const continuePath = `WITH owner AS (
+  SELECT account_id FROM ef_quiz_account_dev.session WHERE ${active} FOR UPDATE
+), existing AS (
+  SELECT c.path_id,c.payload_digest,c.revision FROM ef_quiz_account_dev.chat_path_continuation c
+  JOIN owner o USING (account_id) WHERE c.request_id=$3::uuid
+), updated AS (
+  UPDATE ef_quiz_account_dev.chat_path_observation p
+  SET summary=$6::jsonb,revision=p.revision+1 FROM owner
+  WHERE p.account_id=owner.account_id AND p.id=$4::uuid AND p.revision=$5
+    AND (p.summary->>'context')=(($6::jsonb)->>'context')
+    AND (p.summary->>'reaction')=(($6::jsonb)->>'reaction')
+    AND NOT EXISTS (SELECT FROM existing)
+  RETURNING p.account_id,p.id,p.revision
+), saved AS (
+  INSERT INTO ef_quiz_account_dev.chat_path_continuation
+    (account_id,request_id,path_id,payload_digest,revision)
+  SELECT account_id,$3::uuid,id,$7,revision FROM updated
+  RETURNING path_id,revision
+), matched AS (
+  SELECT path_id,revision FROM saved
+  UNION ALL SELECT path_id,revision FROM existing WHERE payload_digest=$7
+)
+SELECT EXISTS(SELECT FROM owner) AS authorized,matched.path_id,matched.revision
+FROM (SELECT 1) AS control LEFT JOIN matched ON true`;
 const edit = `WITH owner AS (
   SELECT account_id FROM ef_quiz_account_dev.session WHERE ${active} FOR UPDATE
 ), updated AS (
@@ -72,6 +96,22 @@ export function createDevPathStore(db) {
         if (!row?.authorized) return signedOut;
         if (!row.id) return {status:'conflict'};
         return {status:'saved',id:row.id, priorId:row.prior_id??null, hintAnchor:row.prior_id?requestId:null};
+      } catch {return unavailable;}
+    },
+    // Call only for a previously resolved continuation, not a new or ambiguous event.
+    async continueObservation(verified,input) {
+      const auth=credentials(verified);
+      if (!auth) return signedOut;
+      const {requestId,id,revision,summary}=input??{};
+      const normalized=normalizePathSummary(summary);
+      if (!isUuid(requestId)||!isUuid(id)||!Number.isInteger(revision)||revision<1||revision>=2147483647
+        || !normalized?.followThrough) return invalid;
+      const encoded=JSON.stringify(normalized);
+      const digest=createHash('sha256').update(JSON.stringify([id,revision,normalized])).digest('hex');
+      try {
+        const row=(await db.query(continuePath,[...auth,requestId,id,revision,encoded,digest])).rows[0];
+        if (!row?.authorized) return signedOut;
+        return row.path_id?{status:'updated',id:row.path_id,revision:row.revision}:{status:'not-current'};
       } catch {return unavailable;}
     },
     async listPaths(verified) {

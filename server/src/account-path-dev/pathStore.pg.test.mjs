@@ -52,6 +52,21 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
         'UPDATE ef_quiz_account_dev.chat_path_observation SET summary=$1 WHERE id=$2',
         [JSON.stringify({...one.summary,raw:'不应保存的原句'}),saved.id]),{code:'23514'});
       assert.equal(found.find(r=>r.id===saved.id).note,'我可以先问问是否真的需要我。');
+      const update={requestId:'8fbc554c-403f-4461-9857-3fcd64b38e06',id:saved.id,revision:2,
+        summary:{...one.summary,followThrough:'asked-about-ownership'}};
+      assert.equal((await store.continueObservation(outsider,update)).status,'not-current');
+      assert.equal((await store.continueObservation(relogged,{...update,summary:{
+        context:'meeting-no-reply',reaction:'questioned-own-words',followThrough:'asked-for-views'
+      }})).status,'not-current');
+      const changed=await store.continueObservation(relogged,update);
+      assert.deepEqual(changed,{status:'updated',id:saved.id,revision:3});
+      assert.deepEqual(await store.continueObservation(relogged,update),changed);
+      assert.equal((await store.continueObservation(relogged,{...update,id:linked.id})).status,'not-current');
+      const afterContinuation=(await store.listPaths(relogged)).records;
+      assert.equal(afterContinuation.length,2);
+      const same=afterContinuation.find(r=>r.id===saved.id);
+      assert.equal(same.summary.followThrough,'后来我问清楚了这项任务由谁负责。');
+      assert.equal(same.note,'我可以先问问是否真的需要我。');
       await db.query('UPDATE ef_quiz_account_dev.session SET expires_at=now() WHERE browser_digest=$1',[relogged.browserDigest]);
       assert.equal((await store.listPaths(relogged)).status,'login-required');
     } finally { await db.end(); }
