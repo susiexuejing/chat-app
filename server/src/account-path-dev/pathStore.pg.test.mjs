@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {composeQuizAndPath} from './accountDispatch.candidate.mjs';
 import {createDevAccountTurn} from './accountTurn.mjs';
 import {createDevPathTransport} from './pathTransport.mjs';
-import {readFile,lstat,realpath} from 'node:fs/promises';
+import {readFile,lstat,realpath,mkdtemp,rm} from 'node:fs/promises';
+import {createServer,request} from 'node:http';
+import {once} from 'node:events';
 import {createDevPathStore,FIRST_PATTERN} from './pathStore.mjs';
 
 const privateSocket=process.env.EF399_PRIVATE_FIXTURE_SOCKET;
@@ -24,7 +26,7 @@ async function fixtureHost() {
 }
 
 test('PostgreSQL: same account survives re-login; other account, duplicates and stale edits fail closed',
-  {skip:process.env.EF399_LOCAL_PG_FIXTURE!=='1'},async()=>{
+  {skip:process.env.EF399_LOCAL_PG_FIXTURE!=='1'},async(t)=>{
     const {Client}=await import('pg');
     // Fixed CI service or a strictly validated, self-owned disposable Unix fixture only.
     const host=await fixtureHost();
@@ -139,23 +141,68 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       const idFor=n=>'8fbc554c-403f-4461-9857-3fcd64b38e'+String(n).padStart(2,'0');
       let activeDemo=demoAuth;
       const url='/ceshi/api/auth/v1/chat-path';
-      const headers={host:'dev.douhaoyu.cn',origin:'https://dev.douhaoyu.cn','content-type':'application/json',cookie:'test fixture'};
+      // Deliberately distinct fake cookie values; no production phone verification or SMS.
+      const firstCookie='ef399_fixture=initial', secondCookie='ef399_fixture=rotated';
+      const otherCookie='ef399_fixture=other';
+      const fixtureSessions=new Map([[firstCookie,demoAuth],[otherCookie,outsider]]);
+      const headers={host:'dev.douhaoyu.cn',origin:'https://dev.douhaoyu.cn','content-type':'application/json',cookie:firstCookie};
       const dispatchPath=createDevPathTransport({enabled:true,store,syntheticTurn:{
         enabled:true,environment:'DEV',isSyntheticAccount:async auth=>auth===activeDemo,send,
-      },resolveExistingSession:async cookie=>cookie==='test fixture'?activeDemo:cookie==='outsider fixture'?outsider:null});
+      },resolveExistingSession:async cookie=>fixtureSessions.get(cookie)??null});
       const dispatch=composeQuizAndPath({enablePath:true,enableSyntheticTurn:true,dispatchPath,
         dispatchQuiz:async()=>({http:200,body:{status:'legacy-quiz'}})});
       const turnReq=(n,text,cookie=headers.cookie)=>({method:'POST',path:url+'/rehearse',headers:{...headers,cookie},
         rawBody:JSON.stringify({requestId:idFor(n),text,consent:true})});
+      // Exercise real HTTP serialization through a disposable Unix socket: no TCP,
+      // no systemd, no changes to the standing phone listener or existing DEV routes.
+      const wireDir=await mkdtemp('/tmp/ef399-wire.');
+      const socketPath=wireDir+'/http.sock';
+      const wire=createServer(async(req,res)=>{
+        try {
+          assert.equal(req.socket.remoteAddress,undefined);
+          const chunks=[];
+          for await(const chunk of req) chunks.push(chunk);
+          const result=await dispatch({method:req.method,path:req.url,headers:req.headers,
+            rawBody:Buffer.concat(chunks).toString('utf8')},true);
+          res.writeHead(result.http,result.headers);
+          res.end(JSON.stringify(result.body));
+        } catch {res.writeHead(500);res.end();}
+      });
+      t.after(async()=>{
+        try {
+          if(wire.listening) await new Promise(resolve=>{wire.close(resolve);wire.closeAllConnections();});
+        } finally {await rm(wireDir,{recursive:true,force:true});}
+      });
+      wire.listen(socketPath);
+      await once(wire,'listening');
+      assert.equal(wire.address(),socketPath);
+      function overSocket({method,path,headers,rawBody}) {
+        return new Promise((resolve,reject)=>{
+          const req=request({socketPath,method,path,headers:{...headers,connection:'close',
+            ...(rawBody===undefined?{}:{'content-length':Buffer.byteLength(rawBody)})},agent:false},
+            async(res)=>{
+              try {
+                const chunks=[];
+                for await(const chunk of res) chunks.push(chunk);
+                resolve({http:res.statusCode,headers:res.headers,body:JSON.parse(Buffer.concat(chunks).toString('utf8'))});
+              } catch(e) {reject(e);}
+            });
+          req.setTimeout(3000,()=>req.destroy(new Error('private fixture HTTP timeout')));
+          req.on('error',reject);
+          req.end(rawBody);
+        });
+      }
       const turn=async(n,text)=>{
-        const result=await dispatch(turnReq(n,text),true);
+        const result=await overSocket(turnReq(n,text));
         assert.equal(result.http,200);
+        assert.equal(result.headers['cache-control'],'no-store');
         return result.body;
       };
       assert.equal((await dispatch(turnReq(10,meet),false)).http,404);
-      assert.equal((await dispatch(turnReq(10,meet,'outsider fixture'),true)).http,404);
-      assert.equal((await dispatch(turnReq(10,'随手输入的私人内容'),true)).http,404);
-      assert.equal((await dispatch({method:'GET',path:'/ceshi/api/auth/v1/result',headers},true)).body.status,'legacy-quiz');
+      assert.equal((await overSocket(turnReq(10,meet,otherCookie))).http,404);
+      assert.equal((await overSocket(turnReq(10,'随手输入的私人内容'))).http,404);
+      assert.equal((await overSocket({method:'GET',path:'/ceshi/api/auth/v1/result',headers})).body.status,'legacy-quiz');
+      assert.equal((await overSocket({method:'GET',path:url,headers:{host:headers.host}})).http,401);
       assert.equal(generated,0);
       assert.equal((await turn(10,meet)).status,'complete');
       assert.deepEqual((await store.listPaths(demoAuth)).records,[]);
@@ -170,8 +217,14 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       activeDemo=await session('d','9',demoOwner);
       assert.equal((await store.listPaths(demoAuth)).status,'login-required');
       assert.equal((await dispatch({method:'GET',path:url,headers},false)).http,404);
-      const response=await dispatch({method:'GET',path:url,headers},true);
+      fixtureSessions.set(secondCookie,activeDemo);
+      assert.equal((await overSocket({method:'GET',path:url,headers})).http,401);
+      const crossAccount=await overSocket({method:'GET',path:url,headers:{...headers,cookie:otherCookie}});
+      assert.equal(crossAccount.http,200);
+      assert.equal(crossAccount.body.records.some(item=>item.id===original.id),false);
+      const response=await overSocket({method:'GET',path:url,headers:{...headers,cookie:secondCookie}});
       assert.equal(response.http,200);
+      assert.equal(response.headers['cache-control'],'no-store');
       assert.equal(response.body.records.length,2);
       assert.equal(response.body.records.find(z=>z.id===original.id).summary.followThrough,'后来我直接问了大家怎么看。');
       assert.equal(JSON.stringify(response.body).includes(continued),false);
