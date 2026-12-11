@@ -44,7 +44,20 @@ export function createAccountPathRehearsalClient({enabled=false,environment,orig
       return {data:await res.json()};
     } catch {return {failure:unavailable()};}
   }
+  async function mutate(path, id, revision, note, signal) {
+    if (!active) return closed();
+    if (!isUuid(id)||!Number.isInteger(revision)||revision<1||revision>=2147483647
+      || (path==='/note'&&(!limit(note,500)||note.includes('\u0000')))) return {status:'invalid-request'};
+    const body=path==='/note'?{id,revision,note}:{id,revision};
+    const {data,failure}=await call(path,{body,signal});
+    if (failure) return failure;
+    const expected=path==='/note'?'updated':'unlinked';
+    if (data?.status!==expected||data.revision!==revision+1) return unavailable();
+    return {status:expected,revision:data.revision};
+  }
   return Object.freeze({
+    editNote({id,revision,note}={},signal) {return mutate('/note',id,revision,note,signal);},
+    unlink({id,revision}={},signal) {return mutate('/unlink',id,revision,undefined,signal);},
     async list(signal) {
       if (!active) return closed();
       const {data,failure}=await call('',{signal});

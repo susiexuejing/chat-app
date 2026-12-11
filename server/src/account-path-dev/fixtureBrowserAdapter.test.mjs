@@ -32,3 +32,31 @@ test('an expired login is surfaced without response contents, existing summaries
   }});
   assert.deepEqual(await valid.list(),{status:'signed-in',records:[row]});
 });
+
+test('explicit browser edits and unlink use the current revision and omit extra fields',async()=>{
+  const calls=[];
+  const c=createAccountPathRehearsalClient({...dev,request:async(path,o)=>{
+    calls.push([path,JSON.parse(o.body),o.credentials,o.cache,o.redirect]);
+    return {ok:true,json:async()=>({status:path.endsWith('/note')?'updated':'unlinked',revision:calls.length+1,accountId:'never expose'})};
+  }});
+  assert.deepEqual(await c.editNote({id,revision:1,note:'下次问清楚。',accountId:'ignored'}),{status:'updated',revision:2});
+  assert.deepEqual(await c.unlink({id,revision:2,delete:true}),{status:'unlinked',revision:3});
+  assert.deepEqual(calls,[
+    ['/ceshi/api/auth/v1/chat-path/note',{id,revision:1,note:'下次问清楚。'},'same-origin','no-store','error'],
+    ['/ceshi/api/auth/v1/chat-path/unlink',{id,revision:2},'same-origin','no-store','error'],
+  ]);
+});
+test('closed and invalid path edits make no request; stale state is not retried',async()=>{
+  const rejectRequest=()=>assert.fail('unexpected request');
+  const closed=createAccountPathRehearsalClient({request:rejectRequest});
+  assert.deepEqual(await closed.unlink({id,revision:1}),{status:'not-available'});
+  const invalid=createAccountPathRehearsalClient({...dev,request:rejectRequest});
+  assert.deepEqual(await invalid.editNote({id,revision:1,note:'字'.repeat(501)}),{status:'invalid-request'});
+  assert.deepEqual(await invalid.unlink({id,revision:2147483647}),{status:'invalid-request'});
+  let calls=0;
+  const stale=createAccountPathRehearsalClient({...dev,request:async()=>{
+    calls++; return {ok:false,status:409,json:()=>assert.fail('never inspect error body')};
+  }});
+  assert.deepEqual(await stale.editNote({id,revision:1,note:''}),{status:'not-current'});
+  assert.equal(calls,1);
+});
