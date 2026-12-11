@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BAILIAN_DEV_FIXTURE,createBailianDevFixtureCompletion} from './bailianDevCompletion.candidate.mjs';
-const token=String.fromCharCode(102,105,120,116,117,114,101);
-const opt={enabled:true,environment:'DEV',apiKey:token};
+const opt={enabled:true,environment:'DEV',apiKey:'fixture'};
 const input={text:BAILIAN_DEV_FIXTURE,maxOutputTokens:160};
 test('default, wrong target, arbitrary text and repeated attempt do not reach the provider',async()=>{
   let calls=0;
