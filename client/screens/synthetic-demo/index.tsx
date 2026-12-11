@@ -88,7 +88,14 @@ function createTemporaryStorage(): SyncStorage {
 export default function SyntheticDemoScreen() {
   const [temporary, setTemporary] = useState(false);
   const [temporaryStorage] = useState<SyncStorage>(createTemporaryStorage);
-  const [visualStorage, setVisualStorage] = useState<SyncStorage | null>(null);
+  // This URL selects a preview screen only. It does not authenticate or import data.
+  const [visualStorage, setVisualStorage] = useState<SyncStorage | null>(() =>
+    Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.search === '?preview=chat'
+      ? createTemporaryStorage() : null);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || window.location?.search !== '?preview=chat') return;
+    window.history.replaceState(window.history.state, '', '/demo');
+  }, []);
   // Changing the key destroys every old draft, request controller and repository handle.
   return <DemoWorkspace key={visualStorage ? 'visual' : temporary ? 'temporary' : 'browser'} temporary={Boolean(visualStorage) || temporary}
     temporaryStorage={visualStorage ?? temporaryStorage} onChangeSpace={setTemporary} visual={Boolean(visualStorage)}
@@ -612,7 +619,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
     if (visual && page === 'me') return <>
       <View className="flex-row items-center justify-between"><Text className="text-2xl font-bold" style={{ color: soft.color }}>我的</Text><Pressable accessibilityRole="button" accessibilityLabel="账户信息" onPress={() => setShowVisualAccount(true)} style={{ minHeight: 44, justifyContent: 'center' }}><DevVisualIcon name="settings-outline" size={21} color={soft.color} /></Pressable></View>
       <Pressable testID="visual-open-existing-login" accessibilityRole="link" accessibilityLabel="登录 / 注册" onPress={() => {
-        if (typeof window !== 'undefined') window.location.assign('/ceshi/login/');
+        if (typeof window !== 'undefined') window.location.assign('/ceshi/login/?entry=chat');
       }} className="flex-row items-center gap-3 py-2"><DevVisualFox large />
         <View><Text className="text-lg font-bold" style={{ color: soft.color }}>登录 / 注册</Text><Text style={{ color: '#74675d' }}>使用手机号验证 ›</Text></View></Pressable>
       <Pressable testID="mode-open" accessibilityRole="button" accessibilityLabel="我的模式" onPress={() => navigate('patterns')} className="flex-row items-center gap-3 rounded-2xl border p-3" style={{ borderColor: soft.borderColor, minHeight: 64 }}>

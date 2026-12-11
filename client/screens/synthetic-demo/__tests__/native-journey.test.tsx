@@ -154,7 +154,7 @@ describe('EF-385 native journey with the real controller, views and local reposi
     expect(node('visual-open-existing-login').props.accessibilityRole).toBe('link');
     await press('visual-open-existing-login');
     expect(assignLocation).toHaveBeenCalledTimes(1);
-    expect(assignLocation).toHaveBeenCalledWith('/ceshi/login/');
+    expect(assignLocation).toHaveBeenCalledWith('/ceshi/login/?entry=chat');
     await press('mode-open');
     expect(nodes('nav-chat')).toHaveLength(0);
     expect(output()).toContain('条路径记录');
@@ -204,6 +204,18 @@ describe('EF-385 native journey with the real controller, views and local reposi
     expect(output()).not.toContain('仍留在预览中');
     expect(values).toEqual(before);
     expect(mockStart).not.toHaveBeenCalled();
+  });
+  it('opens the local-only chat return URL without attaching a real account', async () => {
+    const replaceState = jest.fn();
+    Object.assign(window.location, { search: '?preview=chat' });
+    Object.assign(window, { history: { state: null, replaceState } });
+    await mount();
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/demo');
+    expect(nodes('visual-demo')).toHaveLength(1);
+    expect(nodes('pattern-similarity-hint')).toHaveLength(1);
+    expect(mockCreateController).not.toHaveBeenCalled();
+    expect(storage.getItem).not.toHaveBeenCalled();
+    expect(storage.setItem).not.toHaveBeenCalled();
   });
   it('keeps the simulated pattern conversation when returning from My Patterns without starting transport', async () => {
     const previous = process.env.EXPO_PUBLIC_APP_ENV;
