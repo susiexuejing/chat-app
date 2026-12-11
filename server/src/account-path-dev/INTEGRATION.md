@@ -31,3 +31,12 @@ Do not replace the standing listener or runtime with the historical candidate. P
 3. Only once eligible release scope and syntax are verified may the eventual change mount the candidate for an isolated cohort. Check the old login/read boundaries before and after. Rollback disables the new option and restores the pinned prior source/route; do not erase existing quiz data or path data as a side effect.
 
 No actual account path is deployed by this document or the main app workflow.
+
+
+### Existing screen integration (current candidate)
+
+- `client/app/demo.tsx` → `SyntheticDemoScreen`: keep the default /demo, both released local rehearsal modes, and the account-login return destination unchanged. Do not import or enable the normal guest chat provider from this account rehearsal.
+- Select the account-backed rehearsal out of band in the DEV release, never based on a query string asserting privilege. The server must verify the existing session and authorized fixture account on all operations. A 401 shows login required; 404 shows the account rehearsal is unavailable. Never silently switch to local examples or send original chat as a fallback; a 409 leaves the draft in place and asks the operator to reload the record.
+- Reuse 「我的 → 我的模式 → 模式详情 → 路径记录」. Do not mix rows from the existing local example repository into an account result or merge based on the displayed name. The existing path API exposes a fixed first `patternKey`. The first run should verify one proposed grouping only, two distinct matching events, one continuation, only the anchored reply, then an edit and unlink. An unlinked row retains its own facts; it stops contributing to future hints.
+- The normal GitHub DEV deployment serves the app bundle; it does not activate the standing account listener, create schema/grants, or define fixture ownership. Release evidence must cover the standing service's exact deployed source/route, the operator-owned fixture assignment, the off/rollback default, and both unauthenticated old and new path behavior before opening the same UI. Do not ship an always-on fixture or use an owner's personal account as a fixture.
+- Latest accepted baseline: exact `bcd701e` isolated DEV host 41/41 (Unix HTTP, temporary DB, no process restart), plus one independent fixed fictional model request at `4f67e08`. These do not establish whole-flow online browser acceptance. For the next candidate, record the browser-side route and user actions in addition to isolated CI, and do not send more paid model requests without a freshly bounded need.
