@@ -12,3 +12,6 @@ export function createAccountPathRehearsalClient(options:{
 }): {
   list(signal?:AbortSignal):Promise<{status:'signed-in';records:AccountPathRow[]}|Failure>;
 };
+
+export function createBrowserAccountPathRehearsal(options:{enabled:boolean;environment?:string;browser?:Window}):
+  ReturnType<typeof createAccountPathRehearsalClient>;

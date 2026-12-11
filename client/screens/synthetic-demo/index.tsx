@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Screen } from '@/components/Screen';
 import { useRouter } from 'expo-router';
-import { createAccountPathRehearsalClient, type AccountPathRow } from '@/features/account-path-dev/accountPathRehearsalClient.mjs';
+import { createBrowserAccountPathRehearsal, type AccountPathRow } from '@/features/account-path-dev/accountPathRehearsalClient.mjs';
 import {
   DEMO_NUMBER, STORAGE_KEY, LEGACY_STORAGE_KEY, createDemoRepository, canSavePracticeSuggestionTarget,
   type SyncStorage, type Decision, type DemoRepository, type Pattern, type PatternState, type PathEntry, type RecordPayload, type Snapshot,
@@ -124,8 +124,7 @@ function AccountPathPanel({back}: {back: () => void}) {
     const request=new AbortController();
     active.current=request;
     setSelected(null); setRows([]); setStatus('loading');
-    const client=createAccountPathRehearsalClient({enabled:true,environment:'DEV',origin:window.location.origin,
-      request:(path,options)=>window.fetch(path,options)});
+    const client=createBrowserAccountPathRehearsal({enabled:true,environment:process.env.EXPO_PUBLIC_APP_ENV,browser:window});
     const result=await client.list(request.signal);
     if (request.signal.aborted||active.current!==request) return;
     if(result.status==='signed-in') setRows(result.records);

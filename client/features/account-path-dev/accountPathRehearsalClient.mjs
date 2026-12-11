@@ -76,3 +76,10 @@ export function createAccountPathRehearsalClient({enabled=false,environment,orig
     },
   });
 }
+
+/** The DEV view does not network directly. This adapter cannot choose a foreign origin. */
+export function createBrowserAccountPathRehearsal({enabled=false,environment,browser}={}) {
+  return createAccountPathRehearsalClient({enabled,environment,origin:browser?.location?.origin,
+    request:typeof browser?.fetch==='function' ? (path,options)=>browser.fetch(path,options) : undefined,
+  });
+}

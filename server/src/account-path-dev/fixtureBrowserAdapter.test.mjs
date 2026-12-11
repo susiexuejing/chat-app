@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createAccountPathRehearsalClient} from '../../../client/features/account-path-dev/accountPathRehearsalClient.mjs';
+import {createAccountPathRehearsalClient,createBrowserAccountPathRehearsal} from '../../../client/features/account-path-dev/accountPathRehearsalClient.mjs';
 const dev={enabled:true,environment:'DEV',origin:'https://dev.douhaoyu.cn'};
 const id='6af5b861-5ace-4ba5-90aa-c19454a4ca04';
 test('off by default, wrong host or arbitrary user text does not send a request',async()=>{
@@ -59,4 +59,17 @@ test('closed and invalid path edits make no request; stale state is not retried'
   }});
   assert.deepEqual(await stale.editNote({id,revision:1,note:''}),{status:'not-current'});
   assert.equal(calls,1);
+});
+
+test('browser transport stays closed outside the approved DEV origin',async()=>{
+  const browser={location:{origin:'https://chat.douhaoyu.cn'},fetch:()=>assert.fail('outside DEV')};
+  const client=createBrowserAccountPathRehearsal({enabled:true,environment:'DEV',browser});
+  assert.deepEqual(await client.list(),{status:'not-available'});
+  const ready=createBrowserAccountPathRehearsal({enabled:true,environment:'DEV',browser:{
+    location:{origin:'https://dev.douhaoyu.cn'},fetch:(path,options)=>{
+      assert.equal(path,'/ceshi/api/auth/v1/chat-path'); assert.equal(options.credentials,'same-origin');
+      return {ok:false,status:401};
+    },
+  }});
+  assert.deepEqual(await ready.list(),{status:'login-required'});
 });
