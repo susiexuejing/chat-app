@@ -134,7 +134,8 @@ test('real mode fails closed for altered destinations/build flags including both
 test('public standalone login allows only SMS actions; its precise return URL keeps existing same-origin session checks',async()=>{
   const phone='+8613100000000';
   const loginUrl=dev+'login/';
-  const distinct=api(publicFlags,loginUrl);
+  for(const entry of [loginUrl,loginUrl+'?entry=chat']) {
+  const distinct=api(publicFlags,entry);
   await distinct.api.sendChallenge(phone,'1'.repeat(32),true);
   await distinct.api.verify(phone,'123456','2'.repeat(32),true);
   await distinct.api.save({submissionId:'3'.repeat(32),choices:[]});
@@ -142,12 +143,13 @@ test('public standalone login allows only SMS actions; its precise return URL ke
   await distinct.api.logout();
   assert.deepEqual(distinct.calls.map(({path})=>path),
     ['/ceshi/api/auth/v1/challenge','/ceshi/api/auth/v1/verify']);
+  }
   for(const url of [dev+'?fromLogin=1',dev.slice(0,-1)+'?fromLogin=1']){
     const homepage=api(publicFlags,url);
     assert.equal((await homepage.api.read()).status,'login-required');
     assert.equal(homepage.calls.length,1);
   }
-  for(const url of [loginUrl+'?next=1',loginUrl+'#next',loginUrl+'extra',dev+'?fromLogin=2',
+  for(const url of [loginUrl+'?next=1',loginUrl+'?entry=chat&next=1',loginUrl+'?entry=other',loginUrl+'?entry=chat#next',loginUrl+'#next',loginUrl+'extra',dev+'?fromLogin=2',
     dev+'?fromLogin=1&next=other','https://example.test/ceshi/login/']){
     const outside=api(publicFlags,url);
     await outside.api.sendChallenge(phone,'1'.repeat(32),true);
