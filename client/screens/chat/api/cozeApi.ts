@@ -540,6 +540,7 @@ export async function chatStart(
   devReplyContract?: 'dev-reply-practice-v1' | 'dev-reply-practice-v2',
   devRetry?: { contract: 'dev-manual-retry-v1'; retryOfRequestId?: string },
   candidateDiagnostic = false,
+  liveResponseQa = false,
 ): Promise<ChatStartResponse> {
   throwIfChatAborted(signal);
   if (requestMode !== undefined && (requestMode !== 'dev-ephemeral-v1' || process.env.EXPO_PUBLIC_APP_ENV !== 'DEV' || conversationId !== undefined)) {
@@ -552,6 +553,7 @@ export async function chatStart(
     || devRetry.contract !== 'dev-manual-retry-v1' || (devRetry.retryOfRequestId !== undefined
       && (devContext !== undefined || !/^[\w-]{1,100}$/.test(devRetry.retryOfRequestId))))) throw new Error('invalid_dev_retry');
   if (candidateDiagnostic && (requestMode !== 'dev-ephemeral-v1' || !devRetry || process.env.EXPO_PUBLIC_APP_ENV !== 'DEV')) throw new Error('invalid_candidate_diagnostic');
+  if (liveResponseQa && (requestMode !== 'dev-ephemeral-v1' || devContext || devRetry?.retryOfRequestId || candidateDiagnostic)) throw new Error('invalid_live_response_qa');
   const BASE = getBackendUrl();
   const startPath = requestMode === 'dev-ephemeral-v1' ? '/api/v1/chat/dev-journey/start' : '/api/v1/chat/start';
   const startedAt = Date.now();
@@ -575,6 +577,7 @@ export async function chatStart(
       // attempt durable-conversation ownership validation.
       body: JSON.stringify({ roleId, message, conversationId: conversationId || undefined, requestId, ...(requestMode ? { requestMode } : {}),
         ...(devRetry?.retryOfRequestId ? { retryOfRequestId: devRetry.retryOfRequestId } : {}),
+        ...(liveResponseQa ? { liveResponseQa: true } : {}),
         ...(devContext ? { devConversationId: devContext.devConversationId, afterRequestId: devContext.afterRequestId } : {}) }),
     });
     throwIfChatAborted(signal);
