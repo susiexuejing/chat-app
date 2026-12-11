@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {createDevPathStore,FIRST_PATTERN} from './pathStore.mjs';
+
+test('PostgreSQL: same account survives re-login; other account, duplicates and stale edits fail closed',
+  {skip:process.env.EF399_LOCAL_PG_FIXTURE!=='1'},async()=>{
+    const {Client}=await import('pg');
+    // Deliberately no environment-selected host, connection string or database.
+    const db=new Client({host:'127.0.0.1',port:55439,database:'ef399_fixture',user:'ef399_fixture',password:'ef399-local-only'});
+    await db.connect();
+    try {
+      const dbName=(await db.query('SELECT current_database() AS name')).rows[0].name;
+      assert.equal(dbName,'ef399_fixture');
+      await db.query('CREATE SCHEMA ef_quiz_account_dev');
+      await db.query(`CREATE TABLE ef_quiz_account_dev.account(id uuid PRIMARY KEY);
+        CREATE TABLE ef_quiz_account_dev.session(browser_digest text PRIMARY KEY,token_digest text NOT NULL,
+          account_id uuid NOT NULL REFERENCES ef_quiz_account_dev.account(id),expires_at timestamptz NOT NULL)`);
+      await db.query(await readFile(new URL('./path-observation.candidate.sql',import.meta.url),'utf8'));
+      const owner='84be0c7a-e643-4c8e-8e32-f9cd3808ed3a', other='84be0c7a-e643-4c8e-8e32-f9cd3808ed3b';
+      await db.query('INSERT INTO ef_quiz_account_dev.account VALUES ($1),($2)',[owner,other]);
+      async function session(a,b,account){
+        const browserDigest=a.repeat(64),sessionDigest=b.repeat(64);
+        await db.query(`INSERT INTO ef_quiz_account_dev.session VALUES ($1,$2,$3,now()+interval '10 min')
+          ON CONFLICT(browser_digest) DO UPDATE SET token_digest=excluded.token_digest`,[browserDigest,sessionDigest,account]);
+        return {browserDigest,sessionDigest};
+      }
+      const first=await session('a','b',owner), outsider=await session('c','d',other);
+      const store=createDevPathStore(db);
+      const one={requestId:'8fbc554c-403f-4461-9857-3fcd64b38e04',patternKey:FIRST_PATTERN,excerpt:'把别人的事也扛下来。'};
+      const two={...one,requestId:'8fbc554c-403f-4461-9857-3fcd64b38e05'};
+      const saved=await store.recordObservation(first,one);
+      assert.equal(saved.status,'saved');
+      assert.equal(saved.hintAnchor,null);
+      assert.deepEqual(await store.recordObservation(first,one),saved);
+      assert.equal((await store.recordObservation(first,{...one,excerpt:'不同输入'})).status,'conflict');
+      assert.deepEqual((await store.listPaths(outsider)).records,[]);
+      assert.equal((await store.recordObservation(outsider,{...two,priorId:saved.id})).priorId,null);
+      const linked=await store.recordObservation(first,{...two,priorId:saved.id});
+      assert.equal(linked.priorId,saved.id);
+      assert.equal(linked.hintAnchor,two.requestId);
+      assert.equal((await store.editNote(outsider,{id:saved.id,revision:1,note:'不可越界'})).status,'not-current');
+      assert.deepEqual(await store.editNote(first,{id:saved.id,revision:1,note:'我可以先问问是否真的需要我。'}),{status:'updated',revision:2});
+      assert.equal((await store.editNote(first,{id:saved.id,revision:1,note:'过时'})).status,'not-current');
+      const relogged=await session('a','e',owner);
+      assert.equal((await store.listPaths(first)).status,'login-required');
+      const found=(await store.listPaths(relogged)).records;
+      assert.equal(found.length,2);
+      assert.equal(found.find(r=>r.id===saved.id).note,'我可以先问问是否真的需要我。');
+      await db.query('UPDATE ef_quiz_account_dev.session SET expires_at=now() WHERE browser_digest=$1',[relogged.browserDigest]);
+      assert.equal((await store.listPaths(relogged)).status,'login-required');
+    } finally { await db.end(); }
+  });
