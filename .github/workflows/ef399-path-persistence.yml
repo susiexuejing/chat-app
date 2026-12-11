@@ -16,9 +16,9 @@ jobs:
         env:
           POSTGRES_DB: ef399_fixture
           POSTGRES_USER: ef399_fixture
-          POSTGRES_PASSWORD: ef399-local-only
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports:
-          - 55439:5432
+          - 127.0.0.1:55439:5432
         options: >-
           --health-cmd "pg_isready -U ef399_fixture -d ef399_fixture"
           --health-interval 3s --health-timeout 3s --health-retries 10
