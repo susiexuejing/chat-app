@@ -34,7 +34,7 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/browserqa/node_modules/playwright
           QA_OUTPUT: ${{ runner.temp }}/ef398-viewport
-          EXPECTED_DEV_SHA: 963879abb1d702cac922bf951bdf44b0d12d7517
+          EXPECTED_DEV_SHA: 8cdaf9f0930dd044e543c7d88d1cfe4ae0b81123
           QA_REQUIRE_DRAWER: '1'
           QA_REQUIRE_LOGIN_ENTRY: '1'
         run: node scripts/qa/ef398-dev-mobile.cjs && cat "$QA_OUTPUT/viewport-report.json"
