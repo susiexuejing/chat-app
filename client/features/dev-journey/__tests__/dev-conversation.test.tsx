@@ -32,7 +32,7 @@ jest.mock('react-native', () => {
   const React = require('react');
   const host = (name: string) => ({ children, ...props }: any) => React.createElement(name, props, children);
   return {
-    View: host('View'), Text: host('Text'), TextInput: host('TextInput'),
+    View: host('View'), Text: host('Text'), TextInput: host('TextInput'), Modal: host('Modal'),
     Pressable: host('Pressable'), ScrollView: host('ScrollView'), Image: host('Image'),
     TouchableOpacity: host('TouchableOpacity'), ActivityIndicator: host('ActivityIndicator'),
     KeyboardAvoidingView: host('KeyboardAvoidingView'), Platform: { OS: 'web' },
@@ -161,6 +161,31 @@ describe('DevConversation uses the shared chat UI and one explicitly requested D
     expectNoCandidate(); expectVisibleDisclosure();
     expect(output()).not.toContain('没有模型或内容外发');
   }
+
+  it('does not call a model during visual render and sends only one explicit fixed QA turn', async () => {
+    process.env.EXPO_PUBLIC_APP_ENV = 'DEV';
+    const preview = (enabled: boolean) => <DevConversation visualPreview liveResponseRehearsal={enabled}
+      temporaryTestSpace resetKey={0} onConfirm={mockConfirm} onDraftDiscard={mockDiscard} />;
+    await act(async () => { tree = renderer.create(preview(false)); });
+    mounted = true;
+    expect(mockCreateController).not.toHaveBeenCalled();
+    expect(mockStart).not.toHaveBeenCalled();
+    await act(async () => { tree.update(preview(true)); });
+    expect(mockStart).not.toHaveBeenCalled();
+    expect(node('chat-send').props.disabled).toBe(true);
+    expect(node('chat-input').props.editable).toBe(false);
+    await press('live-response-qa-fixture');
+    expect(mockStart).not.toHaveBeenCalled();
+    await press('chat-send');
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    expect(mockStart.mock.calls[0][0].message).toBe('开完会，最后那句话没人接。我还在想是不是我说错了。');
+    expect(output()).toContain(DEEP_REPLY);
+    expect(output()).toContain('已收到百炼实时回复');
+    expect(node('chat-send').props.disabled).toBe(true);
+    await act(async () => { node('chat-send').props.onPress(); });
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    expect(mockConfirm).not.toHaveBeenCalled();
+  });
 
   it('keeps original synthetic labels behind an optional separate control with no request on disclosure', async () => {
     await mount();

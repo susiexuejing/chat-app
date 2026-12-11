@@ -96,19 +96,22 @@ export default function SyntheticDemoScreen({ visualOnly = false }: { visualOnly
     ? new URLSearchParams(window.location.search).get('rehearsal') : null);
   const consentRehearsal = rehearsal === 'path-consent';
   const pathRehearsal = rehearsal === 'path' || consentRehearsal;
+  // UI selector only. The server keeps this mode closed unless an operator arms one DEV turn.
+  const liveResponseRehearsal = visualOnly && rehearsal === 'live-response'
+    && process.env.EXPO_PUBLIC_APP_ENV === 'DEV';
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined' || window.location?.search !== '?preview=chat') return;
     window.history.replaceState(window.history.state, '', '/demo');
   }, []);
   // Changing the key destroys every old draft, request controller and repository handle.
   return <DemoWorkspace key={visualStorage ? 'visual' : temporary ? 'temporary' : 'browser'} temporary={Boolean(visualStorage) || temporary}
-    temporaryStorage={visualStorage ?? temporaryStorage} onChangeSpace={setTemporary} visual={Boolean(visualStorage)} pathRehearsal={pathRehearsal} consentRehearsal={consentRehearsal}
+    temporaryStorage={visualStorage ?? temporaryStorage} onChangeSpace={setTemporary} visual={Boolean(visualStorage)} pathRehearsal={pathRehearsal} consentRehearsal={consentRehearsal} liveResponseRehearsal={liveResponseRehearsal}
     openVisual={() => setVisualStorage(createTemporaryStorage())} closeVisual={visualOnly ? undefined : () => setVisualStorage(null)} />;
 }
 
 /** DEV only. Local journey state stays separate from explicit real chat transport. */
-function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, openVisual, closeVisual, pathRehearsal, consentRehearsal }: {
-  temporary: boolean; temporaryStorage: SyncStorage; onChangeSpace: (temporary: boolean) => void; visual: boolean; openVisual: () => void; closeVisual?: () => void; pathRehearsal: boolean; consentRehearsal: boolean;
+function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, openVisual, closeVisual, pathRehearsal, consentRehearsal, liveResponseRehearsal }: {
+  temporary: boolean; temporaryStorage: SyncStorage; onChangeSpace: (temporary: boolean) => void; visual: boolean; openVisual: () => void; closeVisual?: () => void; pathRehearsal: boolean; consentRehearsal: boolean; liveResponseRehearsal: boolean;
 }) {
   const router = useRouter();
   const repository = useRef<DemoRepository | null>(null);
@@ -623,7 +626,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
         <Button testID="login" title="登录演示账号" onPress={() => write(repo => repo.login(enteredCode), '已进入虚构演示账号。')} />
       </>}
     </Card>;
-    if (page === 'chat') return <DevConversation rehearsalNotice={consentRehearsal ? (captureExamples
+    if (page === 'chat') return <DevConversation liveResponseRehearsal={liveResponseRehearsal} rehearsalNotice={consentRehearsal ? (captureExamples
       ? '只记开启后发送的虚构示例摘要，刷新清空。'
       : '整理路径已关闭，仍然可以聊天。可在「我的」开启。') : undefined} rehearsePathTurn={pathRehearsal ? text => {
       const session = snapshot?.session;
