@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Screen } from '@/components/Screen';
 import { useRouter } from 'expo-router';
+import { createAccountPathRehearsalClient, type AccountPathRow } from '@/features/account-path-dev/accountPathRehearsalClient.mjs';
 import {
   DEMO_NUMBER, STORAGE_KEY, LEGACY_STORAGE_KEY, createDemoRepository, canSavePracticeSuggestionTarget,
   type SyncStorage, type Decision, type DemoRepository, type Pattern, type PatternState, type PathEntry, type RecordPayload, type Snapshot,
@@ -96,6 +97,7 @@ export default function SyntheticDemoScreen({ visualOnly = false }: { visualOnly
     ? new URLSearchParams(window.location.search).get('rehearsal') : null);
   const consentRehearsal = rehearsal === 'path-consent';
   const pathRehearsal = rehearsal === 'path' || consentRehearsal;
+  const accountPathRehearsal = visualOnly && rehearsal === 'account-path' && process.env.EXPO_PUBLIC_APP_ENV === 'DEV';
   // UI selector only. The server keeps this mode closed unless an operator arms one DEV turn.
   const liveResponseRehearsal = visualOnly && rehearsal === 'live-response'
     && process.env.EXPO_PUBLIC_APP_ENV === 'DEV';
@@ -105,13 +107,58 @@ export default function SyntheticDemoScreen({ visualOnly = false }: { visualOnly
   }, []);
   // Changing the key destroys every old draft, request controller and repository handle.
   return <DemoWorkspace key={visualStorage ? 'visual' : temporary ? 'temporary' : 'browser'} temporary={Boolean(visualStorage) || temporary}
-    temporaryStorage={visualStorage ?? temporaryStorage} onChangeSpace={setTemporary} visual={Boolean(visualStorage)} pathRehearsal={pathRehearsal} consentRehearsal={consentRehearsal} liveResponseRehearsal={liveResponseRehearsal}
+    temporaryStorage={visualStorage ?? temporaryStorage} onChangeSpace={setTemporary} visual={Boolean(visualStorage)} pathRehearsal={pathRehearsal} consentRehearsal={consentRehearsal} liveResponseRehearsal={liveResponseRehearsal} accountPathRehearsal={accountPathRehearsal}
     openVisual={() => setVisualStorage(createTemporaryStorage())} closeVisual={visualOnly ? undefined : () => setVisualStorage(null)} />;
 }
 
+// In this explicit QA mode account rows never enter the browser demo repository.
+function AccountPathPanel({back}: {back: () => void}) {
+  const [rows,setRows]=useState<readonly AccountPathRow[]>([]);
+  const [selected,setSelected]=useState<AccountPathRow|null>(null);
+  const [status,setStatus]=useState('idle');
+  const active=useRef<AbortController|null>(null);
+  useEffect(()=>()=>{active.current?.abort();},[]);
+  async function load() {
+    if (typeof window==='undefined'||process.env.EXPO_PUBLIC_APP_ENV!=='DEV') return;
+    active.current?.abort();
+    const request=new AbortController();
+    active.current=request;
+    setSelected(null); setRows([]); setStatus('loading');
+    const client=createAccountPathRehearsalClient({enabled:true,environment:'DEV',origin:window.location.origin,
+      request:(path,options)=>window.fetch(path,options)});
+    const result=await client.list(request.signal);
+    if (request.signal.aborted||active.current!==request) return;
+    if(result.status==='signed-in') setRows(result.records);
+    setStatus(result.status);
+  }
+  if(selected) return <>
+    <DemoTop id="account-qa-path-back" title="路径记录" backLabel="返回路径列表" back={()=>setSelected(null)} />
+    <Card>
+      <Text className="font-semibold text-stone-900">发生了什么</Text><Text>{selected.summary.event}</Text>
+      <Text className="font-semibold text-stone-900">我的回应</Text><Text>{selected.summary.response}</Text>
+      {selected.summary.followThrough!==null&&<><Text className="font-semibold text-stone-900">后来我试了什么</Text><Text>{selected.summary.followThrough}</Text></>}
+      {!!selected.note&&<><Text className="font-semibold text-stone-900">我的理解</Text><Text>{selected.note}</Text></>}
+      {selected.unlinked&&<Text>已取消关联，记录仍保留。</Text>}
+    </Card>
+  </>;
+  return <>
+    <DemoTop id="account-qa-patterns-back" title="我的模式" backLabel="返回我的" back={back} />
+    <Text className="text-sm text-stone-600">仅显示已授权 DEV 测试账号的记录，不会混入本地演示。</Text>
+    <Button testID="account-qa-load" title="读取测试账号路径" secondary disabled={status==='loading'} onPress={()=>void load()} />
+    {status==='loading'&&<Text>正在读取…</Text>}
+    {status==='login-required'&&<Text>请先用现有的手机号登录入口登录 DEV 测试账号，再回来读取。</Text>}
+    {status==='not-available'&&<Text>当前未开启账号路径演练，或此账号不在测试范围内。</Text>}
+    {status==='try-again'&&<Text>暂时无法读取。没有用演示数据替代，你可以重试。</Text>}
+    {status==='signed-in'&&<Card><Text className="font-semibold text-stone-900">待观察 · 路径记录</Text>
+      {rows.length===0&&<Text>还没有记录。</Text>}
+      {rows.map(row=><Button key={row.id} testID="account-qa-path-entry" title={row.summary.event} secondary onPress={()=>setSelected(row)} />)}
+    </Card>}
+  </>;
+}
+
 /** DEV only. Local journey state stays separate from explicit real chat transport. */
-function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, openVisual, closeVisual, pathRehearsal, consentRehearsal, liveResponseRehearsal }: {
-  temporary: boolean; temporaryStorage: SyncStorage; onChangeSpace: (temporary: boolean) => void; visual: boolean; openVisual: () => void; closeVisual?: () => void; pathRehearsal: boolean; consentRehearsal: boolean; liveResponseRehearsal: boolean;
+function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, openVisual, closeVisual, pathRehearsal, consentRehearsal, liveResponseRehearsal, accountPathRehearsal }: {
+  temporary: boolean; temporaryStorage: SyncStorage; onChangeSpace: (temporary: boolean) => void; visual: boolean; openVisual: () => void; closeVisual?: () => void; pathRehearsal: boolean; consentRehearsal: boolean; liveResponseRehearsal: boolean; accountPathRehearsal: boolean;
 }) {
   const router = useRouter();
   const repository = useRef<DemoRepository | null>(null);
@@ -687,6 +734,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
           write(repo => repo.logout(), temporary ? '已退出。已保存内容仍保留在本页临时空间，刷新后不保留。' : '已退出。已保存内容仍保留在原浏览器空间。');
         }} /></Card>
     </>;
+    if (page === 'patterns' && accountPathRehearsal) return <AccountPathPanel back={()=>navigate('me')} />;
     if (page === 'patterns') return <View testID="patterns-list" className="gap-4">
       {visual ? <><DemoTop id="patterns-back" title="我的模式" backLabel="返回我的" back={() => navigate('me')} /><Text className="text-sm text-stone-600">ⓘ 这些是待观察的线索，你可以随时修改。</Text></> : <>
       <Button testID="patterns-back" title="返回我的" secondary onPress={() => navigate('me')} />
