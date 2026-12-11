@@ -611,8 +611,10 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
     } : undefined} beforeSend={beforeChatSend} resetKey={chatGeneration} onConfirm={candidate} onDraftDiscard={discardChatDraft} onPracticeCandidate={receivePracticeCandidate} onPracticeInvalidate={invalidatePractice} footer={<>{renderPracticeCandidate()}{renderDraft()}</>} />;
     if (visual && page === 'me') return <>
       <View className="flex-row items-center justify-between"><Text className="text-2xl font-bold" style={{ color: soft.color }}>我的</Text><Pressable accessibilityRole="button" accessibilityLabel="账户信息" onPress={() => setShowVisualAccount(true)} style={{ minHeight: 44, justifyContent: 'center' }}><DevVisualIcon name="settings-outline" size={21} color={soft.color} /></Pressable></View>
-      <Pressable accessibilityRole="button" accessibilityLabel="查看演示账户信息" onPress={() => setShowVisualAccount(true)} className="flex-row items-center gap-3 py-2"><DevVisualFox large />
-        <View><Text className="text-lg font-bold" style={{ color: soft.color }}>情绪练习者</Text><Text style={{ color: '#74675d' }}>账户信息 ›</Text></View></Pressable>
+      <Pressable testID="visual-open-existing-login" accessibilityRole="link" accessibilityLabel="登录 / 注册" onPress={() => {
+        if (typeof window !== 'undefined') window.location.assign('/ceshi/login/');
+      }} className="flex-row items-center gap-3 py-2"><DevVisualFox large />
+        <View><Text className="text-lg font-bold" style={{ color: soft.color }}>登录 / 注册</Text><Text style={{ color: '#74675d' }}>使用手机号验证 ›</Text></View></Pressable>
       <Pressable testID="mode-open" accessibilityRole="button" accessibilityLabel="我的模式" onPress={() => navigate('patterns')} className="flex-row items-center gap-3 rounded-2xl border p-3" style={{ borderColor: soft.borderColor, minHeight: 64 }}>
         <View className="rounded-full items-center justify-center" style={{ width: 36, height: 36, backgroundColor: '#edf0e5' }}><DevVisualIcon name="leaf-outline" size={20} color="#50693e" /></View>
         <View className="flex-1"><Text className="text-base font-bold" style={{ color: soft.color }}>我的模式</Text><Text className="text-sm" style={{ color: '#74675d' }}>回看可能反复出现的经历</Text></View><DevVisualIcon name="chevron-forward" size={18} color="#74675d" />

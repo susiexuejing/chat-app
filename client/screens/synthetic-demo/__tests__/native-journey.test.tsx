@@ -47,6 +47,7 @@ describe('EF-385 native journey with the real controller, views and local reposi
   let tree: ReactTestRenderer;
   let mounted: boolean;
   let values: Map<string, string>;
+  let assignLocation: jest.Mock;
   let failWrites: boolean;
   let failRequestId: boolean;
   let storage: { getItem: jest.Mock; setItem: jest.Mock };
@@ -84,7 +85,8 @@ describe('EF-385 native journey with the real controller, views and local reposi
     };
     oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
     listeners = new Map();
-    Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage: storage,
+    assignLocation = jest.fn();
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage: storage, location: { assign: assignLocation },
       addEventListener: (name: string, fn: (event: any) => void) => listeners.set(name, fn),
       removeEventListener: (name: string) => listeners.delete(name),
     } });
@@ -148,7 +150,11 @@ describe('EF-385 native journey with the real controller, views and local reposi
     await send('虚构补充，仍留在预览中。');
     expect(output().indexOf('这段经历和之前聊过的有点像。')).toBeLessThan(output().indexOf('仍留在预览中'));
     await press('nav-me');
-    expect(output()).toContain('情绪练习者');
+    expect(output()).toContain('登录 / 注册');
+    expect(node('visual-open-existing-login').props.accessibilityRole).toBe('link');
+    await press('visual-open-existing-login');
+    expect(assignLocation).toHaveBeenCalledTimes(1);
+    expect(assignLocation).toHaveBeenCalledWith('/ceshi/login/');
     await press('mode-open');
     expect(nodes('nav-chat')).toHaveLength(0);
     expect(output()).toContain('条路径记录');
