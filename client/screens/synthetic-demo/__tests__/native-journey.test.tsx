@@ -1,6 +1,7 @@
 import React from 'react';
 import renderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import SyntheticDemoScreen from '../index';
+import DemoEntry from '@/features/synthetic-demo/DemoEntry';
 import { createDemoRepository, DEMO_NUMBER, STORAGE_KEY, type Snapshot, type PatternState } from '@/features/synthetic-demo/repository';
 
 import {
@@ -102,8 +103,8 @@ describe('EF-385 native journey with the real controller, views and local reposi
     jest.useRealTimers();
   });
 
-  async function mount() {
-    await act(async () => { tree = renderer.create(<SyntheticDemoScreen />); });
+  async function mount(screen: React.ReactElement = <SyntheticDemoScreen />) {
+    await act(async () => { tree = renderer.create(screen); });
     mounted = true;
   }
   // Filtering host nodes avoids matching both Button/Field and their rendered controls.
@@ -204,6 +205,44 @@ describe('EF-385 native journey with the real controller, views and local reposi
     expect(output()).not.toContain('仍留在预览中');
     expect(values).toEqual(before);
     expect(mockStart).not.toHaveBeenCalled();
+  });
+  it.each(['', '?preview=chat', '?view=old'])('opens the only public DEV demo interface for query %s', async (search) => {
+    const previous = process.env.EXPO_PUBLIC_APP_ENV;
+    process.env.EXPO_PUBLIC_APP_ENV = 'DEV';
+    try {
+      const replaceState = jest.fn();
+      Object.assign(window.location, { search });
+      Object.assign(window, { history: { state: null, replaceState } });
+      await mount(<DemoEntry />);
+      expect(nodes('visual-demo')).toHaveLength(1);
+      expect(nodes('chat-input')).toHaveLength(1);
+      for (const hidden of ['open-visual-demo', 'close-visual-demo', 'return-live-chat', 'switch-space']) {
+        expect(nodes(hidden)).toHaveLength(0);
+      }
+      expect(mockCreateController).not.toHaveBeenCalled();
+      expect(storage.getItem).not.toHaveBeenCalled();
+      expect(storage.setItem).not.toHaveBeenCalled();
+      if (search === '?preview=chat') expect(replaceState).toHaveBeenCalledWith(null, '', '/demo');
+      await press('nav-me');
+      await press('visual-open-existing-login');
+      expect(assignLocation).toHaveBeenCalledWith('/ceshi/login/?entry=chat');
+    } finally {
+      if (previous === undefined) delete process.env.EXPO_PUBLIC_APP_ENV;
+      else process.env.EXPO_PUBLIC_APP_ENV = previous;
+    }
+  });
+  it('keeps the public demo closed outside DEV', async () => {
+    const previous = process.env.EXPO_PUBLIC_APP_ENV;
+    process.env.EXPO_PUBLIC_APP_ENV = 'PROD';
+    try {
+      await mount(<DemoEntry />);
+      expect(nodes('visual-demo')).toHaveLength(0);
+      expect(output()).toContain('体验流程仅在 DEV 环境开放');
+      expect(mockCreateController).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.EXPO_PUBLIC_APP_ENV;
+      else process.env.EXPO_PUBLIC_APP_ENV = previous;
+    }
   });
   it('opens the local-only chat return URL without attaching a real account', async () => {
     const replaceState = jest.fn();

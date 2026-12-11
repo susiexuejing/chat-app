@@ -33,7 +33,7 @@ test('original / and /chat remain original chat routes under a shared live provi
 test('/demo is DEV-only and imports no live provider or chat fallback', () => {
   assert.match(read('client/app/demo.tsx'), /from ['"]@\/features\/synthetic-demo\/DemoEntry['"]/);
   const entry = read('client/features/synthetic-demo/DemoEntry.tsx');
-  assert.match(entry, /if\s*\(process\.env\.EXPO_PUBLIC_APP_ENV === 'DEV'\) return <SyntheticDemoScreen\s*\/>/);
+  assert.match(entry, /if\s*\(process\.env\.EXPO_PUBLIC_APP_ENV === 'DEV'\) return <SyntheticDemoScreen\s+visualOnly\s*\/>/);
   assert.match(entry, /体验流程仅在 DEV 环境开放/);
   assert.doesNotMatch(entry, /from ['"][^'"]*(?:ChatContext|screens\/chat)['"]|<ChatProvider|<ChatScreen/);
 });

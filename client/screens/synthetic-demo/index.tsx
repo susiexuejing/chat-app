@@ -85,12 +85,12 @@ function createTemporaryStorage(): SyncStorage {
   return { getItem: key => values.get(key) ?? null, setItem: (key, value) => { values.set(key, value); } };
 }
 
-export default function SyntheticDemoScreen() {
+export default function SyntheticDemoScreen({ visualOnly = false }: { visualOnly?: boolean } = {}) {
   const [temporary, setTemporary] = useState(false);
   const [temporaryStorage] = useState<SyncStorage>(createTemporaryStorage);
   // This URL selects a preview screen only. It does not authenticate or import data.
   const [visualStorage, setVisualStorage] = useState<SyncStorage | null>(() =>
-    Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.search === '?preview=chat'
+    visualOnly || (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.search === '?preview=chat')
       ? createTemporaryStorage() : null);
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined' || window.location?.search !== '?preview=chat') return;
@@ -99,12 +99,12 @@ export default function SyntheticDemoScreen() {
   // Changing the key destroys every old draft, request controller and repository handle.
   return <DemoWorkspace key={visualStorage ? 'visual' : temporary ? 'temporary' : 'browser'} temporary={Boolean(visualStorage) || temporary}
     temporaryStorage={visualStorage ?? temporaryStorage} onChangeSpace={setTemporary} visual={Boolean(visualStorage)}
-    openVisual={() => setVisualStorage(createTemporaryStorage())} closeVisual={() => setVisualStorage(null)} />;
+    openVisual={() => setVisualStorage(createTemporaryStorage())} closeVisual={visualOnly ? undefined : () => setVisualStorage(null)} />;
 }
 
 /** DEV only. Local journey state stays separate from explicit real chat transport. */
 function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, openVisual, closeVisual }: {
-  temporary: boolean; temporaryStorage: SyncStorage; onChangeSpace: (temporary: boolean) => void; visual: boolean; openVisual: () => void; closeVisual: () => void;
+  temporary: boolean; temporaryStorage: SyncStorage; onChangeSpace: (temporary: boolean) => void; visual: boolean; openVisual: () => void; closeVisual?: () => void;
 }) {
   const router = useRouter();
   const repository = useRef<DemoRepository | null>(null);
@@ -739,7 +739,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
 
   return <Screen backgroundColor="#fafaf9" statusBarStyle="dark">
     <View className="flex-1 bg-stone-50" testID={visual ? "visual-demo" : undefined} style={visual ? { width: "100%", maxWidth: 430, alignSelf: "center", backgroundColor: soft.backgroundColor } : undefined}>
-      {visual ? <View className="flex-row items-center justify-between px-4" style={{ minHeight: 32 }}><Text className="text-xs text-stone-600">DEV · 纯本地虚构示例</Text><Pressable accessibilityRole="button" testID="close-visual-demo" accessibilityLabel="退出预览" onPress={closeVisual} className="justify-center px-2" style={{ minHeight: 32 }}><Text className="text-xs" style={{ color: accent }}>退出预览</Text></Pressable></View> : compactJourney ? <View className="border-b border-stone-200 bg-stone-50 px-5 py-2"><Text className="text-xs text-stone-600">DEV · 虚构示例 · 刷新重置</Text></View> : <View className="border-b border-orange-200 bg-orange-50 px-5 py-3"><Text className="font-semibold text-orange-900">DEV · 真实聊天与本地体验流程</Text>
+      {visual ? <View className="flex-row items-center justify-between px-4" style={{ minHeight: 32 }}><Text className="text-xs text-stone-600">DEV · 纯本地虚构示例</Text>{closeVisual && <Pressable accessibilityRole="button" testID="close-visual-demo" accessibilityLabel="退出预览" onPress={closeVisual} className="justify-center px-2" style={{ minHeight: 32 }}><Text className="text-xs" style={{ color: accent }}>退出预览</Text></Pressable>}</View> : compactJourney ? <View className="border-b border-stone-200 bg-stone-50 px-5 py-2"><Text className="text-xs text-stone-600">DEV · 虚构示例 · 刷新重置</Text></View> : <View className="border-b border-orange-200 bg-orange-50 px-5 py-3"><Text className="font-semibold text-orange-900">DEV · 真实聊天与本地体验流程</Text>
         <Text className="text-xs text-orange-900">{temporary ? '本页临时测试空间 · 模式、练习和路径仅存于本页内存，刷新后不保留。' : '原浏览器空间 · 模式、练习和路径保存在本浏览器。'}虚构账号，无短信；聊天仅在点击发送后调用现有 DEV API。</Text>
         <Button testID="open-visual-demo" title="预览手机界面（仅虚构示例）" onPress={openVisual} />
         <Button testID="return-live-chat" title="返回原聊天与历史" secondary onPress={() => { if (currentView()) { navigate('chat'); router.replace('/'); } }} />
