@@ -56,7 +56,7 @@ async function main() {
     const report = { id:'1', type:null, sides:Object.entries(expected).map(([dimension,scores]) => ({
       dimension, preferred:scores[0]===scores[1]?null:dimension[scores[0]>scores[1]?0:1], scores,
     })) };
-    await ctx.route('**/*', async route => {
+    const handleRoute = async route => {
       const req = route.request(), url = new URL(req.url());
       const reply = (status, json) => route.fulfill({ status, json });
       if (url.origin === origin && url.pathname === '/demo' && url.search === '?preview=chat' && req.method() === 'GET' && req.resourceType() === 'document') {
@@ -118,7 +118,8 @@ async function main() {
       if (!file.startsWith(dir + path.sep)) return route.abort();
       try { return await route.fulfill({body:await readFile(file),contentType:types[path.extname(file)] || 'application/octet-stream'}); }
       catch { return route.fulfill({status:404,body:''}); }
-    });
+    };
+    await ctx.route('**/*', handleRoute);
     await ctx.routeWebSocket('**/*', ws => { unexpected.push(['websocket']); ws.close(); });
     const p = await ctx.newPage();
     p.on('pageerror', err => errors.push(err.name));
@@ -355,19 +356,37 @@ async function main() {
     phase = 'chat-entry-render';
     signedIn = null; challenge = null; requests.length = 0;
     const reportCount = reports.size;
-    await p.goto(origin + prefix + 'login/?entry=chat');
-    await p.getByTestId('chat-entry-login').waitFor();
+    const chatCtx = await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+    await chatCtx.route('**/*',handleRoute);
+    await chatCtx.routeWebSocket('**/*', ws => { unexpected.push(['websocket']); ws.close(); });
+    const chatPage = await chatCtx.newPage();
+    chatPage.on('pageerror', err => errors.push(err.name));
+    const chatField=id=>chatPage.getByTestId('quiz-account-'+id);
+    const chatLogin=origin+prefix+'login/?entry=chat';
+    await chatPage.goto(chatLogin);
+    await chatPage.getByTestId('chat-entry-login').waitFor();
     phase = 'chat-entry-cancel';
-    await p.getByRole('button',{name:'返回聊天',exact:true}).click();
-    await p.waitForURL(origin + '/demo?preview=chat');
+    await chatPage.getByRole('button',{name:'返回聊天',exact:true}).click();
+    await chatPage.waitForURL(origin+'/demo?preview=chat');
     assert.deepEqual(requests,[]);
+    phase = 'chat-entry-reopen';
+    await chatPage.goto(chatLogin);
+    await chatPage.getByTestId('chat-entry-login').waitFor();
+    phase = 'chat-entry-consent';
+    await chatField('phone').fill(testPhone.slice(3));
+    await chatField('consent').click();
+    phase = 'chat-entry-send';
+    await chatField('send').click({timeout:6000});
+    await chatPage.getByRole('button',{name:'验证码已发送',exact:true}).waitFor({timeout:6000});
+    phase = 'chat-entry-code';
+    await chatField('code').fill(fixtureCode,{timeout:6000});
     phase = 'chat-entry-verify';
-    await p.goto(origin + prefix + 'login/?entry=chat');
-    await login();
+    await chatField('verify').click({timeout:6000});
     phase = 'chat-entry-landing';
-    await p.waitForURL(origin + '/demo?preview=chat');
+    await chatPage.waitForURL(origin+'/demo?preview=chat',{timeout:8000});
     assert.deepEqual(requests,['POST challenge','POST verify']);
     assert.equal(reports.size,reportCount);
+    await chatCtx.close();
     assert.deepEqual(unexpected,[]);
     assert.deepEqual(errors,[]);
     console.log('Public client browser contract: PASS; standalone registration/login without a quiz write, 93 mixed choices, EI tie, four interpretations retained on same-account readback; five-question save retry recovers one report without another SMS, then same-account history works, a different account sees an empty history, and browser restoration hides report/history with a read-only reopening path; no DEV/real SMS/backend tested.');
