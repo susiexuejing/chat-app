@@ -352,16 +352,19 @@ async function main() {
     }
     assert.equal(kindnessWrites.length,2);
     assert.equal(kindnessByAccount.get(testPhone).length,1);
-    phase = 'chat-entry-return';
+    phase = 'chat-entry-render';
     signedIn = null; challenge = null; requests.length = 0;
     const reportCount = reports.size;
     await p.goto(origin + prefix + 'login/?entry=chat');
     await p.getByTestId('chat-entry-login').waitFor();
+    phase = 'chat-entry-cancel';
     await p.getByRole('button',{name:'返回聊天',exact:true}).click();
     await p.waitForURL(origin + '/demo?preview=chat');
     assert.deepEqual(requests,[]);
+    phase = 'chat-entry-verify';
     await p.goto(origin + prefix + 'login/?entry=chat');
     await login();
+    phase = 'chat-entry-landing';
     await p.waitForURL(origin + '/demo?preview=chat');
     assert.deepEqual(requests,['POST challenge','POST verify']);
     assert.equal(reports.size,reportCount);
