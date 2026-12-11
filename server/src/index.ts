@@ -1226,7 +1226,7 @@ async function handleChatStart(req: express.Request, res: express.Response, isDe
       if (!isValidDevEphemeralRequest(req.body, retryNegotiated)) {
         return res.status(400).json({ error: 'invalid_dev_request' });
       }
-    } else if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'requestMode')) {
+    } else if (req.body && (Object.hasOwn(req.body, 'requestMode') || Object.hasOwn(req.body, 'liveResponseQa'))) {
       return res.status(400).json({ error: 'invalid_request_mode' });
     }
     if (isDevEphemeral && req.aborted) return res.status(409).json({ error: 'dev_conversation_unavailable' });

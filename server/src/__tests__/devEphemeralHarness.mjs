@@ -42,8 +42,8 @@ export async function harness(options = {}) {
   const providerRequests = [];
   const routes = new Map();
   const timers = new Map();
-  let now = 100_000, timerId = 0, sessionId = 0;
-  const processMock = { env: { NODE_ENV: nodeEnv, DASHSCOPE_API_KEY: apiKey, DEV_CANDIDATE_DIAGNOSTICS: options.candidateDiagnosticEnabled, DEV_PRACTICE_V2: options.practiceV2Enabled,
+  let now = options.now ?? 100_000, timerId = 0, sessionId = 0;
+  const processMock = { env: { NODE_ENV: nodeEnv, DASHSCOPE_API_KEY: apiKey, DEV_CANDIDATE_DIAGNOSTICS: options.candidateDiagnosticEnabled, DEV_PRACTICE_V2: options.practiceV2Enabled, EF399_DEV_LIVE_RESPONSE_UNTIL: options.liveQaUntil,
     ...(Object.hasOwn(options, 'model') ? { MODEL_DEEP: options.model } : {}),
     ...(Object.hasOwn(options, 'baseUrl') ? { DASHSCOPE_BASE_URL: options.baseUrl } : {}),
   }, cwd: () => '/mock-server' };
@@ -215,6 +215,21 @@ export async function harness(options = {}) {
   await practiceV2Module.evaluate();
   imports['./contracts/devPracticeV2'] = practiceV2Module.namespace;
   const modeModule = await sourceModule('../devEphemeralChat.ts');
+  const liveQaModule = await sourceModule('../devLiveResponseQa.ts');
+  const qaReceipts = new Set();
+  await liveQaModule.link(specifier => {
+    if (specifier !== 'node:fs') throw new Error('Unexpected live QA dependency');
+    return new vm.SyntheticModule(['openSync', 'closeSync'], function () {
+      this.setExport('openSync', tracked('qa.reserve', (name, mode, permissions) => {
+        if (!/^\/tmp\/ef399-dev-live-response-\d{13}\.once$/.test(name)
+          || mode !== 'wx' || permissions !== 0o600 || qaReceipts.has(name)) throw new Error('Untrusted or repeated fixture reservation');
+        qaReceipts.add(name);
+        return 1;
+      }));
+      this.setExport('closeSync', () => {});
+    }, { context });
+  });
+  await liveQaModule.evaluate();
   const reactionModule = await sourceModule('../flows/firstTwoRoundsReaction.ts');
   await reactionModule.link(() => { throw new Error('Unexpected reaction dependency'); });
   const validatorModule = await sourceModule('../flows/ef41DeepCompositionValidator.ts');
@@ -260,6 +275,7 @@ export async function harness(options = {}) {
   const module = await sourceModule('../index.ts');
   await module.link(specifier => {
     if (specifier === './devEphemeralChat') return modeModule;
+    if (specifier === './devLiveResponseQa') return liveQaModule;
     if (!Object.hasOwn(imports, specifier)) throw new Error(`Unmocked import: ${specifier}`);
     const exported = imports[specifier];
     return new vm.SyntheticModule(Object.keys(exported), function () {

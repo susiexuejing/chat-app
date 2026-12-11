@@ -568,3 +568,30 @@ import './personaDisclosure.test.mjs';
 
 // Rejected fallback equality must never preserve a practice candidate.
 import './rejectionProvenance.test.mjs';
+
+test('browser live-response QA only admits the armed DEV fixture once and requires normal auth', async () => {
+  const now = 1796997600000;
+  const message = '开完会，最后那句话没人接。我还在想是不是我说错了。';
+  const qa = (seq, extra={}) => body({ requestId: `${now}_qa_${seq}`, message, liveResponseQa:true, ...extra });
+  for (const until of [undefined, String(now), String(now+300001), 'unconfigured']) {
+    const blocked=await harness({ now, liveQaUntil: until });
+    assert.equal((await start(blocked, qa(1))).res.statusCode,404);
+    assert.equal(blocked.providerRequests.length,0);
+    assert.equal(blocked.calls.filter(x=>x.name==='qa.reserve').length,0);
+  }
+  const h=await harness({ now, liveQaUntil:String(now+60_000) });
+  const unauthenticated=await start(h,qa(1),{csrf:'wrong'});
+  assert.ok([401,403].includes(unauthenticated.res.statusCode));
+  assert.equal((await start(h,qa(2,{message:'自由文本不应被这个入口发送'}))).res.statusCode,404);
+  assert.equal((await start(h,qa(3,{devConversationId:'demo',afterRequestId:'prior'}))).res.statusCode,400);
+  const plainQa={...qa(4)};
+  delete plainQa.requestMode;
+  assert.equal((await h.request('POST',ORDINARY_START,{input:plainQa})).res.statusCode,400);
+  assert.equal(h.providerRequests.length,0);
+  assert.equal(h.calls.filter(x=>x.name==='qa.reserve').length,0);
+  assert.equal((await start(h,qa(5))).res.statusCode,200);
+  assert.equal((await start(h,qa(6))).res.statusCode,404);
+  assert.equal(h.calls.filter(x=>x.name==='qa.reserve').length,2);
+  assert.equal(h.providerRequests.length,1);
+  assertIsolated(h);
+});
