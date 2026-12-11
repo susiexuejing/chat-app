@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {composeQuizAndPath} from './accountDispatch.candidate.mjs';
 import {createDevAccountTurn} from './accountTurn.mjs';
 import {createDevPathTransport} from './pathTransport.mjs';
 import {readFile} from 'node:fs/promises';
@@ -95,10 +96,10 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       const demoOwner='84be0c7a-e643-4c8e-8e32-f9cd3808ed3c';
       await db.query('INSERT INTO ef_quiz_account_dev.account VALUES ($1)',[demoOwner]);
       const demoAuth=await session('d','f',demoOwner);
-      const meet='开会发言后无人接话，我先想自己是不是说错了。';
+      const meet='开完会，最后那句话没人接。我还在想是不是我说错了。';
       const continued='还是刚才那场会，我后来直接问了大家怎么看。';
-      const friend='朋友消息没回，我先怀疑自己是不是说错了。';
-      const mint='明天我准备买盆薄荷。';
+      const friend='朋友没回消息，我第一反应是自己是不是说错了。';
+      const mint='明天我想买一盆薄荷。';
       const event={context:'meeting-no-reply',reaction:'questioned-own-words'};
       const examples=new Map([
         [meet,{summary:event,relation:'new-cue'}],
@@ -116,7 +117,26 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
         resolveContinuation:async(auth)=>(await getMeeting(auth))??null,
       });
       const idFor=n=>'8fbc554c-403f-4461-9857-3fcd64b38e'+String(n).padStart(2,'0');
-      const turn=(n,text)=>send(demoAuth,{requestId:idFor(n),text,consent:true});
+      let activeDemo=demoAuth;
+      const url='/ceshi/api/auth/v1/chat-path';
+      const headers={host:'dev.douhaoyu.cn',origin:'https://dev.douhaoyu.cn','content-type':'application/json',cookie:'test fixture'};
+      const dispatchPath=createDevPathTransport({enabled:true,store,syntheticTurn:{
+        enabled:true,environment:'DEV',isSyntheticAccount:async auth=>auth===activeDemo,send,
+      },resolveExistingSession:async cookie=>cookie==='test fixture'?activeDemo:cookie==='outsider fixture'?outsider:null});
+      const dispatch=composeQuizAndPath({enablePath:true,enableSyntheticTurn:true,dispatchPath,
+        dispatchQuiz:async()=>({http:200,body:{status:'legacy-quiz'}})});
+      const turnReq=(n,text,cookie=headers.cookie)=>({method:'POST',path:url+'/rehearse',headers:{...headers,cookie},
+        rawBody:JSON.stringify({requestId:idFor(n),text,consent:true})});
+      const turn=async(n,text)=>{
+        const result=await dispatch(turnReq(n,text),true);
+        assert.equal(result.http,200);
+        return result.body;
+      };
+      assert.equal((await dispatch(turnReq(10,meet),false)).http,404);
+      assert.equal((await dispatch(turnReq(10,meet,'outsider fixture'),true)).http,404);
+      assert.equal((await dispatch(turnReq(10,'随手输入的私人内容'),true)).http,404);
+      assert.equal((await dispatch({method:'GET',path:'/ceshi/api/auth/v1/result',headers},true)).body.status,'legacy-quiz');
+      assert.equal(generated,0);
       assert.equal((await turn(10,meet)).status,'complete');
       assert.deepEqual((await store.listPaths(demoAuth)).records,[]);
       await db.query('INSERT INTO ef_quiz_account_dev.chat_path_preference VALUES ($1,true)',[demoOwner]);
@@ -127,12 +147,10 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       assert.deepEqual((await turn(13,friend)).hint,{anchor:idFor(13)});
       assert.equal((await turn(14,mint)).hint,null);
       assert.equal(generated,5);
-      const loggedInAgain=await session('d','9',demoOwner);
-      const dispatch=createDevPathTransport({enabled:true,store,
-        resolveExistingSession:async cookie=>cookie==='test fixture'?loggedInAgain:null});
-      const url='/ceshi/api/auth/v1/chat-path', headers={host:'dev.douhaoyu.cn',cookie:'test fixture'};
-      assert.equal((await dispatch({method:'GET',url,headers},false)).http,404);
-      const response=await dispatch({method:'GET',url,headers},true);
+      activeDemo=await session('d','9',demoOwner);
+      assert.equal((await store.listPaths(demoAuth)).status,'login-required');
+      assert.equal((await dispatch({method:'GET',path:url,headers},false)).http,404);
+      const response=await dispatch({method:'GET',path:url,headers},true);
       assert.equal(response.http,200);
       assert.equal(response.body.records.length,2);
       assert.equal(response.body.records.find(z=>z.id===original.id).summary.followThrough,'后来我直接问了大家怎么看。');
