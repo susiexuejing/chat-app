@@ -146,8 +146,9 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       const otherCookie='ef399_fixture=other';
       const fixtureSessions=new Map([[firstCookie,demoAuth],[otherCookie,outsider]]);
       const headers={host:'dev.douhaoyu.cn',origin:'https://dev.douhaoyu.cn','content-type':'application/json',cookie:firstCookie};
-      const dispatchPath=createDevPathTransport({enabled:true,store,syntheticTurn:{
-        enabled:true,environment:'DEV',isSyntheticAccount:async auth=>auth===activeDemo,send,
+      const isSyntheticAccount=async auth=>auth===activeDemo;
+      const dispatchPath=createDevPathTransport({enabled:true,store,authorizeFixtureAccount:isSyntheticAccount,syntheticTurn:{
+        enabled:true,environment:'DEV',isSyntheticAccount,send,
       },resolveExistingSession:async cookie=>fixtureSessions.get(cookie)??null});
       const dispatch=composeQuizAndPath({enablePath:true,enableSyntheticTurn:true,dispatchPath,
         dispatchQuiz:async()=>({http:200,body:{status:'legacy-quiz'}})});
@@ -220,8 +221,7 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       fixtureSessions.set(secondCookie,activeDemo);
       assert.equal((await overSocket({method:'GET',path:url,headers})).http,401);
       const crossAccount=await overSocket({method:'GET',path:url,headers:{...headers,cookie:otherCookie}});
-      assert.equal(crossAccount.http,200);
-      assert.equal(crossAccount.body.records.some(item=>item.id===original.id),false);
+      assert.deepEqual([crossAccount.http,crossAccount.body],[404,{status:'not-found'}]);
       const response=await overSocket({method:'GET',path:url,headers:{...headers,cookie:secondCookie}});
       assert.equal(response.http,200);
       assert.equal(response.headers['cache-control'],'no-store');

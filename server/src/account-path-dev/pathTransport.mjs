@@ -10,9 +10,10 @@ const unauth = () => result(401,{status:'login-required'});
 const hidden = () => result(404,{status:'not-found'});
 const unavailable = () => result(503,{status:'try-again'});
 
-export function createDevPathTransport({enabled=false, resolveExistingSession, store, syntheticTurn}={}) {
+export function createDevPathTransport({enabled=false, resolveExistingSession, authorizeFixtureAccount, store, syntheticTurn}={}) {
   if (enabled!==true) return async()=>hidden();
-  if (typeof resolveExistingSession!=='function' || typeof store?.listPaths!=='function'
+  if (typeof resolveExistingSession!=='function' || typeof authorizeFixtureAccount!=='function'
+    || typeof store?.listPaths!=='function'
     || typeof store?.editNote!=='function' || typeof store?.unlinkObservation!=='function') throw new TypeError('missing path dependencies');
   const sendSynthetic=restrictToSyntheticDevPath(syntheticTurn);
   // Only the private listener can pass verifiedIngress. Do not read a header for that flag.
@@ -42,6 +43,11 @@ export function createDevPathTransport({enabled=false, resolveExistingSession, s
       // and derives digests using the existing private keys. Data methods check active DB owner again.
       const auth=await resolveExistingSession(headers.cookie);
       if (!auth) return unauth();
+      // DEV rehearsal is fixture-only for reads and edits as well as creation.
+      // The gate receives only server-resolved auth, not client claims.
+      try {
+        if (await authorizeFixtureAccount(auth)!==true) return hidden();
+      } catch { return hidden(); }
       if (sending) {
         const r=await sendSynthetic(auth,input);
         if (r.status==='complete') return result(200,r);

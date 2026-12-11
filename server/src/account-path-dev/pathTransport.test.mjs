@@ -6,10 +6,10 @@ const headers={host:'dev.douhaoyu.cn',origin:'https://dev.douhaoyu.cn','sec-fetc
 const read={method:'GET',url,headers};
 const note={id:'fixture',revision:1,note:'我的理解'};
 const write={method:'POST',url:url+'/note',headers,rawBody:JSON.stringify(note)};
-function harness(out='updated',syntheticTurn){
+function harness(out='updated',syntheticTurn,authorizeFixtureAccount=()=>true){
   const seen=[];
   const auth={browserDigest:'a'.repeat(64),sessionDigest:'b'.repeat(64)};
-  const transport=createDevPathTransport({enabled:true,syntheticTurn,
+  const transport=createDevPathTransport({enabled:true,syntheticTurn,authorizeFixtureAccount,
     resolveExistingSession(cookie){seen.push(['resolve',cookie]);return cookie===headers.cookie?auth:null;},
     store:{listPaths(value){seen.push(['list',value]);return {status:'signed-in',records:[]};},
       editNote(value,input){seen.push(['edit',value,input]);return {status:out,...(out==='updated'?{revision:2}:{})};},
@@ -86,4 +86,18 @@ test('no synthetic send unless separately enabled, exact fixture and server coho
   assert.equal(sendCount,0);
   assert.equal((await h.transport(request,true)).http,200);
   assert.equal(sendCount,1);
+});
+
+test('fixture cohort is required for all authenticated path actions',async()=>{
+  for (const authorize of [()=>false,()=>undefined,()=>{throw new Error('fixture lookup unavailable');}]) {
+    const {transport,seen}=harness('updated',undefined,authorize);
+    for (const req of [read,write,{...write,url:url+'/unlink',rawBody:JSON.stringify({id:'fixture',revision:1})}]) {
+      const rejected=await transport(req,true);
+      assert.deepEqual([rejected.http,rejected.body],[404,{status:'not-found'}]);
+    }
+    assert.deepEqual(seen,Array.from({length:3},()=>['resolve',headers.cookie]));
+  }
+  assert.throws(()=>createDevPathTransport({
+    enabled:true,resolveExistingSession:()=>null,store:{listPaths(){},editNote(){},unlinkObservation(){}},
+  }),/missing path dependencies/);
 });
