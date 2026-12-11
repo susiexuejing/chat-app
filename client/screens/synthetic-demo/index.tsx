@@ -623,7 +623,9 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
         <Button testID="login" title="登录演示账号" onPress={() => write(repo => repo.login(enteredCode), '已进入虚构演示账号。')} />
       </>}
     </Card>;
-    if (page === 'chat') return <DevConversation rehearsePathTurn={pathRehearsal ? text => {
+    if (page === 'chat') return <DevConversation rehearsalNotice={consentRehearsal ? (captureExamples
+      ? '只记开启后发送的虚构示例摘要，刷新清空。'
+      : '整理路径已关闭，仍然可以聊天。可在「我的」开启。') : undefined} rehearsePathTurn={pathRehearsal ? text => {
       const session = snapshot?.session;
       if (!session || !currentView() || !repository.current) return null;
       try {
@@ -654,12 +656,14 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
       {consentRehearsal && <Card>
         <Text className="text-base font-bold text-stone-900">整理路径</Text>
         <Text className="text-sm text-stone-600">开启后，只从虚构示例里留一段经历和你的回应，不保存聊天原文。关闭不会删除已留的示例。刷新会清空演练内容。</Text>
-        <Pressable testID="rehearsal-capture" accessibilityRole="switch" accessibilityLabel="整理路径"
-          accessibilityState={{ checked: captureExamples }} onPress={() => setCaptureExamples(current => !current)}
-          className="flex-row items-center justify-between gap-3 rounded-xl border px-3" style={{ minHeight: 48, borderColor: '#e5dfd6' }}>
-          <Text style={{ color: soft.color }}>整理虚构示例</Text>
-          <Text testID="rehearsal-capture-state" style={{ color: captureExamples ? '#50693e' : '#74675d' }}>{captureExamples ? '已开启' : '已关闭'}</Text>
-        </Pressable>
+        <button type="button" role="switch" aria-label="整理路径" aria-checked={captureExamples} data-testid="rehearsal-capture"
+          onClick={() => setCaptureExamples(current => !current)}
+          style={{ minHeight: 48, textAlign: 'left', font: 'inherit', color: soft.color, background: '#fffdfa',
+            border: '1px solid #e5dfd6', borderRadius: 12, padding: '0 12px', cursor: 'pointer',
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <span>整理虚构示例</span>
+          <span data-testid="rehearsal-capture-state" style={{ color: captureExamples ? '#50693e' : '#74675d' }}>{captureExamples ? '已开启' : '已关闭'}</span>
+        </button>
       </Card>}
       <Modal visible={showVisualAccount} transparent onRequestClose={() => setShowVisualAccount(false)}>
         <View className="flex-1 items-center justify-center bg-black/30 p-5"><View className="w-full max-w-sm"><Card>
