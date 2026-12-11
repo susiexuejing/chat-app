@@ -4,10 +4,11 @@ import {createFixtureAdmission,createOptedInFixtureResolver} from './fixtureAdmi
 import {composeQuizAndPath} from './accountDispatch.candidate.mjs';
 import {createDevAccountTurn} from './accountTurn.mjs';
 import {createDevPathTransport} from './pathTransport.mjs';
-import {createOperatorWindowReader,createPrivateWindowClaim,createStandingFixtureReservation} from './standingFixtureReservation.candidate.mjs';
+import {createOperatorWindowReader,createPrivateWindowClaim} from './standingFixtureReservation.candidate.mjs';
 import {readFile,lstat,realpath,mkdtemp,rm,writeFile,mkdir} from 'node:fs/promises';
 import {createServer,request} from 'node:http';
 import {once} from 'node:events';
+import {createBoundedStandingFixtureSender} from './boundedStandingFixtureSender.candidate.mjs';
 import {createDevPathStore,FIRST_PATTERN} from './pathStore.mjs';
 
 const privateSocket=process.env.EF399_PRIVATE_FIXTURE_SOCKET;
@@ -261,13 +262,15 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       const readArm=createOperatorWindowReader(arm,{operatorUid:process.getuid()});
       let boundedGenerated=0;
       function buildBounded() {
-        const reserve=createStandingFixtureReservation({enabled:true,environment:'DEV',
-          readArmedWindow:readArm,resolveEligibleFixture:resolveFixture,claim:createPrivateWindowClaim(claims)});
-        const send=createDevAccountTurn({enabled:true,store,reserve,compare:async()=>null,generate:async text=>{
-          boundedGenerated++;
-          assert.equal(text,meet);
-          return {reply:'固定验收回复。',observation:{patternKey:FIRST_PATTERN,summary:event,relation:'new-cue',evidence:text}};
-        }});
+        const send=createBoundedStandingFixtureSender({enabled:true,environment:'DEV',db,
+          readArmedWindow:readArm,claim:createPrivateWindowClaim(claims),onUsage:()=>{},
+          complete:async ({text,maxOutputTokens})=>{
+            boundedGenerated++;
+            assert.equal(text,meet);
+            assert.equal(maxOutputTokens,160);
+            return {reply:'固定验收回复。'};
+          },
+        });
         const dispatchPath=createDevPathTransport({enabled:true,store,authorizeFixtureAccount:isSyntheticAccount,
           resolveExistingSession:async cookie=>fixtureSessions.get(cookie)??null,
           syntheticTurn:{enabled:true,environment:'DEV',isSyntheticAccount,send}});
