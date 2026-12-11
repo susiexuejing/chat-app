@@ -92,21 +92,23 @@ export default function SyntheticDemoScreen({ visualOnly = false }: { visualOnly
   const [visualStorage, setVisualStorage] = useState<SyncStorage | null>(() =>
     visualOnly || (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.search === '?preview=chat')
       ? createTemporaryStorage() : null);
-  const [pathRehearsal] = useState(() => visualOnly && Platform.OS === 'web' && typeof window !== 'undefined'
-    && new URLSearchParams(window.location.search).get('rehearsal') === 'path');
+  const [rehearsal] = useState(() => visualOnly && Platform.OS === 'web' && typeof window !== 'undefined'
+    ? new URLSearchParams(window.location.search).get('rehearsal') : null);
+  const consentRehearsal = rehearsal === 'path-consent';
+  const pathRehearsal = rehearsal === 'path' || consentRehearsal;
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined' || window.location?.search !== '?preview=chat') return;
     window.history.replaceState(window.history.state, '', '/demo');
   }, []);
   // Changing the key destroys every old draft, request controller and repository handle.
   return <DemoWorkspace key={visualStorage ? 'visual' : temporary ? 'temporary' : 'browser'} temporary={Boolean(visualStorage) || temporary}
-    temporaryStorage={visualStorage ?? temporaryStorage} onChangeSpace={setTemporary} visual={Boolean(visualStorage)} pathRehearsal={pathRehearsal}
+    temporaryStorage={visualStorage ?? temporaryStorage} onChangeSpace={setTemporary} visual={Boolean(visualStorage)} pathRehearsal={pathRehearsal} consentRehearsal={consentRehearsal}
     openVisual={() => setVisualStorage(createTemporaryStorage())} closeVisual={visualOnly ? undefined : () => setVisualStorage(null)} />;
 }
 
 /** DEV only. Local journey state stays separate from explicit real chat transport. */
-function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, openVisual, closeVisual, pathRehearsal }: {
-  temporary: boolean; temporaryStorage: SyncStorage; onChangeSpace: (temporary: boolean) => void; visual: boolean; openVisual: () => void; closeVisual?: () => void; pathRehearsal: boolean;
+function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, openVisual, closeVisual, pathRehearsal, consentRehearsal }: {
+  temporary: boolean; temporaryStorage: SyncStorage; onChangeSpace: (temporary: boolean) => void; visual: boolean; openVisual: () => void; closeVisual?: () => void; pathRehearsal: boolean; consentRehearsal: boolean;
 }) {
   const router = useRouter();
   const repository = useRef<DemoRepository | null>(null);
@@ -120,6 +122,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
   const [pathEntryId, setPathEntryId] = useState<string | null>(null);
   const [list, setList] = useState<ReadState<PatternState[]>>({ status: 'idle', data: null });
   const [detail, setDetail] = useState<ReadState<PatternState>>({ status: 'idle', data: null });
+  const [captureExamples, setCaptureExamples] = useState(false);
   const [showVisualAccount, setShowVisualAccount] = useState(false);
   const [cluesExpanded, setCluesExpanded] = useState(false);
   const [understandingExpanded, setUnderstandingExpanded] = useState(false);
@@ -624,7 +627,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
       const session = snapshot?.session;
       if (!session || !currentView() || !repository.current) return null;
       try {
-        const { snapshot: next, reply, similar } = repository.current.rehearsePathTurn(session, text);
+        const { snapshot: next, reply, similar } = repository.current.rehearsePathTurn(session, text, !consentRehearsal || captureExamples);
         setSnapshot(next);
         setNotice(null);
         return { reply, similar };
@@ -648,6 +651,16 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
         <View className="rounded-full items-center justify-center" style={{ width: 36, height: 36, backgroundColor: '#edf0e5' }}><DevVisualIcon name="leaf-outline" size={20} color="#50693e" /></View>
         <View className="flex-1"><Text className="text-base font-bold" style={{ color: soft.color }}>我的模式</Text><Text className="text-sm" style={{ color: '#74675d' }}>回看可能反复出现的经历</Text></View><DevVisualIcon name="chevron-forward" size={18} color="#74675d" />
       </Pressable>
+      {consentRehearsal && <Card>
+        <Text className="text-base font-bold text-stone-900">整理路径</Text>
+        <Text className="text-sm text-stone-600">开启后，只从虚构示例里留一段经历和你的回应，不保存聊天原文。关闭不会删除已留的示例。刷新会清空演练内容。</Text>
+        <Pressable testID="rehearsal-capture" accessibilityRole="switch" accessibilityLabel="整理路径"
+          accessibilityState={{ checked: captureExamples }} onPress={() => setCaptureExamples(current => !current)}
+          className="flex-row items-center justify-between gap-3 rounded-xl border px-3" style={{ minHeight: 48, borderColor: '#e5dfd6' }}>
+          <Text style={{ color: soft.color }}>整理虚构示例</Text>
+          <Text testID="rehearsal-capture-state" style={{ color: captureExamples ? '#50693e' : '#74675d' }}>{captureExamples ? '已开启' : '已关闭'}</Text>
+        </Pressable>
+      </Card>}
       <Modal visible={showVisualAccount} transparent onRequestClose={() => setShowVisualAccount(false)}>
         <View className="flex-1 items-center justify-center bg-black/30 p-5"><View className="w-full max-w-sm"><Card>
           <Text className="text-lg font-bold text-stone-900">账户信息</Text>
@@ -675,7 +688,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
       {temporary && !pathRehearsal && list.status === 'ready' && list.data.length === 0 && snapshot.session && <Button testID="load-path-examples" title="加载两条虚构模式" secondary onPress={() => { const session = snapshot.session; if (session) write(repo => repo.loadPathExamples(session), '已加载虚构示例，仅本页可见。'); }} />}
       {list.status === 'error' ? <Card><Text className="text-red-800">模式列表未能加载：{list.error}</Text><Button testID="list-retry" title="重试读取列表" secondary onPress={retryList} /></Card>
         : list.status !== 'ready' ? <Text className="text-stone-600">正在读取模式…</Text>
-          : list.data.length === 0 ? <Card testID="patterns-empty"><Text className="text-stone-700">{pathRehearsal ? '还没有路径线索。这里不会预填示例，试试先在聊天里发送一条虚构经历。' : '还没有保存的发现。聊天无需逐轮确认；想留下某次发现时，可选择“保存这次发现”，编辑后明确保存。'}</Text><Button title="去聊天" onPress={() => navigate('chat')} /></Card>
+          : list.data.length === 0 ? <Card testID="patterns-empty"><Text className="text-stone-700">{consentRehearsal && !captureExamples ? '还没有路径线索。你可以先聊天，也可以在「我的」开启整理路径。' : pathRehearsal ? '还没有路径线索。这里不会预填示例，试试先在聊天里发送一条虚构经历。' : '还没有保存的发现。聊天无需逐轮确认；想留下某次发现时，可选择“保存这次发现”，编辑后明确保存。'}</Text><Button title="去聊天" onPress={() => navigate('chat')} /></Card>
             : list.data.map(({ pattern: item, path }, i) => visual ? <Pressable key={item.patternId} testID={`pattern-open-${item.patternId}`} accessibilityRole="button" accessibilityLabel={`查看模式：${item.name}`} onPress={() => navigate('detail', item.patternId)} className="flex-row items-center gap-3 rounded-2xl border p-3" style={{ borderColor: soft.borderColor, minHeight: 83 }}><View className="h-9 w-9 items-center justify-center rounded-full" style={{ backgroundColor: i === 0 ? '#edf0e5' : '#f8ead9' }}><DevVisualIcon name={i === 0 ? 'people' : 'laptop-outline'} size={21} color={i === 0 ? '#50693e' : accent} /></View><View className="flex-1 gap-2"><Text className="text-base font-bold" style={{ color: soft.color }}>{item.name}</Text><View className="flex-row flex-wrap items-center gap-2"><Text className="rounded-full px-2 py-1 text-xs" style={{ backgroundColor: '#edf0e5', color: '#425837' }}>{item.decision === 'uncertain' ? '待观察' : decisionLabels[item.decision]}</Text><Text className="text-sm text-stone-600">{path.filter(entry => entry.linked).length} 条路径记录</Text></View></View><DevVisualIcon name="chevron-forward" size={18} color="#74675d" /></Pressable> : <Pressable key={item.patternId} testID={`pattern-open-${item.patternId}`} accessibilityRole="button" accessibilityLabel={`查看模式：${item.name}`}
               onPress={() => navigate('detail', item.patternId)} className="rounded-2xl border border-stone-200 bg-white p-5 gap-2" style={{ minHeight: 80 }}>
               <View className="flex-row items-center gap-3"><Text className="flex-1 text-lg font-semibold text-orange-800">{item.name}</Text><Text className="text-xl text-orange-700">›</Text></View>
