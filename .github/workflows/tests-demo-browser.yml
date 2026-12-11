@@ -63,6 +63,24 @@ jobs:
             sleep 1
           done
           node scripts/qa/tests-demo/browser-acceptance.cjs
+      - name: Build DEV chat-path rehearsal
+        if: matrix.base-path == ''
+        env:
+          EXPO_PUBLIC_APP_ENV: DEV
+        run: pnpm --dir client exec expo export --platform web --output-dir dist-path-rehearsal
+      - name: Verify the fictional chat-to-path flow in Chromium
+        if: matrix.base-path == ''
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/browserqa/node_modules/playwright
+        run: |
+          node scripts/qa/tests-demo/serve-build.cjs client/dist-path-rehearsal &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" || true' EXIT
+          for i in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8421/ > /dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/qa/tests-demo/ef399-browser-rehearsal.cjs
       - name: Print result if available
         if: always()
         run: |

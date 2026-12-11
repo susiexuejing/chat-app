@@ -1,6 +1,7 @@
 export const STORAGE_KEY: string;
 export const LEGACY_STORAGE_KEY: string;
 export const DEMO_NUMBER: string;
+export const PATH_REHEARSAL: readonly string[];
 export const CHAT_INPUT: string;
 export const CANDIDATE: string;
 /** Historical v1 identities, retained unchanged during migration. New patterns receive new IDs. */
@@ -19,7 +20,7 @@ export interface RecordPayload { occurred: boolean; action: 'agreed' | 'other' |
 /** Exact confirmed practice text captured by the repository when the record is first saved. Absent on older records. */
 export interface PracticeSnapshot { ifCue: string; thenAction: string }
 export interface PracticeRecord extends RecordPayload { practiceSnapshot?: PracticeSnapshot; schemaVersion: 1; demoSource: JourneySource; accountId: string; patternId: string; practiceId: string; practiceVersion: number; recordId: string; operationId: string; createdAt: string }
-export interface PathEntry { schemaVersion: 1; demoSource: JourneySource; origin?: DevUnderstandingOrigin; accountId: string; patternId: string; entryId: string; type: 'event' | 'correction' | 'practice' | 'exception'; fact: string; source: string; userConfirmed: true; linked: boolean; version: number; createdAt: string; recordId?: string; oldUnderstanding?: string; currentUnderstanding?: string; explanation?: string; feeling?: string }
+export interface PathEntry { schemaVersion: 1; demoSource: JourneySource; origin?: DevUnderstandingOrigin; accountId: string; patternId: string; entryId: string; type: 'event' | 'correction' | 'practice' | 'exception'; fact: string; source: string; userConfirmed: boolean; linked: boolean; version: number; createdAt: string; recordId?: string; oldUnderstanding?: string; currentUnderstanding?: string; explanation?: string; feeling?: string }
 export interface PatternState { pattern: Pattern; practice: Practice | null; records: PracticeRecord[]; path: PathEntry[] }
 export interface Snapshot { schemaVersion: 2; revision: number; accountId: string | null; session: string | null; patterns: PatternState[]; activePracticePatternId: string | null }
 export interface SyncStorage { getItem(key: string): string | null; setItem(key: string, value: string): void }
@@ -34,6 +35,8 @@ export interface DemoRepository {
  logout(): Snapshot;
  /** Explicitly creates a new, locally confirmed synthetic pattern. Never edits an existing one. */
  loadPathExamples(accountId: string, variant?: 'visual'): Snapshot;
+ /** Exact fictional prompts only; never writes caller text to the path. */
+ rehearsePathTurn(accountId: string, input: string): { snapshot: Snapshot; reply: string; similar: boolean };
  createPattern(accountId: string, text: string): Snapshot;
  /** Local confirmation only; this does not attest an upstream provider/model. Creation requires version 0 and no patternId; correction requires the selected patternId and its current version. */
  confirmDevUnderstanding(accountId: string, payload: DevUnderstandingOrigin & { text: string; relation: 'create-new' | 'correct-current' }, expectedVersion: number, patternId?: string): Snapshot;
@@ -50,4 +53,4 @@ export interface DemoRepository {
  updatePath(accountId: string, patternId: string, entryId: string, patch: Partial<Pick<PathEntry, 'linked' | 'explanation' | 'feeling'>>, expectedVersion: number): Snapshot;
 }
 /** Synchronous, single-active-tab demo. Migrates v1 on the first successful write only, retaining v1 unchanged. Failed writes preserve saved state. V1 changes after migration fail closed. LocalStorage is not a cross-tab lock/CAS; rollback requires preserving v2. */
-export function createDemoRepository(storage: SyncStorage, options?: { now?: () => number; random?: () => number; allowPathExamples?: boolean }): DemoRepository;
+export function createDemoRepository(storage: SyncStorage, options?: { now?: () => number; random?: () => number; allowPathExamples?: boolean; allowPathRehearsal?: boolean }): DemoRepository;
