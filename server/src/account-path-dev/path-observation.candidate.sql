@@ -1,6 +1,13 @@
 -- EF-399 candidate for the existing DEV account database only. Not applied or
 -- granted by chat deployments. The standing DEV runtime and grants are a separate review.
 BEGIN;
+-- No enrollment is part of this candidate. Only a separate fixture owner may
+-- insert a time-limited row. The application runtime is read-only on this table.
+CREATE TABLE ef_quiz_account_dev.chat_path_fixture_account (
+  account_id uuid PRIMARY KEY REFERENCES ef_quiz_account_dev.account(id) ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL
+);
+REVOKE ALL ON ef_quiz_account_dev.chat_path_fixture_account FROM PUBLIC;
 CREATE TABLE ef_quiz_account_dev.chat_path_preference (
   account_id uuid PRIMARY KEY REFERENCES ef_quiz_account_dev.account(id) ON DELETE CASCADE,
   capture_enabled boolean NOT NULL DEFAULT false

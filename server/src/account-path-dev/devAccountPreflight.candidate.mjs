@@ -3,6 +3,7 @@
 const target={database:'ef_quiz_qa_dev',role:'ef_quiz_account_qa_runtime'};
 const namespace='ef_quiz_account_dev';
 const capabilities=[
+  ['chat_path_fixture_account',['SELECT']],
   ['session',['SELECT','UPDATE']], // SELECT FOR UPDATE uses UPDATE privilege; already part of standing auth.
   ['chat_path_preference',['SELECT','UPDATE']], // lock settings while saving; no user preference endpoint here.
   ['chat_path_observation',['SELECT','INSERT','UPDATE']],

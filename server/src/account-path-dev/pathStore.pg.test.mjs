@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createFixtureAdmission} from './fixtureAdmission.candidate.mjs';
 import {composeQuizAndPath} from './accountDispatch.candidate.mjs';
 import {createDevAccountTurn} from './accountTurn.mjs';
 import {createDevPathTransport} from './pathTransport.mjs';
@@ -146,7 +147,11 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       const otherCookie='ef399_fixture=other';
       const fixtureSessions=new Map([[firstCookie,demoAuth],[otherCookie,outsider]]);
       const headers={host:'dev.douhaoyu.cn',origin:'https://dev.douhaoyu.cn','content-type':'application/json',cookie:firstCookie};
-      const isSyntheticAccount=async auth=>auth===activeDemo;
+      const isSyntheticAccount=createFixtureAdmission({db,enabled:true,environment:'DEV'});
+      assert.equal(await isSyntheticAccount(demoAuth),false);
+      await db.query("INSERT INTO ef_quiz_account_dev.chat_path_fixture_account VALUES ($1,now()+interval '5 min')",[demoOwner]);
+      assert.equal(await isSyntheticAccount(demoAuth),true);
+      assert.equal(await isSyntheticAccount(outsider),false);
       const dispatchPath=createDevPathTransport({enabled:true,store,authorizeFixtureAccount:isSyntheticAccount,syntheticTurn:{
         enabled:true,environment:'DEV',isSyntheticAccount,send,
       },resolveExistingSession:async cookie=>fixtureSessions.get(cookie)??null});
@@ -231,6 +236,9 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       assert.equal(response.body.records.length,2);
       assert.equal(response.body.records.find(z=>z.id===original.id).summary.followThrough,'后来我直接问了大家怎么看。');
       assert.equal(JSON.stringify(response.body).includes(continued),false);
+      await db.query('UPDATE ef_quiz_account_dev.chat_path_fixture_account SET expires_at=now() WHERE account_id=$1',[demoOwner]);
+      assert.equal((await overSocket({method:'GET',path:url,headers:{...headers,cookie:secondCookie}})).http,404);
+      assert.equal((await store.listPaths(activeDemo)).records.length,2); // Ending access does not delete history.
 
     } finally { await db.end(); }
   });

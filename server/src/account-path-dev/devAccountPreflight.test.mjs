@@ -17,7 +17,8 @@ test('only queries current schema privileges, never account contents or any writ
   const calls=[];
   const db={query:(sql,p)=>(calls.push([sql,p]),{rows:[p[0]==='ef_quiz_qa_dev'?{expected:true}:{present:true,allowed:true}]})};
   assert.deepEqual(await preflightDevAccountPath({...dev,db}),{status:'ready'});
-  assert.equal(calls.length,10);
+  assert.equal(calls.length,11);
+  assert.deepEqual(calls[1][1],['ef_quiz_account_dev.chat_path_fixture_account','SELECT']);
   assert.ok(calls.slice(1).every(([sql,[table]])=>sql.startsWith('SELECT')&&table.startsWith('ef_quiz_account_dev.')));
   const incomplete={query:(_s,p)=>({rows:[p[0]==='ef_quiz_qa_dev'?{expected:true}:{present:false,allowed:false}]})};
   assert.deepEqual(await preflightDevAccountPath({...dev,db:incomplete}),{status:'schema-not-ready'});
