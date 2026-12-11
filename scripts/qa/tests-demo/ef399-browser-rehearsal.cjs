@@ -7,7 +7,7 @@ async function verify(browser, width, height) {
   const page = await browser.newPage({viewport:{width,height}, serviceWorkers:'block'});
   const unauthorized = [];
   const pathCards = () => page.locator('[data-testid^="path-open-"]');
-  const mode = page.getByRole('button',{name:'查看模式：没人回应时，我会先怀疑自己'});
+  const mode = page.getByRole('button',{name:'查看模式：没人回应时，我有时会先怀疑自己'});
   const hint = page.getByTestId('pattern-similarity-hint');
   const openedMode = async () => {
     await page.getByTestId('nav-me').click();
@@ -51,7 +51,12 @@ async function verify(browser, width, height) {
     await mode.click();
     await pathCards().first().click();
     await page.getByTestId('path-record-detail').waitFor();
-    await page.getByText('我先怀疑是不是自己说错了。 后来我直接问了大家怎么看。',{exact:true}).waitFor();
+    const response = page.getByTestId('path-my-response');
+    const association = page.getByTestId('path-possible-association');
+    await response.getByText('我的回应',{exact:true}).waitFor();
+    await response.getByText('我先怀疑是不是自己说错了。 后来我直接问了大家怎么看。',{exact:true}).waitFor();
+    assert.ok(!(await association.innerText()).includes('直接问了大家'));
+    await association.getByText('暂不归纳为反复出现的模式。',{exact:true}).waitFor();
     await page.getByTestId('path-entry-back').click();
     await page.getByTestId('pattern-back').click();
     await backToChat();

@@ -29,7 +29,8 @@ const PRACTICE_ID = 'practice-pause-10s-v1';
 const PRACTICE_TEXT = '听到自责时，先叫儿子的名字，停十秒，回到眼前。';
 const PATH_REHEARSAL = Object.freeze(["今天好累。", "开完会，最后那句话没人接。我还在想是不是我说错了。", "还是刚才那场会，我后来直接问了大家怎么看。", "朋友没回消息，我第一反应是自己是不是说错了。", "明天我想买一盆薄荷。"]);
 const REHEARSAL_TURNS = new Map([["今天好累。", ["听起来今天挺累的。", null]], ["开完会，最后那句话没人接。我还在想是不是我说错了。", ["会议已经结束了，但没人接话那一刻，你还在想是不是自己说错了。", "meeting"]], ["还是刚才那场会，我后来直接问了大家怎么看。", ["这次你没有只在心里反复想，而是直接问了大家。", "follow"]], ["朋友没回消息，我第一反应是自己是不是说错了。", ["朋友还没回消息，你就先开始猜是不是自己说错了。", "friend"]], ["明天我想买一盆薄荷。", ["一盆薄荷，放窗边也挺好。", null]]]);
-const REHEARSAL_PATTERN = '没人回应时，我会先怀疑自己';
+const REHEARSAL_FIRST_TITLE = '这次没收到回应，我先怀疑自己';
+const REHEARSAL_PATTERN = '没人回应时，我有时会先怀疑自己';
 const REHEARSAL_FACTS = {meeting: '开会发言后没有收到回应。', friend: '给朋友发消息后暂时没收到回复。'};
 const REHEARSAL_REACTION = '我先怀疑是不是自己说错了。';
 const REHEARSAL_SOURCE = '来自虚构聊天排练';
@@ -239,10 +240,15 @@ function createDemoRepository(storage, { now = () => Date.now(), random = () => 
       const at = time();
       if (!current) {
         current = newPattern(d, '两次不同经历里出现相似反应时，可以留意一下。', 'synthetic', undefined, at);
-        current.pattern.name = REHEARSAL_PATTERN;
+        current.pattern.name = REHEARSAL_FIRST_TITLE;
         current.pattern.decision = 'uncertain';
       }
       const similar = current.path.some(event => event.source === REHEARSAL_SOURCE && event.linked);
+      if (similar && current.pattern.name === REHEARSAL_FIRST_TITLE && current.pattern.version === 1) {
+        current.pattern.name = REHEARSAL_PATTERN;
+        current.pattern.version += 1;
+        current.pattern.updatedAt = time(current.pattern.updatedAt);
+      }
       entry(current, 'event', current.path.length ? 'rehearsal-' + episode : 'evt-1', {
         fact: REHEARSAL_FACTS[episode], source: REHEARSAL_SOURCE,
         explanation: REHEARSAL_REACTION, userConfirmed: false,

@@ -518,10 +518,18 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
             <View className="flex-row items-center gap-2"><DevVisualIcon name="leaf-outline" size={19} color="#50693e" /><Text className="text-base font-bold" style={{ color: soft.color }}>当时发生了什么</Text></View>
             <Text className="text-base" style={{ color: soft.color }}>{entry.fact}</Text>
           </View>
-          <View className="gap-2 rounded-2xl border p-4" style={{ borderColor: soft.borderColor }}>
-            <View className="flex-row items-center gap-2"><DevVisualIcon name="link-outline" size={19} color="#50693e" /><Text className="text-base font-bold" style={{ color: soft.color }}>可能的关联</Text></View>
+          {pathRehearsal && entry.type === 'event' && <View testID="path-my-response" className="gap-2 rounded-2xl border p-4" style={{ borderColor: soft.borderColor }}>
+            <Text className="text-base font-bold" style={{ color: soft.color }}>我的回应</Text>
             <Text className="text-base" style={{ color: soft.color }}>{entry.explanation || '未补充'}</Text>
             {!!entry.feeling && <Text className="text-sm text-stone-600">我的感受：{entry.feeling}</Text>}
+          </View>}
+          <View testID={pathRehearsal ? 'path-possible-association' : undefined} className="gap-2 rounded-2xl border p-4" style={{ borderColor: soft.borderColor }}>
+            <View className="flex-row items-center gap-2"><DevVisualIcon name="link-outline" size={19} color="#50693e" /><Text className="text-base font-bold" style={{ color: soft.color }}>可能的关联</Text></View>
+            <Text className="text-base" style={{ color: soft.color }}>{pathRehearsal && entry.type === 'event'
+              ? entry.linked && state.pattern.decision !== 'rejected' && active.filter(item => item.type === 'event').length >= 2
+                ? '另一次经历也出现了相似反应，可以先留意。' : '暂不归纳为反复出现的模式。'
+              : entry.explanation || '未补充'}</Text>
+            {(!pathRehearsal || entry.type !== 'event') && !!entry.feeling && <Text className="text-sm text-stone-600">我的感受：{entry.feeling}</Text>}
             {!entry.linked && <Text className="text-sm text-stone-600">已解除关联 · 原始事实仍保留</Text>}
           </View>
           <View className="flex-row gap-2">

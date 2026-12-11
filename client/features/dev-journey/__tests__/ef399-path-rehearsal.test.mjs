@@ -58,3 +58,12 @@ test('explicit edits survive, and rehearsal scope and session are required', () 
   assert.throws(() => send(friend));
   assert.throws(() => setup(false).send(meeting));
 });
+
+test('first event has a single-episode title; a user edit is never overwritten', () => {
+  const {repo, session, send} = setup();
+  const {pattern} = send(meeting).snapshot.patterns[0];
+  assert.match(pattern.name,/^这次/);
+  const edited = repo.updatePattern(session, pattern.patternId, {name:'我改的标题'}, pattern.version);
+  assert.equal(edited.patterns[0].pattern.name,'我改的标题');
+  assert.equal(send(friend).snapshot.patterns[0].pattern.name,'我改的标题');
+});
