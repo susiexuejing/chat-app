@@ -130,7 +130,7 @@ jobs:
           fi
           export PLAYWRIGHT_MODULE="$RUNNER_TEMP/ef394-395-quiz-browser-deps/node_modules/playwright"
           if ! node scripts/qa/tests-demo/quiz-public-browser.cjs "$public_dir" >"$raw" 2>&1; then
-            diagnostic="$(grep -m 1 -E '^EF397_PUBLIC_FAILURE (prepare|direct-load|direct-verify|direct-return|home-session-read|direct-cancel|guest-quiz|quiz-save|existing-account|browser-integrity|chat-entry-render|chat-entry-cancel|chat-entry-verify|chat-entry-landing) (timeout|assertion|error)$' "$raw" || true)"
+            diagnostic="$(grep -m 1 -E '^EF397_PUBLIC_FAILURE (prepare|direct-load|direct-verify|direct-return|home-session-read|direct-cancel|guest-quiz|quiz-save|existing-account|browser-integrity|chat-entry-render|chat-entry-cancel|chat-entry-reopen|chat-entry-consent|chat-entry-send|chat-entry-code|chat-entry-verify|chat-entry-landing) (timeout|assertion|error)$' "$raw" || true)"
             echo "::error::Intercepted public quiz browser contract failed. ${diagnostic:-No allowlisted phase available.}"
             exit 1
           fi
