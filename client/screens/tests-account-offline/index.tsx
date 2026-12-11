@@ -301,12 +301,13 @@ export default function QuizAccountOfflineScreen({
   const locked=!!state.attempt&&state.attempt.stage!=='rejected';
   const q=questions[questionIndex];
   const normalizedInput=normalizePhone(phoneInput);
+  const entryConsentLabel=chatEntry&&publicQuizAccountReal?'我同意使用此手机号接收验证码并完成登录':consentLabel;
   const consentControl=(
-        <Pressable accessibilityRole="checkbox" accessibilityLabel={consentLabel}
+        <Pressable accessibilityRole="checkbox" accessibilityLabel={entryConsentLabel}
           accessibilityState={{checked:consent,disabled:busy||verifyTried}} aria-checked={consent} testID="quiz-account-consent"
           disabled={busy||verifyTried} onPress={()=>setConsent(previous=>!previous)} style={styles.consentRow}>
           <View style={[styles.consentBox,consent&&styles.consentSelected]}>{consent&&<Text style={styles.consentMark}>✓</Text>}</View>
-          <Text style={styles.consentLabel}>{consentLabel}</Text>
+          <Text style={styles.consentLabel}>{entryConsentLabel}</Text>
         </Pressable>
   );
   const displayNotice=notice||({
@@ -325,7 +326,7 @@ export default function QuizAccountOfflineScreen({
       <Text accessibilityRole="header" style={[styles.heading,chatEntry&&chatSkin.heading]}>{returning||kindnessLogin==='history'?'登录 / 注册':'测试已完成'}</Text>
       <Text style={styles.copy}>{chatEntry?'新手机号首次验证即注册，已有账号直接登录。':kindnessLogin==='history'?'登录后查看该账号的历史结果。':returning?'不用先做测试。新手机号首次验证成功即注册，已有账号会直接登录。':'验证后查看并保存本次结果。取消不会丢失答案。'}</Text>
       <Text style={styles.copy}>{publicQuizAccountReal?(chatEntry?'只有你主动获取验证码时，才会提交手机号用于登录验证。':'答题不需要手机号。只有你主动获取验证码时，才会提交手机号用于登录验证。'):protectedQuizAccountDev?'仅供获准测试人员使用指定合成身份，请勿输入真实手机号。本验收不发真实短信。':'仅使用本机演示身份。此候选不连真实短信服务。'}</Text>
-      <Text style={styles.copy}>{publicQuizAccountReal?'验证码请勿转发。新手机号首次验证成功后会创建账号，报告保存到该账号。':protectedQuizAccountDev?'指定测试号码仅用于模拟验证。首次验证成功会在临时测试环境创建演示账号。':'手机号只用于本机验证。首次验证成功会创建本机演示账号。'}</Text>
+      <Text style={styles.copy}>{publicQuizAccountReal?(chatEntry?'验证码请勿转发。验证成功后返回聊天。':'验证码请勿转发。新手机号首次验证成功后会创建账号，报告保存到该账号。'):protectedQuizAccountDev?'指定测试号码仅用于模拟验证。首次验证成功会在临时测试环境创建演示账号。':'手机号只用于本机验证。首次验证成功会创建本机演示账号。'}</Text>
       <TextInput accessibilityLabel="中国大陆手机号" testID="quiz-account-phone"
         placeholder="中国大陆手机号" inputMode="tel" autoComplete="off" value={phoneInput}
         onChangeText={setPhoneInput} editable={!sendTried&&!busy} maxLength={18} style={[styles.input,chatEntry&&chatSkin.input]}/>
