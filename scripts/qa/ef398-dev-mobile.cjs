@@ -26,10 +26,17 @@ async function main() {
       await page.goto(origin+'/deployment-version.html',{waitUntil:'domcontentloaded',timeout:15000});
       assert.ok((await page.locator('body').innerText()).includes(sha),'DEV deployment SHA does not match');
       await page.goto(origin+'/demo',{waitUntil:'domcontentloaded',timeout:15000});
-      await page.getByRole('button',{name:'预览手机界面（仅虚构示例）',exact:true}).click({timeout:8000});
       const preview=page.getByTestId('visual-demo');
       await preview.waitFor({state:'visible'});
       const existingTestId = id => preview.getByTestId(id);
+      const onlyNewUI = async () => {
+        await existingTestId('chat-input').waitFor({state:'visible',timeout:15000});
+        for (const id of ['open-visual-demo','close-visual-demo','return-live-chat','switch-space']) {
+          assert.equal(await page.getByTestId(id).count(),0,'retired control: '+id);
+        }
+      };
+      assert.equal(new URL(page.url()).pathname,'/demo');
+      await onlyNewUI();
       const screens = [];
       const capture=async (id, text, tabs)=> {
         await preview.getByText(text,{exact:true}).first().waitFor({state:'visible',timeout:7000});
@@ -105,12 +112,10 @@ async function main() {
       await existingTestId('patterns-back').click();
       await existingTestId('nav-chat').click();
       assert.equal(await existingTestId('pattern-similarity-hint').count(),1);
-      await existingTestId('close-visual-demo').click();
-      await preview.waitFor({state:'detached'});
+      await onlyNewUI();
       assert.equal(requests.length,0,JSON.stringify(requests));
       let reusedLoginRoute = null;
       if (process.env.QA_REQUIRE_LOGIN_ENTRY === '1') {
-        await page.getByRole('button',{name:'预览手机界面（仅虚构示例）',exact:true}).click();
         await existingTestId('nav-me').click();
         // This separate navigation permits only the existing form and its own static files;
         // any business call is intercepted, and no field or SMS control is used.
@@ -137,13 +142,14 @@ async function main() {
         const name=width+'-7-existing-login.png';
         await page.screenshot({path:path.join(out,name),animations:'disabled'});
         screens.push({id:'7-existing-login',name,width,height});
-        await Promise.all([page.waitForURL(origin+'/demo?preview=chat',{timeout:20000}),cancel.click()]);
-        await existingTestId('chat-input').waitFor({state:'visible',timeout:20000});
+        await Promise.all([page.waitForURL(u=>u.origin===origin && u.pathname==='/demo',{timeout:20000}),cancel.click()]);
+        await onlyNewUI();
+        await page.waitForURL(origin+'/demo',{timeout:15000});
         await page.goto(origin+'/ceshi/login/',{waitUntil:'domcontentloaded',timeout:25000});
         await page.getByText('返回测试列表',{exact:true}).waitFor({state:'visible',timeout:15000});
         assert.equal(await page.getByText('返回聊天',{exact:true}).count(),0);
         assert.ok(!loginBlocked.some(x=>x.method==='POST'),'page transitions attempted a write');
-        reusedLoginRoute={path:'/ceshi/login/?entry=chat',returnedTo:'/demo?preview=chat',originalRoutePreserved:true,businessRequestsAllowed:0,smsSent:false};
+        reusedLoginRoute={path:'/ceshi/login/?entry=chat',returnedTo:'/demo',originalRoutePreserved:true,devHasOneInterface:true,businessRequestsAllowed:0,smsSent:false};
       }
       report.push({sha,width,height,screens,outsideStaticRequests:0,reusedLoginRoute});
       await ctx.close();
