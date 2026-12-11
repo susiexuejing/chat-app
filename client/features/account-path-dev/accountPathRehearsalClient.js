@@ -74,7 +74,7 @@ function createAccountPathRehearsalClient({enabled=false,environment,origin,requ
       if (failure) return failure;
       if (data?.status!=='complete'||data.requestId!==requestId||!limit(data.reply,1800)) return unavailable();
       const hint=data.hint?.anchor===requestId?{anchor:requestId}:null;
-      return {status:'complete',reply:data.reply,requestId,hint};
+      return {status:'complete',reply:data.reply,requestId,hint,...(data.pathStatus==='not-saved'?{pathStatus:'not-saved'}:{})};
     },
   });
 }
@@ -88,3 +88,4 @@ function createBrowserAccountPathRehearsal({enabled=false,environment,browser}={
 
 exports.createAccountPathRehearsalClient=createAccountPathRehearsalClient;
 exports.createBrowserAccountPathRehearsal=createBrowserAccountPathRehearsal;
+

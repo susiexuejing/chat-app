@@ -115,6 +115,7 @@ export default function SyntheticDemoScreen({ visualOnly = false }: { visualOnly
 function AccountPathPanel({back}: {back: () => void}) {
   const [rows,setRows]=useState<readonly AccountPathRow[]>([]);
   const [partial,setPartial]=useState(false);
+  const [atModeDetail,setAtModeDetail]=useState(false);
   const [selected,setSelected]=useState<AccountPathRow|null>(null);
   const [status,setStatus]=useState('idle');
   const [draft,setDraft]=useState<string|null>(null);
@@ -129,7 +130,7 @@ function AccountPathPanel({back}: {back: () => void}) {
     active.current?.abort();
     const request=new AbortController();
     active.current=request;
-    pick(null); setRows([]); setPartial(false); setStatus('loading');
+    pick(null); setAtModeDetail(false); setRows([]); setPartial(false); setStatus('loading');
     const client=createBrowserAccountPathRehearsal({enabled:true,environment:process.env.EXPO_PUBLIC_APP_ENV,browser:window});
     const result=await client.list(request.signal);
     if (request.signal.aborted||active.current!==request) return;
@@ -156,14 +157,14 @@ function AccountPathPanel({back}: {back: () => void}) {
       pick(revised);
       setNotice(result.status==='updated'?'已保存你的理解。':'已取消关联，原记录仍保留。');
     } else if(result.status==='login-required'||result.status==='not-available'||result.status==='not-permitted') {
-      pick(null);setRows([]);setStatus(result.status);
+      pick(null);setAtModeDetail(false);setRows([]);setStatus(result.status);
     } else {
       setNotice(result.status==='not-current'?'记录有更新，未覆盖。请返回路径列表重新读取。':'操作未完成，没有自动重试。');
     }
   }
   if(selected) return <>
     <DemoTop id="account-qa-path-back" title="路径记录" backLabel="返回路径列表" back={()=>{if(!saving)pick(null);}} />
-    <Card>
+    <Card testID={`account-qa-record-${selected.id}`}>
       <Text className="font-semibold text-stone-900">发生了什么</Text><Text>{selected.summary.event}</Text>
       <Text className="font-semibold text-stone-900">我的回应</Text><Text>{selected.summary.response}</Text>
       {selected.summary.followThrough!==null&&<><Text className="font-semibold text-stone-900">后来我试了什么</Text><Text>{selected.summary.followThrough}</Text></>}
@@ -182,6 +183,16 @@ function AccountPathPanel({back}: {back: () => void}) {
       {notice!==''&&<Text accessibilityLiveRegion="polite">{notice}</Text>}
     </Card>
   </>;
+  const linkedRows=rows.filter(row=>!row.unlinked);
+  if(atModeDetail&&status==='signed-in') return <View testID="account-qa-mode-detail" className="gap-4">
+    <DemoTop id="account-qa-mode-back" title="模式详情" backLabel="返回模式列表" back={()=>setAtModeDetail(false)} />
+    <Card><Text className="font-semibold text-stone-900">回应没有到来时，先怀疑自己的表达</Text><Text>待观察 · 不是诊断</Text></Card>
+    <Card><Text className="font-semibold text-stone-900">路径记录</Text>
+      {linkedRows.length===0&&<Text>这个模式还没有关联的路径记录。</Text>}
+      {partial&&<Text className="text-sm text-stone-600">这里先显示最近的记录，其他记录仍保留。</Text>}
+      {linkedRows.map(row=><Button key={row.id} testID="account-qa-path-entry" title={row.summary.event} secondary onPress={()=>pick(row)} />)}
+    </Card>
+  </View>;
   return <>
     <DemoTop id="account-qa-patterns-back" title="我的模式" backLabel="返回我的" back={back} />
     <Text className="text-sm text-stone-600">仅显示已授权 DEV 测试账号的记录，不会混入本地演示。</Text>
@@ -190,10 +201,10 @@ function AccountPathPanel({back}: {back: () => void}) {
     {status==='login-required'&&<Text>请先用现有的手机号登录入口登录 DEV 测试账号，再回来读取。</Text>}
     {(status==='not-available'||status==='not-permitted')&&<Text>当前未开启账号路径演练，或此账号不在测试范围内。</Text>}
     {status==='try-again'&&<Text>暂时无法读取。没有用演示数据替代，你可以重试。</Text>}
-    {status==='signed-in'&&<Card><Text className="font-semibold text-stone-900">待观察 · 路径记录</Text>
-      {rows.length===0&&<Text>还没有记录。</Text>}
+    {status==='signed-in'&&<Card>
+      {linkedRows.length===0?<Text>还没有关联的路径记录。</Text>:<Button testID="account-qa-mode-open" title="回应没有到来时，先怀疑自己的表达" secondary onPress={()=>setAtModeDetail(true)} />}
       {partial&&<Text className="text-sm text-stone-600">这里先显示最近的记录，其他记录仍保留。</Text>}
-      {rows.map(row=><Button key={row.id} testID="account-qa-path-entry" title={row.summary.event} secondary onPress={()=>pick(row)} />)}
+      {rows.some(row=>row.unlinked)&&<><Text>已取消关联的记录</Text>{rows.filter(row=>row.unlinked).map(row=><Button key={row.id} testID="account-qa-unlinked-entry" title={row.summary.event} secondary onPress={()=>pick(row)} />)}</>}
     </Card>}
   </>;
 }
@@ -715,7 +726,12 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
         <Button testID="login" title="登录演示账号" onPress={() => write(repo => repo.login(enteredCode), '已进入虚构演示账号。')} />
       </>}
     </Card>;
-    if (page === 'chat') return <DevConversation liveResponseRehearsal={liveResponseRehearsal} rehearsalNotice={consentRehearsal ? (captureExamples
+    if (page === 'chat') return <DevConversation liveResponseRehearsal={liveResponseRehearsal} accountPathTurn={accountPathRehearsal ? async signal => {
+      if (typeof window==='undefined'||!window.crypto?.randomUUID) return null;
+      const client=createBrowserAccountPathRehearsal({enabled:true,environment:process.env.EXPO_PUBLIC_APP_ENV,browser:window});
+      const result=await client.sendFixture('meeting',window.crypto.randomUUID(),signal);
+      return result.status==='complete' ? {reply:result.reply,saved:result.pathStatus==='not-saved'?false:undefined} : null;
+    } : undefined} rehearsalNotice={consentRehearsal ? (captureExamples
       ? '只记开启后发送的虚构示例摘要，刷新清空。'
       : '整理路径已关闭，仍然可以聊天。可在「我的」开启。') : undefined} rehearsePathTurn={pathRehearsal ? text => {
       const session = snapshot?.session;
@@ -897,3 +913,4 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
     </View>
   </Screen>;
 }
+

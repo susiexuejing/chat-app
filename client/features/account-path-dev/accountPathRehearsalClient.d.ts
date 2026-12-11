@@ -10,6 +10,7 @@ export type Failure = {status:'not-available'|'invalid-request'|'login-required'
 export function createAccountPathRehearsalClient(options:{
   enabled:boolean;environment:string;origin:string;request:(path:string,options:RequestInit)=>Promise<Response>;
 }): {
+  sendFixture(key:'tired'|'meeting'|'follow'|'friend'|'mint',requestId:string,signal?:AbortSignal):Promise<{status:'complete';reply:string;requestId:string;hint:{anchor:string}|null;pathStatus?:'not-saved'}|Failure>;
   list(signal?:AbortSignal):Promise<{status:'signed-in';records:AccountPathRow[];partial?:true}|Failure>;
   editNote(input:{id:string;revision:number;note:string},signal?:AbortSignal):Promise<{status:'updated';revision:number}|Failure>;
   unlink(input:{id:string;revision:number},signal?:AbortSignal):Promise<{status:'unlinked';revision:number}|Failure>;
@@ -17,3 +18,4 @@ export function createAccountPathRehearsalClient(options:{
 
 export function createBrowserAccountPathRehearsal(options:{enabled:boolean;environment?:string;browser?:Window}):
   ReturnType<typeof createAccountPathRehearsalClient>;
+

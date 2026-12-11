@@ -73,3 +73,13 @@ test('browser transport stays closed outside the approved DEV origin',async()=>{
   }});
   assert.deepEqual(await ready.list(),{status:'login-required'});
 });
+
+test('a successful reply does not conceal a failed path write',async()=>{
+  let calls=0;
+  const c=createAccountPathRehearsalClient({...dev,request:async()=>{
+    calls++;
+    return {ok:true,json:async()=>({status:'complete',requestId:id,reply:'我听到了。',hint:null,pathStatus:'not-saved'})};
+  }});
+  assert.deepEqual(await c.sendFixture('meeting',id),{status:'complete',requestId:id,reply:'我听到了。',hint:null,pathStatus:'not-saved'});
+  assert.equal(calls,1);
+});

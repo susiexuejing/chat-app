@@ -51,8 +51,9 @@ function Action({ id, title, onPress }: { id: string; title: string; onPress: ()
 const LIVE_RESPONSE_FIXTURE = PATH_REHEARSAL[1];
 
 /** Reuses the live presentation, without mounting the live provider/history/audio effects. */
-export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, beforeSend, onPracticeCandidate, onPracticeInvalidate, temporaryTestSpace = false, example = null, visualPreview = false, onExampleChange, previewHistory, rehearsePathTurn, rehearsalNotice, liveResponseRehearsal = false }: {
+export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, beforeSend, onPracticeCandidate, onPracticeInvalidate, temporaryTestSpace = false, example = null, visualPreview = false, onExampleChange, previewHistory, rehearsePathTurn, rehearsalNotice, accountPathTurn, liveResponseRehearsal = false }: {
   liveResponseRehearsal?: boolean;
+  accountPathTurn?: (signal: AbortSignal) => Promise<{reply: string; saved?: boolean} | null>;
   rehearsalNotice?: string;
   rehearsePathTurn?: (text: string) => { reply: string; similar: boolean } | null;
   previewHistory?: PreviewHistory;
@@ -75,19 +76,23 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
   const [diagnostic, setDiagnostic] = useState<{ server: string; transport: string } | null>(null);
   const [presentation, setPresentation] = useState<'unavailable' | 'callback_accepted' | 'state_suppressed'>('unavailable');
   const livePreview = liveResponseRehearsal && visualPreview && process.env.EXPO_PUBLIC_APP_ENV === 'DEV';
+  const accountPreview = Boolean(accountPathTurn && visualPreview && process.env.EXPO_PUBLIC_APP_ENV === 'DEV');
+  const accountPending = useRef<AbortController | null>(null);
+  const [accountState, setAccountState] = useState<{ status: 'idle' | 'pending' | 'failed' | 'complete'; reply?: string; saved?: boolean }>({status:'idle'});
   const liveAttempted = useRef(false);
   const [liveSent, setLiveSent] = useState(false);
   const diagnosticAllowed = !livePreview && temporaryTestSpace && process.env.EXPO_PUBLIC_APP_ENV === 'DEV';
   const [historyOpen, setHistoryOpen] = useState(false);
   const [showIntro, setShowIntro] = useState(false);
   const [showSafetyControls, setShowSafetyControls] = useState(false);
-  const patternExample = !livePreview && (visualPreview || diagnosticAllowed) ? example?.kind : undefined;
+  const patternExample = !accountPreview && !livePreview && (visualPreview || diagnosticAllowed) ? example?.kind : undefined;
   const exampleFollowups = example?.followups ?? [];
   const discard = useRef(onDraftDiscard);
   const practiceCallbacks = useRef({ onPracticeCandidate, onPracticeInvalidate });
   useLayoutEffect(() => { practiceCallbacks.current = { onPracticeCandidate, onPracticeInvalidate }; }, [onPracticeCandidate, onPracticeInvalidate]);
   useLayoutEffect(() => { discard.current = onDraftDiscard; }, [onDraftDiscard]);
   const leave = useCallback(() => {
+    accountPending.current?.abort(); accountPending.current = null;
     setDiagnosticArmed(false); setDiagnostic(null); setPresentation('unavailable');
     runEditorCleanup(practiceCallbacks.current.onPracticeInvalidate);
     const instance = controller.current;
@@ -97,6 +102,7 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
     setInput('');
   }, []);
   useFocusEffect(useCallback(() => leave, [leave]));
+  useEffect(() => () => { accountPending.current?.abort(); accountPending.current = null; }, []);
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function' || typeof window.removeEventListener !== 'function') return;
     window.addEventListener('pagehide', leave);
@@ -156,6 +162,17 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
   }
   function reset() { runEditorCleanup(practiceCallbacks.current.onPracticeInvalidate); runEditorCleanup(onDraftDiscard); controller.current?.reset(); setInput(''); setShowSafetyControls(false); onExampleChange?.(null); }
   function send() {
+    if (accountPreview && accountPathTurn) {
+      if (accountPending.current || accountState.status!=='idle' || input!==LIVE_RESPONSE_FIXTURE) return;
+      const attempt = new AbortController(); accountPending.current = attempt;
+      setAccountState({status:'pending'}); setInput('');
+      void accountPathTurn(attempt.signal).then(result=>{
+        if (!attempt.signal.aborted && accountPending.current===attempt) setAccountState(result ? {status:'complete',...result} : {status:'failed'});
+      },()=>{
+        if (!attempt.signal.aborted && accountPending.current===attempt) setAccountState({status:'failed'});
+      });
+      return;
+    }
     if (livePreview) {
       if (liveAttempted.current || input !== LIVE_RESPONSE_FIXTURE || controller.current?.getSnapshot() !== state
         || !state.canSend || (beforeSend && !beforeSend())) return;
@@ -203,7 +220,11 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
     { id: 'mock-user', role: 'user', content: patternExample === 'similar' ? '开完会，最后那句话没人接。我还在想是不是我说错了。' : '今天下楼散了会儿步。', timestamp: 0 },
     { id: 'mock-reply', role: 'assistant', content: patternExample === 'similar' ? '会已经结束了，但没人接话的那一刻，你还在反复想。' : '今天给自己留了一点出门走走的时间。', responseLayer: 'deep', timestamp: 0 },
   ] : [];
-  const displayMessages: ChatMessage[] = patternExample ? [
+  const accountMessages: ChatMessage[] = accountState.status==='idle' ? [] : [
+    {id:'account-fixture-user',role:'user',content:LIVE_RESPONSE_FIXTURE,timestamp:0},
+    ...(accountState.reply ? [{id:'account-fixture-reply',role:'assistant',content:accountState.reply,responseLayer:'deep',timestamp:0} as ChatMessage] : []),
+  ];
+  const displayMessages: ChatMessage[] = accountPreview ? accountMessages : patternExample ? [
     ...starter,
     ...exampleFollowups.flatMap((content, index): ChatMessage[] => {
       const response = example?.rehearsalReplies?.[index];
@@ -229,9 +250,10 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
         <Text className="flex-1 font-bold" style={{ color: '#30241d', fontSize: 22, fontFamily: 'Georgia' }}>EmotionFlow</Text>
         <DevVisualFox />
       </View>
-      {livePreview ? <Text testID="live-response-qa-notice" className="text-xs text-stone-700">DEV 实时回复验收 · 点击发送才请求百炼。只允许这条测试消息，不保存到「我的路径」，不代替手机号登录验收。</Text> :
+      {accountPreview ? null : livePreview ? <Text testID="live-response-qa-notice" className="text-xs text-stone-700">DEV 实时回复验收 · 点击发送才请求百炼。只允许这条测试消息，不保存到「我的路径」，不代替手机号登录验收。</Text> :
       <Pressable accessibilityRole="button" accessibilityLabel="AI 陪伴，非诊断；切换虚构样例" onPress={() => setShowSafetyControls(value => !value)} className="self-start rounded-full px-2 py-1" style={{ backgroundColor: '#f0e9e1', minHeight: 28 }}><Text className="text-xs" style={{ color: '#51433a' }}>AI 陪伴 · 非诊断 ⓘ</Text></Pressable>}
       {livePreview && <Text testID="live-response-qa-status" accessibilityLiveRegion="polite" className="text-xs text-stone-700">{busy ? '等百炼回复…' : state.status === 'success' && state.source === 'backend-deep' ? '已收到百炼实时回复' : liveSent ? '本次验收没有收到完整回复，不会自动重发。' : '载入测试消息后，点击发送。'}</Text>}
+      {accountPreview && <Text testID="account-qa-chat-status" accessibilityLiveRegion="polite" className="text-xs text-stone-700">{accountState.status==='idle' ? '仅限 DEV 测试账号。发送固定示例即同意尝试保存路径摘要，不保存聊天原文。' : accountState.status==='pending' ? '正在等回复…' : accountState.status==='failed' ? '本次未完成，不会自动重发。' : accountState.saved===false ? '回复已收到，这次路径记录未能确认保存。' : '已收到回复，请到「我的模式」查看路径。'}</Text>}
       {rehearsePathTurn && <Text className="text-xs text-stone-600">虚构路径演练 · 点输入框左侧的 ＋ 选示例。{rehearsalNotice ?? '只记示例摘要，刷新清空。'}</Text>}
       {showSafetyControls && rehearsePathTurn && <View className="gap-1">
         {PATH_REHEARSAL.map((sample, i) => <Action key={sample} id={`path-rehearsal-example-${i}`} title={sample} onPress={() => { setInput(sample); setShowSafetyControls(false); }} />)}
@@ -252,10 +274,10 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
       </React.Fragment>)}
     </ScrollView>
     <View className="flex-row items-center gap-2 px-4 py-2">
-      {livePreview ? <Action id="live-response-qa-fixture" title="载入测试消息" onPress={() => { if (!liveAttempted.current) setInput(LIVE_RESPONSE_FIXTURE); }} /> :
+      {accountPreview ? <Action id="account-qa-chat-fixture" title="载入测试消息" onPress={() => { if (accountState.status==='idle') setInput(LIVE_RESPONSE_FIXTURE); }} /> : livePreview ? <Action id="live-response-qa-fixture" title="载入测试消息" onPress={() => { if (!liveAttempted.current) setInput(LIVE_RESPONSE_FIXTURE); }} /> :
       <Pressable accessibilityRole="button" accessibilityLabel="切换虚构聊天示例" onPress={() => setShowSafetyControls(value => !value)} className="items-center justify-center rounded-full border" style={{ width: 36, height: 36, borderColor: '#e2d7cc' }}><Ionicons name="add" size={22} color="#69574b" /></Pressable>}
-      <TextInput testID="chat-input" accessibilityLabel={livePreview ? '本次测试消息' : '虚构场景输入'} editable={!livePreview} placeholder={livePreview ? '载入固定测试消息' : '写下你想说的'} placeholderTextColor="#76695e" value={input} onChangeText={text => setInput(text.slice(0, 1000))} className="flex-1 rounded-full border px-4 py-2 text-base" style={{ minHeight: 42, maxHeight: 100, borderColor: '#efe4d9', color: '#30241d' }} />
-      <Pressable testID="chat-send" accessibilityRole="button" accessibilityLabel={livePreview ? '发送给百炼' : '发送本地演示消息'} disabled={livePreview ? liveSent || busy || !state.canSend || input !== LIVE_RESPONSE_FIXTURE : !patternExample || !input.trim()} onPress={send} className="items-center justify-center rounded-full" style={{ backgroundColor: '#a7461b', width: 44, height: 44, opacity: input.trim() ? 1 : 0.65 }}><Ionicons name="send" size={17} color="#fff" /></Pressable>
+      <TextInput testID="chat-input" accessibilityLabel={livePreview ? '本次测试消息' : '虚构场景输入'} editable={!livePreview&&!accountPreview} placeholder={livePreview||accountPreview ? '载入固定测试消息' : '写下你想说的'} placeholderTextColor="#76695e" value={input} onChangeText={text => setInput(text.slice(0, 1000))} className="flex-1 rounded-full border px-4 py-2 text-base" style={{ minHeight: 42, maxHeight: 100, borderColor: '#efe4d9', color: '#30241d' }} />
+      <Pressable testID="chat-send" accessibilityRole="button" accessibilityLabel={accountPreview ? '发送测试消息并尝试保存路径' : livePreview ? '发送给百炼' : '发送本地演示消息'} disabled={accountPreview ? accountState.status!=='idle'||input!==LIVE_RESPONSE_FIXTURE : livePreview ? liveSent || busy || !state.canSend || input !== LIVE_RESPONSE_FIXTURE : !patternExample || !input.trim()} onPress={send} className="items-center justify-center rounded-full" style={{ backgroundColor: '#a7461b', width: 44, height: 44, opacity: input.trim() ? 1 : 0.65 }}><Ionicons name="send" size={17} color="#fff" /></Pressable>
     </View>
     <Modal visible={historyOpen} transparent animationType="fade" onRequestClose={() => setHistoryOpen(false)}>
       <View className="mx-auto w-full flex-1 flex-row" style={{ maxWidth: 430 }}>
@@ -346,3 +368,4 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
     </>}
   </View>;
 }
+
