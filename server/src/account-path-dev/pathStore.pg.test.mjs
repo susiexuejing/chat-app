@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createFixtureAdmission} from './fixtureAdmission.candidate.mjs';
+import {createFixtureAdmission,createOptedInFixtureResolver} from './fixtureAdmission.candidate.mjs';
 import {composeQuizAndPath} from './accountDispatch.candidate.mjs';
 import {createDevAccountTurn} from './accountTurn.mjs';
 import {createDevPathTransport} from './pathTransport.mjs';
@@ -151,6 +151,8 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       assert.equal(await isSyntheticAccount(demoAuth),false);
       await db.query("INSERT INTO ef_quiz_account_dev.chat_path_fixture_account VALUES ($1,now()+interval '5 min')",[demoOwner]);
       assert.equal(await isSyntheticAccount(demoAuth),true);
+      const resolveFixture=createOptedInFixtureResolver({db,enabled:true,environment:'DEV'});
+      assert.equal(await resolveFixture(demoAuth),null); // Enrollment is not opt-in.
       assert.equal(await isSyntheticAccount(outsider),false);
       const dispatchPath=createDevPathTransport({enabled:true,store,authorizeFixtureAccount:isSyntheticAccount,syntheticTurn:{
         enabled:true,environment:'DEV',isSyntheticAccount,send,
@@ -213,6 +215,8 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       assert.equal((await turn(10,meet)).status,'complete');
       assert.deepEqual((await store.listPaths(demoAuth)).records,[]);
       await db.query('INSERT INTO ef_quiz_account_dev.chat_path_preference VALUES ($1,true)',[demoOwner]);
+      assert.deepEqual(await resolveFixture(demoAuth),{id:demoOwner,optedIn:true});
+      assert.equal(await resolveFixture(outsider),null);
       assert.equal((await turn(11,meet)).hint,null);
       const original=await getMeeting(demoAuth);
       assert.equal((await turn(12,continued)).hint,null);
@@ -221,6 +225,8 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       assert.equal((await turn(14,mint)).hint,null);
       assert.equal(generated,5);
       activeDemo=await session('d','9',demoOwner);
+      assert.equal(await resolveFixture(demoAuth),null);
+      assert.deepEqual(await resolveFixture(activeDemo),{id:demoOwner,optedIn:true});
       assert.equal((await store.listPaths(demoAuth)).status,'login-required');
       assert.equal((await dispatch({method:'GET',path:url,headers},false)).http,404);
       // The fixture's existing-session adapter mirrors logout and re-login:
@@ -237,6 +243,7 @@ test('PostgreSQL: same account survives re-login; other account, duplicates and 
       assert.equal(response.body.records.find(z=>z.id===original.id).summary.followThrough,'后来我直接问了大家怎么看。');
       assert.equal(JSON.stringify(response.body).includes(continued),false);
       await db.query('UPDATE ef_quiz_account_dev.chat_path_fixture_account SET expires_at=now() WHERE account_id=$1',[demoOwner]);
+      assert.equal(await resolveFixture(activeDemo),null);
       assert.equal((await overSocket({method:'GET',path:url,headers:{...headers,cookie:secondCookie}})).http,404);
       assert.equal((await store.listPaths(activeDemo)).records.length,2); // Ending access does not delete history.
 
