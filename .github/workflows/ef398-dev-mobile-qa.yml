@@ -30,11 +30,21 @@ jobs:
           printf '{"private":true}' > "$RUNNER_TEMP/browserqa/package.json"
           pnpm --dir "$RUNNER_TEMP/browserqa" add --save-exact playwright@1.56.1
           pnpm --dir "$RUNNER_TEMP/browserqa" exec playwright install --with-deps chromium
+      - name: Wait for the intended DEV version
+        env:
+          EXPECTED_DEV_SHA: 28310b502f30e2303122eb7e8c122010948cb7b5
+        run: |
+          for attempt in $(seq 1 44); do
+            if curl --fail --silent --show-error --max-time 6 -H 'Cache-Control: no-cache' https://dev.douhaoyu.cn/deployment-version.html | grep -qF "$EXPECTED_DEV_SHA"; then exit 0; fi
+            sleep 8
+          done
+          echo 'Expected DEV release is not yet active.' >&2
+          exit 1
       - name: Capture public DEV with fictional preview only
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/browserqa/node_modules/playwright
           QA_OUTPUT: ${{ runner.temp }}/ef398-viewport
-          EXPECTED_DEV_SHA: 8cdaf9f0930dd044e543c7d88d1cfe4ae0b81123
+          EXPECTED_DEV_SHA: 28310b502f30e2303122eb7e8c122010948cb7b5
           QA_REQUIRE_DRAWER: '1'
           QA_REQUIRE_LOGIN_ENTRY: '1'
         run: node scripts/qa/ef398-dev-mobile.cjs && cat "$QA_OUTPUT/viewport-report.json"
