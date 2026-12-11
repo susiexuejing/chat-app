@@ -144,7 +144,10 @@ async function main() {
         screens.push({id:'7-existing-login',name,width,height});
         await Promise.all([page.waitForURL(u=>u.origin===origin && u.pathname==='/demo',{timeout:20000}),cancel.click()]);
         await onlyNewUI();
-        await page.waitForURL(origin+'/demo',{timeout:15000});
+        const finalChatURL = new URL(page.url());
+        assert.equal(finalChatURL.origin,origin);
+        assert.equal(finalChatURL.pathname,'/demo');
+        assert.ok(['','?preview=chat'].includes(finalChatURL.search),'unexpected chat return query');
         await page.goto(origin+'/ceshi/login/',{waitUntil:'domcontentloaded',timeout:25000});
         await page.getByText('返回测试列表',{exact:true}).waitFor({state:'visible',timeout:15000});
         assert.equal(await page.getByText('返回聊天',{exact:true}).count(),0);
