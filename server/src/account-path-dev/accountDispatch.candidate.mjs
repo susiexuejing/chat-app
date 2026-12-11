@@ -9,13 +9,14 @@ function inPathNamespace(value) {
 }
 
 /** This does not change the upstream path allowlist, mount routes, or read headers as privileges. */
-export function composeQuizAndPath({dispatchQuiz,dispatchPath,enablePath=false}={}) {
+export function composeQuizAndPath({dispatchQuiz,dispatchPath,enablePath=false,enableSyntheticTurn=false}={}) {
   if (typeof dispatchQuiz!=='function'||(enablePath===true&&typeof dispatchPath!=='function')) {
     throw new TypeError('missing account dispatch');
   }
   return async function dispatch(req,verifiedIngress=false) {
     if (!inPathNamespace(req?.path)) return dispatchQuiz(req,verifiedIngress);
-    if (enablePath!==true || verifiedIngress!==true || routes.get(req.path)!==req.method) return hidden();
+    const synthetic=enableSyntheticTurn===true&&req.path===BASE+'/rehearse'&&req.method==='POST';
+    if (enablePath!==true || verifiedIngress!==true || (!synthetic&&routes.get(req.path)!==req.method)) return hidden();
     const {method,path,headers,rawBody}=req;
     return dispatchPath({method,url:path,headers,rawBody},true);
   };

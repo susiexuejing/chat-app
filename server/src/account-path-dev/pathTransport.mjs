@@ -1,4 +1,5 @@
 import {Buffer} from 'node:buffer';
+import {restrictToSyntheticDevPath} from './syntheticTurn.candidate.mjs';
 
 const HOST = 'dev.douhaoyu.cn';
 const ORIGIN = 'https://' + HOST;
@@ -9,16 +10,18 @@ const unauth = () => result(401,{status:'login-required'});
 const hidden = () => result(404,{status:'not-found'});
 const unavailable = () => result(503,{status:'try-again'});
 
-export function createDevPathTransport({enabled=false, resolveExistingSession, store}={}) {
+export function createDevPathTransport({enabled=false, resolveExistingSession, store, syntheticTurn}={}) {
   if (enabled!==true) return async()=>hidden();
   if (typeof resolveExistingSession!=='function' || typeof store?.listPaths!=='function'
     || typeof store?.editNote!=='function' || typeof store?.unlinkObservation!=='function') throw new TypeError('missing path dependencies');
+  const sendSynthetic=restrictToSyntheticDevPath(syntheticTurn);
   // Only the private listener can pass verifiedIngress. Do not read a header for that flag.
   return async function dispatch({method,url,headers,rawBody}={},verifiedIngress=false) {
     const editing=method==='POST'&&url===BASE+'/note';
     const unlinking=method==='POST'&&url===BASE+'/unlink';
     const reading=method==='GET'&&url===BASE;
-    if (verifiedIngress!==true || headers?.host!==HOST || !(reading||editing||unlinking)) return hidden();
+    const sending=syntheticTurn?.enabled===true&&syntheticTurn.environment==='DEV'&&method==='POST'&&url===BASE+'/rehearse';
+    if (verifiedIngress!==true || headers?.host!==HOST || !(reading||editing||unlinking||sending)) return hidden();
     if ((headers.origin!==undefined&&headers.origin!==ORIGIN)
       || (headers['sec-fetch-site']!==undefined&&!['same-origin','none'].includes(headers['sec-fetch-site']))
       || (method==='POST'&&headers.origin!==ORIGIN)) return result(403,{status:'not-permitted'});
@@ -30,7 +33,7 @@ export function createDevPathTransport({enabled=false, resolveExistingSession, s
         || typeof headers['content-type']!=='string'
         || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(headers['content-type'])) return bad();
       try { input=JSON.parse(rawBody); } catch {return bad();}
-      const keys=unlinking?['id','revision']:['id','revision','note'];
+      const keys=sending?['requestId','text','consent']:unlinking?['id','revision']:['id','revision','note'];
       if (!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==keys.length
         || !keys.every(k=>Object.hasOwn(input,k))) return bad();
     } else if (rawBody!==undefined&&rawBody!=='') return bad();
@@ -39,6 +42,16 @@ export function createDevPathTransport({enabled=false, resolveExistingSession, s
       // and derives digests using the existing private keys. Data methods check active DB owner again.
       const auth=await resolveExistingSession(headers.cookie);
       if (!auth) return unauth();
+      if (sending) {
+        const r=await sendSynthetic(auth,input);
+        if (r.status==='complete') return result(200,r);
+        if (r.status==='not-found') return hidden();
+        if (r.status==='login-required') return unauth();
+        if (r.status==='consent-required') return result(403,{status:'consent-required'});
+        if (r.status==='invalid-request') return bad();
+        if (r.status==='already-attempted'||r.status==='limited') return result(409,{status:r.status});
+        return unavailable();
+      }
       const r=reading?await store.listPaths(auth):
         unlinking?await store.unlinkObservation(auth,input):await store.editNote(auth,input);
       if ((reading&&r.status==='signed-in')||(editing&&r.status==='updated')

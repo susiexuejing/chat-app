@@ -6,10 +6,10 @@ const headers={host:'dev.douhaoyu.cn',origin:'https://dev.douhaoyu.cn','sec-fetc
 const read={method:'GET',url,headers};
 const note={id:'fixture',revision:1,note:'我的理解'};
 const write={method:'POST',url:url+'/note',headers,rawBody:JSON.stringify(note)};
-function harness(out='updated'){
+function harness(out='updated',syntheticTurn){
   const seen=[];
   const auth={browserDigest:'a'.repeat(64),sessionDigest:'b'.repeat(64)};
-  const transport=createDevPathTransport({enabled:true,
+  const transport=createDevPathTransport({enabled:true,syntheticTurn,
     resolveExistingSession(cookie){seen.push(['resolve',cookie]);return cookie===headers.cookie?auth:null;},
     store:{listPaths(value){seen.push(['list',value]);return {status:'signed-in',records:[]};},
       editNote(value,input){seen.push(['edit',value,input]);return {status:out,...(out==='updated'?{revision:2}:{})};},
@@ -70,4 +70,20 @@ test('unlink is a same-origin authenticated action; extra fields cannot change o
   assert.deepEqual(seen.at(-1),['unlink',auth,action]);
   const missing=await harness('not-current').transport(req,true);
   assert.deepEqual([missing.http,missing.body],[409,{status:'not-current'}]);
+});
+
+test('no synthetic send unless separately enabled, exact fixture and server cohort',async()=>{
+  const input={requestId:'9abcef12-a111-4999-8abc-89b123e44411',text:'今天好累。',consent:true};
+  const request={...write,url:url+'/rehearse',rawBody:JSON.stringify(input)};
+  assert.equal((await harness().transport(request,true)).http,404);
+  let allowed=false,sendCount=0;
+  const h=harness('updated',{enabled:true,environment:'DEV',isSyntheticAccount:async()=>allowed,
+    send:async (auth,data)=>{sendCount++;assert.deepEqual(data,input);return {status:'complete',reply:'我在听。'};}});
+  assert.equal((await h.transport(request,true)).http,404);
+  allowed=true;
+  assert.equal((await h.transport({...request,rawBody:JSON.stringify({...input,text:'不是虚构示例'})},true)).http,404);
+  assert.equal((await h.transport(request,false)).http,404);
+  assert.equal(sendCount,0);
+  assert.equal((await h.transport(request,true)).http,200);
+  assert.equal(sendCount,1);
 });
