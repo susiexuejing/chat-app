@@ -119,18 +119,31 @@ async function main() {
         await ctx.route('**/*', route => {
           const req=route.request(), u=new URL(req.url());
           if (u.origin === origin && req.method() === 'GET' &&
-            (u.pathname === '/ceshi/login/' || /^[/]ceshi[/](?:_expo|assets)[/]/.test(u.pathname) || u.pathname === '/ceshi/favicon.ico' || u.pathname === '/ceshi/metadata.json')) return route.continue();
+            (u.pathname === '/demo' || (req.resourceType() !== 'document' && /^[/](?:_expo|assets)[/]/.test(u.pathname)) || u.pathname === '/ceshi/login/' || /^[/]ceshi[/](?:_expo|assets)[/]/.test(u.pathname) || u.pathname === '/ceshi/favicon.ico' || u.pathname === '/ceshi/metadata.json')) return route.continue();
           loginBlocked.push({method:req.method(),path:u.pathname});
           return route.abort();
         });
-        await Promise.all([page.waitForURL(origin+'/ceshi/login/',{timeout:12000}),existingTestId('visual-open-existing-login').click()]);
+        await Promise.all([page.waitForURL(origin+'/ceshi/login/?entry=chat',{timeout:25000}),existingTestId('visual-open-existing-login').click()]);
         await page.getByTestId('quiz-account-phone').waitFor({state:'visible',timeout:12000});
-        await page.getByRole('button',{name:'获取验证码',exact:true}).waitFor({state:'visible',timeout:8000});
+        await page.getByRole('button',{name:'获取验证码',exact:true}).waitFor({state:'visible',timeout:12000});
+        const cancel=page.getByText('返回聊天',{exact:true});
+        await cancel.waitFor({state:'visible',timeout:10000});
+        assert.equal(await page.getByText('返回测试列表',{exact:true}).count(),0);
+        const dim=await page.evaluate(()=>({width:innerWidth,height:innerHeight,scroll:document.documentElement.scrollWidth}));
+        assert.equal(dim.width,width);
+        assert.equal(dim.height,height);
+        assert.ok(dim.scroll<=width,'login overflows horizontally');
         assert.ok(!loginBlocked.some(x=>x.method==='POST'),'page entry attempted a write');
         const name=width+'-7-existing-login.png';
         await page.screenshot({path:path.join(out,name),animations:'disabled'});
         screens.push({id:'7-existing-login',name,width,height});
-        reusedLoginRoute={path:'/ceshi/login/',businessRequestsAllowed:0,smsSent:false};
+        await Promise.all([page.waitForURL(origin+'/demo?preview=chat',{timeout:20000}),cancel.click()]);
+        await existingTestId('chat-input').waitFor({state:'visible',timeout:20000});
+        await page.goto(origin+'/ceshi/login/',{waitUntil:'domcontentloaded',timeout:25000});
+        await page.getByText('返回测试列表',{exact:true}).waitFor({state:'visible',timeout:15000});
+        assert.equal(await page.getByText('返回聊天',{exact:true}).count(),0);
+        assert.ok(!loginBlocked.some(x=>x.method==='POST'),'page transitions attempted a write');
+        reusedLoginRoute={path:'/ceshi/login/?entry=chat',returnedTo:'/demo?preview=chat',originalRoutePreserved:true,businessRequestsAllowed:0,smsSent:false};
       }
       report.push({sha,width,height,screens,outsideStaticRequests:0,reusedLoginRoute});
       await ctx.close();
