@@ -121,8 +121,140 @@ async function verify(browser, width, height) {
     await backToChat();
   }
 }
+async function verifyAccountPath(browser) {
+  // Use the exported app with a hermetic DEV origin and stub only the server replies.
+  // External access and any SMS/calls to the real app are forbidden in this test.
+  const origin='https://dev.douhaoyu.cn';
+  const endpoint='/ceshi/api/auth/v1/chat-path';
+  const row={id:'6af5b861-5ace-4ba5-90aa-c19454a4ca04',createdAt:'2026-12-11T10:45:00.000Z',
+    revision:1,unlinked:false,note:'',summary:{event:'会上发言后，没有收到回应。',response:'我先想是不是自己说错了。',followThrough:null}};
+  let denied=false, conflict=true, created=false, failWrite=false;
+  const calls=[],unexpected=[];
+  const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
+  const read=async()=>{
+    await page.getByTestId('nav-me').click();
+    await page.getByTestId('mode-open').click();
+    await page.getByTestId('account-qa-load').click();
+  };
+  try {
+    await page.route('**/*',async route=>{
+      const req=route.request(), u=new URL(req.url());
+      if(u.origin!==origin) {
+        if(u.origin===local&&req.method()==='GET') return route.continue();
+        unexpected.push(u.origin);return route.abort();
+      }
+      if(u.pathname===endpoint||u.pathname===endpoint+'/note'||u.pathname===endpoint+'/unlink'||u.pathname===endpoint+'/rehearse'){
+        calls.push([req.method(),u.pathname,req.method()==='POST'?req.postDataJSON():null]);
+        if(denied) return route.fulfill({status:401,json:{status:'login-required'}});
+        if(u.pathname===endpoint) return route.fulfill({json:{status:'signed-in',records:created?[row]:[]}});
+        if(u.pathname===endpoint+'/rehearse'){
+          assert.equal(created,false);
+          assert.equal(req.method(),'POST');
+          const input=req.postDataJSON();
+          assert.equal(input.text,PATH_REHEARSAL[1]);
+          assert.equal(input.consent,true);
+          assert.match(input.requestId,/^[a-f0-9-]{36}$/);
+          created=!failWrite;
+          return route.fulfill({json:{status:'complete',reply:'这是测试回复。',requestId:input.requestId,hint:null,...(failWrite?{pathStatus:'not-saved'}:{})}});
+        }
+        if(u.pathname===endpoint+'/note'){
+          if(conflict){conflict=false;return route.fulfill({status:409,json:{status:'not-current'}});}
+          row.note=req.postDataJSON().note; row.revision++;
+          return route.fulfill({json:{status:'updated',revision:row.revision}});
+        }
+        row.unlinked=true;row.revision++;
+        return route.fulfill({json:{status:'unlinked',revision:row.revision}});
+      }
+      if(req.method()!=='GET'||u.pathname.startsWith('/api')||u.pathname.startsWith('/ceshi')) {
+        unexpected.push(u.pathname);return route.abort();
+      }
+      const response=await route.fetch({url:local+u.pathname+u.search});
+      return route.fulfill({response});
+    });
+    await page.goto(origin+'/demo?rehearsal=account-path');
+    await page.getByTestId('nav-me').click();
+    await page.getByTestId('mode-open').click();
+    await page.getByTestId('account-qa-load').waitFor();
+    assert.deepEqual(calls,[]);
+    await page.getByTestId('account-qa-load').click();
+    await page.getByText('还没有关联的路径记录。',{exact:true}).waitFor();
+    assert.equal(calls.length,1);
+    await page.getByTestId('account-qa-patterns-back').click();
+    await page.getByTestId('nav-chat').click();
+    await page.getByTestId('account-qa-chat-fixture').click();
+    await page.getByTestId('chat-send').click();
+    await page.getByText('这是测试回复。',{exact:true}).waitFor();
+    assert.equal(calls.filter(call=>call[1]===endpoint+'/rehearse').length,1);
+    await read();
+    await page.getByTestId('account-qa-mode-open').click();
+    await page.getByTestId('account-qa-mode-detail').waitFor();
+    assert.equal(await page.getByTestId('account-qa-path-entry').count(),1);
+    await page.getByTestId('account-qa-path-entry').click();
+    await page.getByTestId('account-qa-record-'+row.id).waitFor();
+    denied=true;
+    await page.reload();
+    await read();
+    await page.getByText(/请先用现有的手机号登录入口/).waitFor();
+    denied=false;
+    await page.reload();
+    calls.length=0;
+    await read();
+    await page.getByTestId('account-qa-mode-open').click();
+    await page.getByTestId('account-qa-mode-detail').waitFor();
+    await page.getByTestId('account-qa-path-entry').click();
+    await page.getByTestId('account-qa-record-'+row.id).waitFor();
+    await page.getByText(row.summary.response,{exact:true}).waitFor();
+    await page.getByTestId('account-qa-edit').click();
+    await page.getByTestId('account-qa-note').fill('下次我想先问一句。');
+    await page.getByTestId('account-qa-note-save').click();
+    await page.getByText('记录有更新，未覆盖。请返回路径列表重新读取。',{exact:true}).waitFor();
+    assert.equal(await page.getByTestId('account-qa-note').inputValue(),'下次我想先问一句。');
+    assert.equal(calls.length,2);
+    await page.getByTestId('account-qa-path-back').click();
+    await page.getByTestId('account-qa-mode-back').click();
+    await page.getByTestId('account-qa-load').click();
+    await page.getByTestId('account-qa-mode-open').click();
+    await page.getByTestId('account-qa-mode-detail').waitFor();
+    await page.getByTestId('account-qa-path-entry').click();
+    await page.getByTestId('account-qa-edit').click();
+    await page.getByTestId('account-qa-note').fill('下次我想先问一句。');
+    await page.getByTestId('account-qa-note-save').click();
+    await page.getByText('已保存你的理解。',{exact:true}).waitFor();
+    await page.getByTestId('account-qa-unlink').click();
+    assert.equal(calls.length,4);
+    await page.getByTestId('account-qa-unlink-confirm').click();
+    await page.getByText('已取消关联，原记录仍保留。',{exact:true}).waitFor();
+    assert.equal(calls.length,5);
+    assert.deepEqual(calls[4],['POST',endpoint+'/unlink',{id:row.id,revision:2}]);
+    await page.reload();
+    await read();
+    assert.equal(await page.getByTestId('account-qa-mode-open').count(),0);
+    await page.getByTestId('account-qa-unlinked-entry').click();
+    await page.getByText(row.note,{exact:true}).waitFor();
+    await page.getByText('已取消关联，记录仍保留。',{exact:true}).waitFor();
+    denied=true;
+    await page.reload();
+    await read();
+    await page.getByText(/请先用现有的手机号登录入口/).waitFor();
+    assert.equal(await page.getByTestId('account-qa-path-entry').count(),0);
+    denied=false; created=false; failWrite=true; calls.length=0;
+    await page.reload();
+    await page.getByTestId('account-qa-chat-fixture').click();
+    await page.getByTestId('chat-send').click();
+    await page.getByText('这是测试回复。',{exact:true}).waitFor();
+    await page.getByText('回复已收到，这次路径记录未能确认保存。',{exact:true}).waitFor();
+    assert.equal(await page.getByTestId('pattern-similarity-hint').count(),0);
+    assert.equal(await page.getByTestId('chat-send').isDisabled(),true);
+    await read();
+    await page.getByText('还没有关联的路径记录。',{exact:true}).waitFor();
+    assert.equal(calls.filter(call=>call[1]===endpoint+'/rehearse').length,1);
+    assert.deepEqual(unexpected,[]);
+    console.log('EF399_BROWSER_ACCOUNT_CONTRACT_PASS simulated sign-in; new path readback and write-not-confirmed');
+  } finally {await page.close();}
+}
 (async()=>{
   const browser=await chromium.launch();
-  try { for (const [w,h] of [[390,844],[360,800]]) await verify(browser,w,h); }
+  try { for (const [w,h] of [[390,844],[360,800]]) await verify(browser,w,h); await verifyAccountPath(browser); }
   finally { await browser.close(); }
 })().catch(e=>{console.error(e); process.exitCode=1;});
+

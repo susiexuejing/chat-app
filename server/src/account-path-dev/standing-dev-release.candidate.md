@@ -1,0 +1,23 @@
+# EF-399 standing DEV account readiness (candidate only)
+
+The normal DEV chat deploy does not publish the standing account service or migrate its database. The actual DEV baseline on 2026-12-11: existing report and kindness-result return 401 to signed-out users; account chat-path returns 404. The four EF-399 tables are not installed. Do not replace the existing account runtime with a historical PR build. Keep this separate from the already-verified, one-shot Bailian chat rehearsal.
+
+1. Use the running DEV account runtime and listener as the source for the integration review (observed Git blob IDs: runtime b44b3bbd9e833aad614ad06488e29f03fe4b8e0f, listener 315f46c54332891a366dd6dd6d7004ff6ba4294c). If they differ, re-review the integration. Connect the adapter only at the current listener dispatch with the existing private session resolver and database connection. Preserve the established SMS, quiz dispatch, Unix listener, and error handling. Leave the synthetic model-send option absent and leave the new route off initially.
+2. Validate apply and revoke in a disposable Unix-only PostgreSQL fixture. For a separately approved standing DEV release, check the four new tables are absent in the exact DEV database over the Unix socket before applying the schema and its narrower grant companion. Do not enroll any identity or enable the route in either SQL step. Keep the exact previous artifact and routing config for restoration.
+3. Verify the existing signed-out results remain 401 and the new route is off by default. After reviewing the mounted, same-origin route, a designated operator may explicitly enroll one dedicated DEV fixture account with a short expiry and add its opt-in row. The runtime cannot enroll accounts. Do not use or log personal phone numbers, messages, session tokens, or report content in evidence.
+4. Browser acceptance on actual DEV: eligible fixture sign-in, explicit save, return after logout/re-login, edit, unlink without reattachment; verify a signed-out or noneligible browser gets no records. Recheck the existing questionnaire/login/report routes. Report fixture versus real API/phone outcomes separately. The checklist is not itself evidence of a deployment or sign-off.
+
+If a gate fails, disable the new route first, restore the previously pinned account artifact, and recheck legacy 401s and chat-path 404. Then reverse only new grants via the revoke companion. Keep the new tables for review rather than deleting data; no session or quiz database grants change.
+
+## Verified edge reuse and exact change boundary
+
+The running standing DEV edge was inspected read-only at 06:55 Beijing, December 12. Its observed configuration blob is `cafcee6a35017ad3e763917c95bd60bcbdefa781`. The existing same-origin `/ceshi/api/auth/v1/` prefix already forwards the route to the account Unix listener without replacing the URI. The old reports returned 401 and chat-path returned 404 with no cookies both through the private edge and on public DEV. No Nginx or domain change is proposed. If this fingerprint or behavior changes, check the deployment target again rather than widen a proxy rule.
+
+| Release evidence | What is and is not proven |
+| --- | --- |
+| Current draft browser and disposable PG | Empty → one mock save → same ID after simulated reconnect, unconfirmed-write UI, protected write and grant/revoke QA. This is not online authentication or a provider request. |
+| Pinned standing listener source copy | Existing quiz behavior and default-off path behavior verified through a private Unix listener. This is not a running-service update. |
+| Next reviewed DEV release | Stage only the fixed-shape listener/runtime changes and candidate artifacts; leave account-path off initially, preserve current edge and existing quiz release. Record exact artifact/version, database identity, and old read statuses. |
+| Separate sending rehearsal | Sender is not mounted by the current overlay. Adding it requires an exact fixture-only POST, affirmative consent, current fixture/account authorization, and an expiring request budget that survives process restart. The prior one-shot CLI and anonymous reply are not this authorization or a durable budget. Do not substitute mocked generation for a live outcome. |
+
+When the reviewed online test runs, start with no copy of the fixed episode in the dedicated account. Use the existing chat composer once and compare the exact ID found in My → My modes → Mode detail → Path record after true logout and re-login. Treat a reply without a confirmed saved record as a partial result. Do not use a personal account or rerun the standalone model call to evidence a path save.

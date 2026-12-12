@@ -1,0 +1,87 @@
+import {Buffer} from 'node:buffer';
+import {restrictToSyntheticDevPath} from './syntheticTurn.candidate.mjs';
+
+const HOST = 'dev.douhaoyu.cn';
+const ORIGIN = 'https://' + HOST;
+const BASE = '/ceshi/api/auth/v1/chat-path';
+const result = (http, body) => ({http,headers:{'Cache-Control':'no-store','Content-Type':'application/json; charset=utf-8'},body});
+const bad = () => result(400,{status:'invalid-request'});
+const unauth = () => result(401,{status:'login-required'});
+const hidden = () => result(404,{status:'not-found'});
+const unavailable = () => result(503,{status:'try-again'});
+
+// Leave headroom under the standing Unix listener's 8192-byte response cap.
+// Return a whole newest-first prefix; never cut a note, JSON object, or stored row.
+function pathReadBody(records) {
+  if(!Array.isArray(records)||records.length>25)return null;
+  const shown=[];
+  for (const row of records) {
+    if(Buffer.byteLength(JSON.stringify({status:'signed-in',records:[...shown,row],partial:true}))>7900)break;
+    shown.push(row);
+  }
+  if(records.length&&!shown.length)return null;
+  return {status:'signed-in',records:shown,...(shown.length<records.length?{partial:true}:{})};
+}
+
+export function createDevPathTransport({enabled=false, resolveExistingSession, authorizeFixtureAccount, store, syntheticTurn}={}) {
+  if (enabled!==true) return async()=>hidden();
+  if (typeof resolveExistingSession!=='function' || typeof authorizeFixtureAccount!=='function'
+    || typeof store?.listPaths!=='function'
+    || typeof store?.editNote!=='function' || typeof store?.unlinkObservation!=='function') throw new TypeError('missing path dependencies');
+  const sendSynthetic=restrictToSyntheticDevPath(syntheticTurn);
+  // Only the private listener can pass verifiedIngress. Do not read a header for that flag.
+  return async function dispatch({method,url,headers,rawBody}={},verifiedIngress=false) {
+    const editing=method==='POST'&&url===BASE+'/note';
+    const unlinking=method==='POST'&&url===BASE+'/unlink';
+    const reading=method==='GET'&&url===BASE;
+    const sending=syntheticTurn?.enabled===true&&syntheticTurn.environment==='DEV'&&method==='POST'&&url===BASE+'/rehearse';
+    if (verifiedIngress!==true || headers?.host!==HOST || !(reading||editing||unlinking||sending)) return hidden();
+    if ((headers.origin!==undefined&&headers.origin!==ORIGIN)
+      || (headers['sec-fetch-site']!==undefined&&!['same-origin','none'].includes(headers['sec-fetch-site']))
+      || (method==='POST'&&headers.origin!==ORIGIN)) return result(403,{status:'not-permitted'});
+    if (headers.cookie===undefined) return unauth();
+    if (typeof headers.cookie!=='string' || Buffer.byteLength(headers.cookie)>8192) return bad();
+    let input;
+    if (method==='POST') {
+      if (typeof rawBody!=='string'||Buffer.byteLength(rawBody)>4096
+        || typeof headers['content-type']!=='string'
+        || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(headers['content-type'])) return bad();
+      try { input=JSON.parse(rawBody); } catch {return bad();}
+      const keys=sending?['requestId','text','consent']:unlinking?['id','revision']:['id','revision','note'];
+      if (!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==keys.length
+        || !keys.every(k=>Object.hasOwn(input,k))) return bad();
+    } else if (rawBody!==undefined&&rawBody!=='') return bad();
+    try {
+      // This adapter is injected by the standing account listener: it rejects duplicate cookies
+      // and derives digests using the existing private keys. Data methods check active DB owner again.
+      const auth=await resolveExistingSession(headers.cookie);
+      if (!auth) return unauth();
+      // DEV rehearsal is fixture-only for reads and edits as well as creation.
+      // The gate receives only server-resolved auth, not client claims.
+      try {
+        if (await authorizeFixtureAccount(auth)!==true) return hidden();
+      } catch { return hidden(); }
+      if (sending) {
+        const r=await sendSynthetic(auth,input);
+        if (r.status==='complete') return result(200,r);
+        if (r.status==='not-found') return hidden();
+        if (r.status==='login-required') return unauth();
+        if (r.status==='consent-required') return result(403,{status:'consent-required'});
+        if (r.status==='invalid-request') return bad();
+        if (r.status==='already-attempted'||r.status==='limited') return result(409,{status:r.status});
+        return unavailable();
+      }
+      const r=reading?await store.listPaths(auth):
+        unlinking?await store.unlinkObservation(auth,input):await store.editNote(auth,input);
+      if(reading&&r.status==='signed-in') {
+        const safeBody=pathReadBody(r.records);
+        return safeBody?result(200,safeBody):unavailable();
+      }
+      if ((editing&&r.status==='updated')||(unlinking&&r.status==='unlinked')) return result(200,r);
+      if (r.status==='login-required') return unauth();
+      if (r.status==='invalid-request') return bad();
+      if (r.status==='not-current') return result(409,{status:'not-current'});
+      return unavailable();
+    } catch {return unavailable();}
+  };
+}
