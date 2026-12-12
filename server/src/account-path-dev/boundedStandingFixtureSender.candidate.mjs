@@ -17,5 +17,11 @@ export function createBoundedStandingFixtureSender({
   const reserve=createStandingFixtureReservation({enabled,environment,readArmedWindow,resolveEligibleFixture,claim,now});
   const generate=createSyntheticModelGenerator({enabled,environment,complete});
   const send=createDevAccountTurn({enabled,reserve,generate,store,onUsage,compare:async()=>null});
-  return (verified,request,signal)=>request?.text===BAILIAN_DEV_FIXTURE?send(verified,request,signal):{status:'not-found'};
+  return (verified,request,signal)=>{
+    if(request?.text!==BAILIAN_DEV_FIXTURE)return {status:'not-found'};
+    // The standing edge closes a silent request at 9 s. Keep the whole
+    // fixture turn below that without changing the existing edge or other flows.
+    const deadline=AbortSignal.timeout(7000);
+    return send(verified,request,signal?AbortSignal.any([signal,deadline]):deadline);
+  };
 }

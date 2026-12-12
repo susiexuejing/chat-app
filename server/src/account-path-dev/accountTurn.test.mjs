@@ -91,3 +91,15 @@ test('confirmed continuation updates one record, does not create a new event or 
   assert.equal((await b.send(auth,request)).hint,null);
   assert.deepEqual(updates,[[auth,{requestId,id:priorId,revision:2,summary:{...summary,followThrough:'asked-about-ownership'}}]]);
 });
+
+test('an expired fixture turn never starts a path write after model completion',async()=>{
+  const controller=new AbortController();
+  const {send,calls}=make({reserve:async(_auth,_id,signal)=>{
+    assert.equal(signal,controller.signal);return 'admitted';
+  },generate:async(_text,signal)=>{
+    assert.equal(signal,controller.signal);controller.abort();
+    return {reply:'回应。',observation:{patternKey:FIRST_PATTERN,summary,evidence,relation:'same-cue'}};
+  }});
+  assert.deepEqual(await send(auth,request,controller.signal),{status:'cancelled'});
+  assert.deepEqual(calls,[]);
+});

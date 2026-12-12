@@ -19,10 +19,10 @@ export const standingModulePins=Object.freeze({
 export const fixtureSenderModulePins=Object.freeze({
   "standingFixtureSenderForRuntime.candidate.mjs": "313adfe81a8528d24a22f78d36ad43627a582c29",
   "configuredStandingFixtureSender.candidate.mjs": "58ac1c3949191c884845ac780a75c6f9d1fc7b0c",
-  "boundedStandingFixtureSender.candidate.mjs": "31097357ab959a4d09e4349b36acb2209377cd8c",
+  "boundedStandingFixtureSender.candidate.mjs": "1f4a9d12c0f6f830a8b657d23c360020f23ea6d3",
   "bailianDevCompletion.candidate.mjs": "fd1b4ed040e82dba739338c02ab6a661e6514b1e",
-  "accountTurn.mjs": "b47ac9f69287329e013f853b22f607850a8ae1a3",
-  "standingFixtureReservation.candidate.mjs": "98b26bbfe113188d364b145bfbb43582047ad7b9",
+  "accountTurn.mjs": "b1d40620de9e1e61b13fa5e2065a2454ee66aa77",
+  "standingFixtureReservation.candidate.mjs": "31a0e3dfbf40877e9ac92b727c822b07c0c5ba26",
   "syntheticModelGenerator.candidate.mjs": "c48a32ea6be11e3461d679e597ffde2dd4a25fe9"
 });
 const here=fileURLToPath(new URL('.',import.meta.url));

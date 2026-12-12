@@ -30,7 +30,7 @@ export function createDevAccountTurn({enabled=false,reserve,generate,compare,res
     if (!text||!isUuid(requestId)) return {status:'invalid-request'};
     if (signal?.aborted) return {status:'cancelled'};
     let decision;
-    try { decision=await reserve(verifiedSession,requestId); } catch { return {status:'try-again'}; }
+    try { decision=await reserve(verifiedSession,requestId,signal); } catch { return {status:'try-again'}; }
     if (decision!=='admitted') return {status:['login-required','limited','already-attempted'].includes(decision)?decision:'try-again'};
     if (signal?.aborted) return {status:'cancelled'};
     let response;

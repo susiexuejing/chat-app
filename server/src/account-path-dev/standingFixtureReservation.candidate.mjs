@@ -59,16 +59,16 @@ export function createStandingFixtureReservation({
   if(enabled!==true||environment!=='DEV')return async()=> 'limited';
   if(![readArmedWindow,resolveEligibleFixture,claim,now].every(x=>typeof x==='function'))
     throw new TypeError('missing standing fixture reservation dependencies');
-  return async function reserve(auth,requestId) {
+  return async function reserve(auth,requestId,signal) {
     if(!auth)return 'login-required';
-    if(!validId(requestId))return 'limited';
+    if(!validId(requestId)||signal?.aborted)return 'limited';
     try {
       const window=await readArmedWindow();
       const fixture=await resolveEligibleFixture(auth);
       if(!validId(window?.id)||!validId(window?.fixtureId)||fixture?.id!==window.fixtureId||fixture.optedIn!==true)
         return 'limited';
       const clock=now();
-      if(!Number.isSafeInteger(clock)||!Number.isSafeInteger(window.until)||window.until<=clock||window.until-clock>maxWindowMs)
+      if(signal?.aborted||!Number.isSafeInteger(clock)||!Number.isSafeInteger(window.until)||window.until<=clock||window.until-clock>maxWindowMs)
         return 'limited';
       // No await after the last clock check before this synchronous exclusive create.
       const status=claim(window.id);

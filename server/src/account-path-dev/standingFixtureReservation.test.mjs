@@ -72,3 +72,12 @@ test('armed window is strict, operator-owned and never follows a symlink',()=>{
     assert.equal(read(),null);
   }finally{rmSync(root,{recursive:true,force:true});}
 });
+
+test('a cancelled lookup leaves the one-shot window unconsumed',async()=>{
+  const controller=new AbortController();
+  const reserve=createStandingFixtureReservation({enabled:true,environment:'DEV',now:()=>1000,
+    readArmedWindow:()=>({id:windowId,fixtureId,until:2000}),
+    resolveEligibleFixture:async()=>{controller.abort();return {id:fixtureId,optedIn:true};},
+    claim:()=>assert.fail('abort must not consume a receipt')});
+  assert.equal(await reserve({},requestId,controller.signal),'limited');
+});
