@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {lstat,mkdir,readFile,writeFile,realpath} from 'node:fs/promises';
 import {dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {tmpdir} from 'node:os';
 
 const pins={
   'src/quiz-public/runtime.mjs':'b44b3bbd9e833aad614ad06488e29f03fe4b8e0f',
@@ -18,7 +19,7 @@ function exactlyOnce(s,before,after){
 }
 const encloses=(a,b)=>{const r=relative(a,b);return !r||(!isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+sep));};
 
-export function patchStandingAccountSource(path,s) {
+export function patchStandingAccountSource(path,s,{withFixtureSender=false}={}) {
   if(path==='qa/ef394-pnvs-offline/quiz-http-offline.mjs'){
     const anchor='export function createDevAccountTransport(options) {';
     return exactlyOnce(s,anchor,`export function readDevAccountCredentials(header) {
@@ -41,12 +42,14 @@ ${anchor}`);
   if(path==='src/quiz-public/unix-http.mjs'){
     const anchor="const bounded=12288,";
     return exactlyOnce(s,anchor,`for (const key of ['GET chat-path','POST chat-path/note','POST chat-path/unlink']) route.add(key);
+${withFixtureSender?"route.add('POST chat-path/rehearse');":""}
 ${anchor}`);
   }
   if(path==='src/quiz-public/runtime.mjs'){
     const importAnchor="import {createDevAccountTransport} from '../../qa/ef394-pnvs-offline/quiz-http-offline.mjs';";
     s=exactlyOnce(s,importAnchor,`import {createDevAccountTransport,readDevAccountCredentials} from '../../qa/ef394-pnvs-offline/quiz-http-offline.mjs';
-import {composeStandingDevPath} from '../account-path-dev/composeStandingDevPath.candidate.mjs';`);
+import {composeStandingDevPath} from '../account-path-dev/composeStandingDevPath.candidate.mjs';
+${withFixtureSender?"import {createStandingFixtureSenderForRuntime} from '../account-path-dev/standingFixtureSenderForRuntime.candidate.mjs';":""}`);
     const a='    const service=createOfflineQuizAccount({storage,db,preflight,provider,score:';
     s=exactlyOnce(s,a,'    let resolvePathCredentials;\n'+a);
     const b='      sessionTtlSeconds:900});';
@@ -55,7 +58,8 @@ import {composeStandingDevPath} from '../account-path-dev/composeStandingDevPath
     return exactlyOnce(s,c,`    let accountDispatch=dispatch;
     if (standing && env.EF399_DEV_ACCOUNT_PATH==='1' && typeof resolvePathCredentials==='function') {
       try {
-        accountDispatch=await composeStandingDevPath({enabled:true,environment:'DEV',db,dispatchQuiz:dispatch,
+        ${withFixtureSender?"const sendSyntheticTurn=await createStandingFixtureSenderForRuntime({standing,env,db}).catch(()=>undefined);":""}
+        accountDispatch=await composeStandingDevPath({enabled:true,environment:'DEV',db,dispatchQuiz:dispatch,${withFixtureSender?"sendSyntheticTurn,":""}
           resolveExistingSession: raw=>resolvePathCredentials(readDevAccountCredentials(raw)??{})});
       } catch { /* path stays closed and legacy account dispatch stays available */ }
     }
@@ -65,17 +69,20 @@ import {composeStandingDevPath} from '../account-path-dev/composeStandingDevPath
   throw new Error('EF-399: unexpected input path');
 }
 
-export async function buildStandingDevOverlay(source,output) {
+export async function buildStandingDevOverlay(source,output,{withFixtureSender=false}={}) {
   const src=await realpath(source), target=resolve(output);
   const parent=await realpath(dirname(target));
   if(parent!==dirname(target)||encloses(src,target)||encloses(target,src)) throw new Error('EF-399: require a distinct output directory');
+  if(withFixtureSender&&(dirname(parent)!==await realpath(tmpdir())||
+    !/\/ef399-overlay-qa\.[A-Za-z0-9]{6,12}$/.test(parent)||target!==join(parent,'overlay')))
+    throw new Error('EF-399: require a private isolated sender overlay directory');
   const overlay=[];
   for(const [path,expected] of Object.entries(pins)){
     const file=join(src,path), stat=await lstat(file);
     if(!stat.isFile()||await realpath(file)!==file||stat.size>96*1024) throw new Error('EF-399: invalid source');
     const raw=await readFile(file);
     if(gitBlob(raw)!==expected) throw new Error('EF-399: pinned source mismatch '+path);
-    overlay.push([path,patchStandingAccountSource(path,raw.toString('utf8'))]);
+    overlay.push([path,patchStandingAccountSource(path,raw.toString('utf8'),{withFixtureSender})]);
   }
   await mkdir(target,{mode:0o700});
   for(const [path,content] of overlay){
@@ -87,6 +94,7 @@ export async function buildStandingDevOverlay(source,output) {
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
   const [source,out,...rest]=process.argv.slice(2);
-  if(!source||!out||rest.length) throw new Error('EF-399: specify exact source and a new overlay directory');
-  for(const row of await buildStandingDevOverlay(source,out)) console.log(row.sha256,row.path);
+  if(!source||!out||rest.length>1||(rest.length===1&&rest[0]!=='--with-fixture-sender'))
+    throw new Error('EF-399: specify exact source and a new overlay directory');
+  for(const row of await buildStandingDevOverlay(source,out,{withFixtureSender:rest.length===1})) console.log(row.sha256,row.path);
 }

@@ -16,10 +16,19 @@ export const standingModulePins=Object.freeze({
   "fixtureAdmission.candidate.mjs": "6ddbd23d599aa63b92c219f5bc7f7711db1f8166",
   "pathStore.mjs": "6b6b2ac2ca117202e0ab41c41cdc27109904e634"
 });
+export const fixtureSenderModulePins=Object.freeze({
+  "standingFixtureSenderForRuntime.candidate.mjs": "313adfe81a8528d24a22f78d36ad43627a582c29",
+  "configuredStandingFixtureSender.candidate.mjs": "58ac1c3949191c884845ac780a75c6f9d1fc7b0c",
+  "boundedStandingFixtureSender.candidate.mjs": "31097357ab959a4d09e4349b36acb2209377cd8c",
+  "bailianDevCompletion.candidate.mjs": "fd1b4ed040e82dba739338c02ab6a661e6514b1e",
+  "accountTurn.mjs": "b47ac9f69287329e013f853b22f607850a8ae1a3",
+  "standingFixtureReservation.candidate.mjs": "98b26bbfe113188d364b145bfbb43582047ad7b9",
+  "syntheticModelGenerator.candidate.mjs": "c48a32ea6be11e3461d679e597ffde2dd4a25fe9"
+});
 const here=fileURLToPath(new URL('.',import.meta.url));
 const gitBlob=raw=>createHash('sha1').update('blob '+raw.length+'\0').update(raw).digest('hex');
 
-export async function addPinnedStandingModules(overlay,source=here) {
+export async function addPinnedStandingModules(overlay,source=here,{withFixtureSender=false}={}) {
   const root=resolve(overlay), src=resolve(source);
   if(dirname(dirname(root))!==await realpath(tmpdir())||basename(root)!=='overlay'||
     !/^ef399-overlay-qa\.[A-Za-z0-9]{6,12}$/.test(basename(dirname(root))))throw new Error('invalid isolated staging directory');
@@ -28,7 +37,8 @@ export async function addPinnedStandingModules(overlay,source=here) {
   if(await realpath(parent)!==parent||(await lstat(parent)).isDirectory()!==true)throw new Error('invalid staged source root');
   const target=join(parent,'account-path-dev');
   const files=[];
-  for(const [name,sha] of Object.entries(standingModulePins)){
+  const pins=withFixtureSender?{...standingModulePins,...fixtureSenderModulePins}:standingModulePins;
+  for(const [name,sha] of Object.entries(pins)){
     const file=join(src,name), stat=await lstat(file);
     if(!stat.isFile()||stat.size>96*1024||await realpath(file)!==file)throw new Error('invalid candidate module');
     const bytes=await readFile(file);
