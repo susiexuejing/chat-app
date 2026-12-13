@@ -1,0 +1,24 @@
+[Unit]
+Description=EmotionFlow production quiz account and report service
+BindsTo=ef-ceshi-production.socket
+After=ef-ceshi-production.socket
+
+[Service]
+Type=exec
+User=ef_quiz_prod_runtime
+Group=ef_quiz_prod_runtime
+SupplementaryGroups=ef-ceshi-prod-edge
+WorkingDirectory=/opt/ef-ceshi-production/current
+ExecStart=/opt/ef-ceshi-production/node24/bin/node /opt/ef-ceshi-production/current/server/src/quiz-production/supervisor.candidate.mjs
+EnvironmentFile=-/etc/ef-ceshi-production/activation.env
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+UMask=0077
+LimitCORE=0
+TimeoutStopSec=15s
+Restart=no
