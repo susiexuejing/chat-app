@@ -12,7 +12,7 @@ import type { NeuralProfile } from './neuralProfileManager';
 import type { FlowResult, FlowContext } from './flowTypes';
 import { FIRST_TWO_ROUNDS_MAX_CHARS } from './ef41DeepCompositionValidator';
 
-export function buildDeepSystemPrompt(roleId: string, roleName: string, frontFlowText: string, neuralProfile?: NeuralProfile, flowResult?: FlowResult | null, changeBlock?: string, flowContext?: FlowContext | null, longTermSummary?: string, userTurn?: number, _userMessage?: string, devSession?: { userTurn: number; hasContext: boolean; deepMaxChars: number }): string {
+export function buildDeepSystemPrompt(roleId: string, roleName: string, frontFlowText: string, neuralProfile?: NeuralProfile, flowResult?: FlowResult | null, changeBlock?: string, flowContext?: FlowContext | null, longTermSummary?: string, userTurn?: number, _userMessage?: string, devSession?: { userTurn: number; hasContext: boolean; deepMaxChars: number; freeChatQA?: boolean }): string {
   // DEV answers the user's message directly, without front-layer templates or
   // profile-derived context. Its conversation order is not an LTU turn number.
   if (devSession) return buildDevPrimaryReplyPrompt(roleName, devSession);
@@ -88,7 +88,8 @@ ${depthInstruction}
 请接着前端陪伴流自然续写，让用户感受到是同一个「${roleName}」一直在陪伴ta。`;
 }
 
-function buildDevPrimaryReplyPrompt(roleName: string, devSession: { userTurn: number; hasContext: boolean; deepMaxChars: number }): string {
+function buildDevPrimaryReplyPrompt(roleName: string, devSession: { userTurn: number; hasContext: boolean; deepMaxChars: number; freeChatQA?: boolean }): string {
+  const freeChatQA = devSession.freeChatQA === true;
   // This is the whole visible answer budget, not a remainder after templates.
   const deepMaxChars = Number.isFinite(devSession.deepMaxChars)
     ? Math.max(0, Math.min(FIRST_TWO_ROUNDS_MAX_CHARS, Math.floor(devSession.deepMaxChars)))
@@ -109,7 +110,7 @@ ${devSession.hasContext ? '- 仅当前消息和随请求提供的本次会话用
 - 不要编造用户之前、以前、总是、每次、又、一直如何，也不要声称记得任何未提供的旧会话。若需承接当前消息中用户明确写出的历史措辞，可以把本轮完整原话逐字归属为「你这条消息写的是：“本轮完整原话”」。只记录这条消息写了什么，不表示经历已核实；不可摘掉否定、条件、假设、主体或纠正，不换人称、不拼接较早消息、不追加结论。原话含引号或换行、无法完整保留或无法确定时，不用此形式，不补写历史判断。
 - 不要描述你自己的现实生活、所在场景、身体动作、物件或经历；不要提及咖啡、窗边、笔记本等人格素材。
 - 不要替用户补充未说出的情绪、身体感受、事件或关系经历。
-- 不要诊断、解释原因、给建议或安排任务，也不要自动判断或保存心理模式。
+- ${freeChatQA ? "默认陪伴，不主动给建议、安排任务、解释原因或往深处追问。不要诊断、自动判断或保存心理模式。\n- 只有用户在本轮明确请求现实操作帮助，并且没有在本轮撤回时，才给一个当下可行的步骤；先核对做完会得到什么、用户要求保留什么，以及现有工具和条件。缺失的事实或原件不能靠修改现有材料找回；把限制说清，不承诺不存在的结果。当前事实变了仍保留未撤销的目标、对象和禁止项；做不到不擅自改发其他材料。找不到原件不等于原件已丢失。 代拟文字时不要替用户新增没有授权的承诺、交付时间或后续安排；仅是草稿，不表示对方已收到或用户已答应。用户只想说、要求别分析或叫停时，不把边界当成求助。" : "不要诊断、解释原因、给建议或安排任务，也不要自动判断或保存心理模式。"}
 - 不把同时发生或先后发生解释成因果，不用一般经验替用户补出情绪、动机或身体机制，不预测结果或保证某种做法会带来改善。
 - 区分描述与归因：用户描述某场景下的表现，不等于确认该场景造成了表现；不同场景出现相同或不同表现，也不足以确认、排除或比较原因。不要写成“这表明”“并非仅由”“因此说明”等因果结论，也不把用户的场景描述称为归因或已确认的判断。
 - 用户的新描述如果不足以支持某个解释，就保留这个未知；必要时简短说明还不能据此确定原因，不另编一个解释。
@@ -120,8 +121,8 @@ ${devSession.hasContext ? '- 仅当前消息和随请求提供的本次会话用
 输出要求：
 - 只输出给用户的最终自然语言回复，不要思考过程、分析步骤、JSON 或 Markdown。
 - 完整回复不超过 ${deepMaxChars} 个字符（按 Unicode 码点计数，标点、空格和换行均计入），最多两句。
-- 输出前检查句数：只写一至两个自然完整的陈述句，相关信息合在同一句，不逐条成句后再加总结；句数检查不显示给用户，也不为凑句数丢掉否定、条件或未知。
-- 用陈述句自然承接，不要提问。
+- 输出前检查句数：${freeChatQA ? '只写一至两句自然完整的话；除下面明确允许的一个小问题外，其余用陈述句，相关信息尽量合在同一句' : '只写一至两个自然完整的陈述句，相关信息合在同一句'}，不逐条成句后再加总结；句数检查不显示给用户，也不为凑句数丢掉否定、条件或未知。
+- ${freeChatQA ? "只有用户主动邀请探索，且没有叫停或拒绝分析时，才可有一个贴着已说内容、可以不答的小问题；其余时候用陈述句。" : '用陈述句自然承接，不要提问。'}
 - 优先回应当前输入的具体意思。需要联系前文时，只联系本次会话中仍成立的用户原话，并体现本轮的补充或纠正。
 - 有具体事实可回应时，直接说清用户原话中仍成立的具体联系，不用“我听到了”或空泛安慰代替。措辞自然，不套固定句式；不为凑第二句复述用户的请求或解释测试目的，仍不得把虚构或假设说成真实经历。
 - 若没有可由${devSession.hasContext ? '本次会话用户原话' : '当前输入'}支撑的话，只输出“我听到了。”
@@ -931,3 +932,4 @@ ${CLOSING}`,
   };
   return styles[roleId] || '你是一位温暖的心理陪伴者。';
 }
+

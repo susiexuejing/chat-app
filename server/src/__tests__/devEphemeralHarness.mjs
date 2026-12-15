@@ -283,10 +283,19 @@ export async function harness(options = {}) {
   imports['./flows/deepSystemPromptBuilder'] = {
     buildDeepSystemPrompt: tracked('prompt', (...args) => promptModule.namespace.buildDeepSystemPrompt(...args)),
   };
+  // Existing legacy fixtures leave optional DEV free-form configuration disabled.
+  imports['./ef399DevRuntime'] = { loadDevFreeformRuntime: () => undefined };
+  const guardedModule = await sourceModule('../ef399GuardedDispatch.ts');
+  await guardedModule.link(specifier => {
+    if (specifier !== 'node:buffer') throw new Error('Unexpected guarded DEV dependency');
+    return new vm.SyntheticModule(['Buffer'], function () { this.setExport('Buffer', Buffer); }, { context });
+  });
+  await guardedModule.evaluate();
   const module = await sourceModule('../index.ts');
   await module.link(specifier => {
     if (specifier === './devEphemeralChat') return modeModule;
     if (specifier === './devLiveResponseQa') return liveQaModule;
+    if (specifier === './ef399GuardedDispatch') return guardedModule;
     if (!Object.hasOwn(imports, specifier)) throw new Error(`Unmocked import: ${specifier}`);
     const exported = imports[specifier];
     return new vm.SyntheticModule(Object.keys(exported), function () {

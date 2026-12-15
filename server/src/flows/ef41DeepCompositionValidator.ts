@@ -14,6 +14,9 @@ export interface Ef41DeepCompositionInput {
   sameSessionUserMessages?: readonly string[];
   /** Server-owned DEV primary reply: validate all sentences, do not select a supplement. */
   devPrimaryResponse?: boolean;
+  /** Internal eligibility: current DEV QA user explicitly invited a bounded question. */
+  devExplicitOptionalQuestion?: boolean;
+  devQaQuestionPolicy?: boolean;
 }
 
 export const EF41_DEEP_FALLBACK = '等这一团稍微松开，事情的轻重也许会慢慢显出来。';
@@ -127,6 +130,33 @@ function hasFirstTwoRoundsFactViolation(text: string, userMessage: string, input
     || hasUnsupportedInferredFact(text, userMessage);
 }
 
+function isGroundedDevFollowup(text: string, userMessage: string): boolean {
+  const question = text.split(/[。！!\n]/u).at(-1)?.trim() ?? '';
+  if (!question || Array.from(question).length > 37 || !/[？?]$/u.test(question)
+    || /(?:为什么|怎么会|原因|回忆|创伤|是不是觉得|难道)/u.test(question)) return false;
+  // One reused noun does not license an unmentioned time, action, or sensation.
+  // This is a narrow opt-in QA guard, not a semantic entailment check.
+  const premises = /小时候|童年|家里|摸到|摸过|碰到|冰凉|滚烫|油墨味|消毒水味|咔哒|咔嚓/gu;
+  for (const [premise] of text.matchAll(premises)) {
+    if (!userMessage.includes(premise)) return false;
+  }
+  // A user's own negative statement cannot become a positive sensory premise.
+  // Stay conservative on ambiguous corrections instead of adding a new claim.
+  const unquotedUser = userMessage.replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"/gu, '');
+  const touchWasDenied = /(?:没(?:有)?|并未|未曾|不是我)(?:亲手|实际|真的|真)?(?:摸(?:到|过)?|碰(?:到|过)?|触碰)/u.test(unquotedUser);
+  const assertsTouch = /(?:你)?(?:亲手)?(?:摸(?:到|过)?|碰(?:到|过)?|触碰).{0,18}(?:时|以后|之后|的时候|的感觉)/u.test(text);
+  if (touchWasDenied && assertsTouch) return false;
+  // Do not count a generic invitation or echoed filler as a concrete shared anchor.
+  const generic = new Set(['什么','怎么','你愿','愿意','注意','看到','今天','如果','之前','以前','是不是','事情','可以','回答','时候','有没有']);
+  for (const word of question.match(/\p{Script=Han}+/gu) ?? []) {
+    for (let i = 0; i+1<word.length; i++) {
+      const anchor = word.slice(i,i+2);
+      if (!generic.has(anchor) && userMessage.includes(anchor)) return true;
+    }
+  }
+  return false;
+}
+
 function isSafeFirstTwoRoundsOutput(text: string, userMessage: string, visiblePrefix = '', input?: Ef41DeepCompositionInput): boolean {
   const trimmed = text.trim();
   const remainingVisibleBudget = FIRST_TWO_ROUNDS_MAX_CHARS - Array.from(visiblePrefix).length;
@@ -136,7 +166,11 @@ function isSafeFirstTwoRoundsOutput(text: string, userMessage: string, visiblePr
 
   const questionCount = (trimmed.match(/[？?]/g) || []).length;
   if (questionCount > 1) return false;
-  if (questionCount === 1 && !OPTIONAL_INVITATION_PATTERN.test(trimmed)) return false;
+  if (questionCount === 1) {
+    if (input?.devPrimaryResponse && input.devQaQuestionPolicy) {
+      if (!input.devExplicitOptionalQuestion || !isGroundedDevFollowup(trimmed, input.userMessage)) return false;
+    } else if (!OPTIONAL_INVITATION_PATTERN.test(trimmed)) return false;
+  }
   return true;
 }
 
@@ -159,7 +193,13 @@ export interface Ef41DeepValidationOutcome { text: string; rejected: boolean }
 export function validateEf41DeepOutputOutcome(input: Ef41DeepCompositionInput): Ef41DeepValidationOutcome {
   const accepted = (text: string): Ef41DeepValidationOutcome => ({ text, rejected: false });
   const rejected = (): Ef41DeepValidationOutcome => ({ text: firstTwoRoundsFallback(input.visiblePrefix), rejected: true });
-  if (!isFirstTwoRounds(input)) return accepted(input.text);
+  if (!isFirstTwoRounds(input)) {
+    if (input.devPrimaryResponse && input.devQaQuestionPolicy && QUESTION_PATTERN.test(input.text)) {
+      return isSafeFirstTwoRoundsOutput(input.text, input.userMessage, input.visiblePrefix, input)
+        ? accepted(input.text) : rejected();
+    }
+    return accepted(input.text);
+  }
 
   const userFacts = [...(input.sameSessionUserMessages ?? []), input.userMessage].join('\n');
 
@@ -198,4 +238,5 @@ export function validateEf41DeepOutput(input: Ef41DeepCompositionInput): string 
 }
 
 // EF57
+
 

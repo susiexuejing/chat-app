@@ -27,7 +27,8 @@ export function isFreshDevRequestId(requestId: unknown, now: number): boolean {
 export function isValidDevEphemeralRequest(body: unknown, recoveryNegotiated = false): boolean {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
   const input = body as Record<string, unknown>;
-  const allowed = ['requestMode', 'roleId', 'message', 'requestId', 'devConversationId', 'afterRequestId', 'liveResponseQa'];
+  const allowed = ['requestMode', 'roleId', 'message', 'requestId', 'devConversationId', 'afterRequestId', 'liveResponseQa', 'devFreeformQa'];
+  if (Object.hasOwn(input,'devFreeformQa') && (input.devFreeformQa !== true || recoveryNegotiated || Object.hasOwn(input,'liveResponseQa'))) return false;
   if (Object.hasOwn(input, 'liveResponseQa') && (input.liveResponseQa!==true
     || ['devConversationId','afterRequestId','retryOfRequestId'].some(key=>Object.hasOwn(input,key)))) return false;
   if (recoveryNegotiated) allowed.push('retryOfRequestId');
@@ -92,6 +93,7 @@ export interface DevConversation {
   lastCompletedRequestId: string | null;
   withheldRequestId?: string;
   pairs: DevContextPair[];
+  freeformQa?: true;
   retry?: DevRetryAttempt;
 }
 
@@ -144,7 +146,7 @@ export function createDevConversationStore(options: {
         : conversation.pendingRequestId === requestId || conversation.lastCompletedRequestId === requestId));
     },
     begin(owner: string, requestId: string, receivedAt: number, id?: string, afterRequestId?: string,
-      retry?: { inputDigest: string; retryOfRequestId?: string }):
+      retry?: { inputDigest: string; retryOfRequestId?: string }, freeformQa = false):
       { ok: true; conversation: DevConversation; replay?: DevRetryResult; supersededRequestId?: string }
       | { ok: false; status: number; pending?: true } {
       sweep();
@@ -179,6 +181,7 @@ export function createDevConversationStore(options: {
       }
       let conversation = id ? find(id, owner) : undefined;
       if (id && !conversation) return { ok: false, status: 404 };
+      if (conversation && (conversation.freeformQa === true) !== freeformQa) return { ok: false, status: 404 };
       if (conversation?.withheldRequestId) return { ok: false, status: 409 };
       if (conversation && (!!conversation.retry !== !!retry || conversation.retry?.state === 'failed')) return { ok: false, status: 409 };
       if (conversation && (conversation.pendingRequestId || !afterRequestId || afterRequestId !== conversation.lastCompletedRequestId)) {
@@ -188,7 +191,7 @@ export function createDevConversationStore(options: {
       const conversationId = conversation?.id ?? options.createId();
       if (!reserve(owner, requestId, conversationId, Math.max(expiresAt, issuedAt(requestId) + DEV_CONVERSATION_TTL_MS))) return { ok: false, status: 429 };
       if (!conversation) {
-        conversation = { id: conversationId, owner, expiresAt, turn: 0, pendingRequestId: null, lastCompletedRequestId: null, pairs: [] };
+        conversation = { id: conversationId, owner, expiresAt, turn: 0, pendingRequestId: null, lastCompletedRequestId: null, pairs: [], ...(freeformQa ? { freeformQa: true as const } : {}) };
         conversations.set(conversation.id, conversation);
         const target = conversation;
         const expire = () => {
@@ -281,3 +284,4 @@ export function createDevEphemeralProfile(): NeuralProfile {
     updatedAt: 0,
   };
 }
+
