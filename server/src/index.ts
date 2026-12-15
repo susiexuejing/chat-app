@@ -452,6 +452,8 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
     checkDevDeadline();
     // EF-57: New-chat entry turns must not read or present cross-session
     // memories. They may still be updated after completion for later turns.
+    const useFreeformQa = isDevEphemeral && !session.devReplyContract && !session.devFixedLiveQa
+      && process.env.NODE_ENV === 'development' && (!!session.devFreeformRuntime || process.env.EF399_QA_FREEFORM_PROMPT === '1');
     const isEntryTurn = userTurn >= 1 && userTurn <= 2;
     const changeBlock = isDevEphemeral || isEntryTurn ? undefined : getChangeBlock(session.userId, session.roleId);
     const ltuProfile = isDevEphemeral || isEntryTurn ? undefined : await loadProfile(session.userId, session.roleId);
@@ -462,7 +464,7 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
         hasContext: !!session.devContext?.length,
         // DEV has no front-layer text; the full existing budget is the answer.
         deepMaxChars: FIRST_TWO_ROUNDS_MAX_CHARS,
-        freeChatQA: !session.devReplyContract && !session.devFixedLiveQa && process.env.NODE_ENV === "development" && process.env.EF399_QA_FREEFORM_PROMPT === "1",
+        ...(useFreeformQa ? { freeChatQA: true as const } : {}),
       } : undefined);
     const deepMessages = [
       { role: 'system', content: session.devReplyContract === DEV_PRACTICE_V2 ? buildDevPracticeV2Contract(systemPrompt) : session.devReplyContract === DEV_PRACTICE_CONTRACT ? buildDevPracticeReplyContract(systemPrompt) : systemPrompt },
@@ -715,8 +717,7 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
     // Stage DEV validation locally. Synchronous processing can cross the
     // deadline too, so do not publish any chunks before the final guard.
     const completedChunks = isDevEphemeral ? [] : session.deepChunks;
-    const devQaQuestionPolicy = isDevEphemeral && !session.devReplyContract && !session.devFixedLiveQa
-      && process.env.NODE_ENV === 'development' && process.env.EF399_QA_FREEFORM_PROMPT === '1';
+    const devQaQuestionPolicy = useFreeformQa;
     const devExplicitOptionalQuestion = devQaQuestionPolicy && ef399ExplicitExploration(session.userMessage);
 
     // ── 内容清洗：仅保留最终中文回复 ──
@@ -755,7 +756,7 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
       completedChunks.push(result.reply);
     }
     // Negotiated JSON never passes through free-text cleaning or last-resort slicing.
-    const cleaned = session.devReplyContract ? '' : (isDevEphemeral && !session.devFixedLiveQa && providerCompleted && !providerTruncated
+    const cleaned = session.devReplyContract ? '' : (useFreeformQa && providerCompleted && !providerTruncated
       ? acceptShortFinal(deepContentBuffer, 'dev-free-text', true) || extractFinalChineseResponse(deepContentBuffer)
       : extractFinalChineseResponse(deepContentBuffer));
     if (cleaned.trim()) {
@@ -765,7 +766,7 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
         userTurn,
         userMessage: session.userMessage,
         sameSessionUserMessages: isDevEphemeral ? session.devContext?.map(pair => pair.user) : undefined,
-        ...(isDevEphemeral ? { devPrimaryResponse: true, devQaQuestionPolicy, devExplicitOptionalQuestion } : {}),
+        ...(isDevEphemeral ? { devPrimaryResponse: true, ...(devQaQuestionPolicy ? { devQaQuestionPolicy, devExplicitOptionalQuestion } : {}) } : {}),
         source: 'cleaned',
         visiblePrefix: `${session.reactionLayer}${session.companionLayer}`,
       }));
@@ -784,7 +785,7 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
           userTurn,
           userMessage: session.userMessage,
           sameSessionUserMessages: isDevEphemeral ? session.devContext?.map(pair => pair.user) : undefined,
-          ...(isDevEphemeral ? { devPrimaryResponse: true, devQaQuestionPolicy, devExplicitOptionalQuestion } : {}),
+          ...(isDevEphemeral ? { devPrimaryResponse: true, ...(devQaQuestionPolicy ? { devQaQuestionPolicy, devExplicitOptionalQuestion } : {}) } : {}),
           source: 'last-resort',
           visiblePrefix: `${session.reactionLayer}${session.companionLayer}`,
         }));
@@ -827,9 +828,7 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
         setSafeDeepError(session, 'deep_analysis_failure'); return;
       }
     }
-    if (isDevEphemeral && !session.devReplyContract && !session.devFixedLiveQa
-      && process.env.NODE_ENV === 'development' && process.env.EF399_QA_FREEFORM_PROMPT === '1'
-      && providerCompleted && !providerTruncated
+    if (useFreeformQa && providerCompleted && !providerTruncated
       && ef399ExplicitStopAtEnd(session.userMessage)
       && /[？?]/u.test(deepContentBuffer)) {
       completedChunks.splice(0, completedChunks.length, '好。');
@@ -839,12 +838,12 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
       const revised = ef399TrimUnsupportedDraftPromise(session.userMessage, original, session.devContext?.at(-1)?.user);
       if (original !== revised) completedChunks.splice(0, completedChunks.length, revised);
     }
-    if (isDevEphemeral && !session.devReplyContract && !session.devFixedLiveQa && providerCompleted && !providerTruncated) {
+    if (useFreeformQa && providerCompleted && !providerTruncated) {
       const r = completedChunks.join('');
       const adjusted = repair(session.devContext?.at(-1)?.assistant ?? '', session.userMessage, r);
       if (r && adjusted !== r) completedChunks.splice(0, completedChunks.length, adjusted);
     }
-    if (isDevEphemeral && !session.devReplyContract && !session.devFixedLiveQa && providerCompleted && !providerTruncated
+    if (useFreeformQa && providerCompleted && !providerTruncated
       && mode(session.userMessage) === 'stop'
       && /^(?:你可以|你最好|建议你|先用|把.{0,12}(?:放|铺|擦))/u.test(completedChunks.join('').trim())) {
       completedChunks.splice(0, completedChunks.length, '好，先不想办法。');
