@@ -4,12 +4,12 @@ import { dirname, isAbsolute } from 'node:path';
 type Reservation = {day:string;requestId:string;worstMicroYuan:number};
 const maximum=10_000_000;
 const isAmount=(x:unknown):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0&&x<=maximum;
-const token=/^[\w-]{1,100}$/u;
+const requestIdShape=/^[\w-]{1,100}$/u;
 // Contract: exactly one previously provisioned per-day book on the approved DEV
 // host. Native exclusive lock makes reading+appending an atomic reservation.
 // Lack of a book, stale lock, or partial final record is never a zero balance.
 export function reserveOnExistingBook(book:string, input:Reservation, uid:number):boolean {
- if(!isAbsolute(book)||!token.test(input.requestId)||!isAmount(input.worstMicroYuan)||input.worstMicroYuan===0) return false;
+ if(!isAbsolute(book)||!requestIdShape.test(input.requestId)||!isAmount(input.worstMicroYuan)||input.worstMicroYuan===0) return false;
  let fd:number|undefined, lock:number|undefined;
  const lockName=book+'.lock';
  try{
@@ -28,7 +28,7 @@ export function reserveOnExistingBook(book:string, input:Reservation, uid:number
    let total=cfg.baseline;
    for(const row of entries){
      const r=JSON.parse(row);
-     if(!token.test(r?.id??'')||ids.has(r.id)||!isAmount(r.worst)||r.worst===0)return false;
+     if(!requestIdShape.test(r?.id??'')||ids.has(r.id)||!isAmount(r.worst)||r.worst===0)return false;
      ids.add(r.id);total+=r.worst;
      if(total>cfg.cap)return false;
    }

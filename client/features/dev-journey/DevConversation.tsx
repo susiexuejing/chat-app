@@ -316,9 +316,9 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
           </View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
             {(!freeformPreview ? previewHistory?.rows : [])?.map(({ id, title }) => {
-              const selected = id === previewHistory.activeId;
+              const selected = id === previewHistory?.activeId;
               return <Pressable key={id} testID={`dev-preview-chat-${id}`} accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ selected }} onPress={() => {
-                if (!selected) { setInput(''); setShowSafetyControls(false); previewHistory.select(id); }
+                if (!selected) { setInput(''); setShowSafetyControls(false); previewHistory?.select(id); }
                 setHistoryOpen(false);
               }} className="flex-row items-center gap-3 rounded-xl border px-3 py-3" style={{ minHeight: 48, backgroundColor: selected ? '#edf0e5' : '#fffcf9', borderColor: selected ? '#ced9c4' : '#efe4d9' }}>
                 <Ionicons name="chatbubble-outline" size={17} color={selected ? '#4e673c' : '#69574b'} />
