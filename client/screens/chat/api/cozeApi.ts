@@ -453,6 +453,7 @@ export interface FlowContext {
 }
 
 export interface ChatStartResponse {
+  devFreeformQa?: true;
   devCandidateDiagnostic?: 'dev-candidate-diagnostic-v1';
   devReplyContract?: 'dev-reply-practice-v1' | 'dev-reply-practice-v2';
   devRetryContract?: 'dev-manual-retry-v1';
@@ -541,6 +542,7 @@ export async function chatStart(
   devRetry?: { contract: 'dev-manual-retry-v1'; retryOfRequestId?: string },
   candidateDiagnostic = false,
   liveResponseQa = false,
+  freeformQa = false,
 ): Promise<ChatStartResponse> {
   throwIfChatAborted(signal);
   if (requestMode !== undefined && (requestMode !== 'dev-ephemeral-v1' || process.env.EXPO_PUBLIC_APP_ENV !== 'DEV' || conversationId !== undefined)) {
@@ -554,6 +556,7 @@ export async function chatStart(
       && (devContext !== undefined || !/^[\w-]{1,100}$/.test(devRetry.retryOfRequestId))))) throw new Error('invalid_dev_retry');
   if (candidateDiagnostic && (requestMode !== 'dev-ephemeral-v1' || !devRetry || process.env.EXPO_PUBLIC_APP_ENV !== 'DEV')) throw new Error('invalid_candidate_diagnostic');
   if (liveResponseQa && (requestMode !== 'dev-ephemeral-v1' || devContext || devRetry?.retryOfRequestId || candidateDiagnostic)) throw new Error('invalid_live_response_qa');
+  if (freeformQa && (requestMode !== 'dev-ephemeral-v1' || liveResponseQa || devReplyContract || devRetry || candidateDiagnostic)) throw new Error('invalid_dev_freeform_request');
   const BASE = getBackendUrl();
   const startPath = requestMode === 'dev-ephemeral-v1' ? '/api/v1/chat/dev-journey/start' : '/api/v1/chat/start';
   const startedAt = Date.now();
@@ -578,11 +581,16 @@ export async function chatStart(
       body: JSON.stringify({ roleId, message, conversationId: conversationId || undefined, requestId, ...(requestMode ? { requestMode } : {}),
         ...(devRetry?.retryOfRequestId ? { retryOfRequestId: devRetry.retryOfRequestId } : {}),
         ...(liveResponseQa ? { liveResponseQa: true } : {}),
+        ...(freeformQa ? { devFreeformQa: true } : {}),
         ...(devContext ? { devConversationId: devContext.devConversationId, afterRequestId: devContext.afterRequestId } : {}) }),
     });
     throwIfChatAborted(signal);
     httpStatus = response.status;
     if (!response.ok) {
+      if (freeformQa && requestMode === 'dev-ephemeral-v1' && response.status === 429
+        && response.headers?.get?.('X-Dev-Freeform-State') === 'budget-denied') {
+        throw Object.assign(new Error('dev_budget_denied'), { code: 'dev_budget_denied' });
+      }
       if (devRetry?.retryOfRequestId && response.status === 409 && response.headers?.get?.('X-Dev-Retry-State') === 'pending') {
         throw Object.assign(new Error('dev_retry_pending'), { code: 'dev_retry_pending' });
       }
@@ -1249,5 +1257,6 @@ async function chatCombinedNative(
     });
   });
 }
+
 
 

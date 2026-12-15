@@ -8,7 +8,7 @@ import { MultimodalInputView } from '@/screens/chat/components/MultimodalInputVi
 import type { ChatMessage } from '@/screens/chat/types';
 import { createDevRealRequestControllerForRuntime } from '@/features/dev-journey/realRequestAdapter';
 import {
-  DEV_PRACTICE_NOT_DELIVERED_NOTICE, DEV_REAL_REQUEST_NOTICE, DEV_REAL_REQUEST_RETRY_NOTICE, DEV_REAL_REQUEST_SOURCE_NOTICE, DEV_REAL_REQUEST_STOP_NOTICE,
+  draftForFreshDevConversation, DEV_PRACTICE_NOT_DELIVERED_NOTICE, DEV_REAL_REQUEST_NOTICE, DEV_REAL_REQUEST_RETRY_NOTICE, DEV_REAL_REQUEST_SOURCE_NOTICE, DEV_REAL_REQUEST_STOP_NOTICE,
   type DevPracticeCandidate, type DevRealRequestController, type DevRealRequestSnapshot, type DevSyntheticSafetyKind,
 } from '@/features/dev-journey/realRequestController';
 
@@ -51,8 +51,9 @@ function Action({ id, title, onPress }: { id: string; title: string; onPress: ()
 const LIVE_RESPONSE_FIXTURE = PATH_REHEARSAL[1];
 
 /** Reuses the live presentation, without mounting the live provider/history/audio effects. */
-export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, beforeSend, onPracticeCandidate, onPracticeInvalidate, temporaryTestSpace = false, example = null, visualPreview = false, onExampleChange, previewHistory, rehearsePathTurn, rehearsalNotice, accountPathTurn, liveResponseRehearsal = false }: {
+export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, beforeSend, onPracticeCandidate, onPracticeInvalidate, temporaryTestSpace = false, example = null, visualPreview = false, onExampleChange, previewHistory, rehearsePathTurn, rehearsalNotice, accountPathTurn, liveResponseRehearsal = false, devFreeformQa = false }: {
   liveResponseRehearsal?: boolean;
+  devFreeformQa?: boolean;
   accountPathTurn?: (signal: AbortSignal) => Promise<{reply: string; saved?: boolean} | null>;
   rehearsalNotice?: string;
   rehearsePathTurn?: (text: string) => { reply: string; similar: boolean } | null;
@@ -72,20 +73,23 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
   const controller = useRef<DevRealRequestController | null>(null);
   const [state, setState] = useState(initial);
   const [input, setInput] = useState('');
+  const editedSinceStart = useRef(false);
+  const editInput = (value: string) => { editedSinceStart.current = true; setInput(value.slice(0, 1000)); };
   const [diagnosticArmed, setDiagnosticArmed] = useState(false);
   const [diagnostic, setDiagnostic] = useState<{ server: string; transport: string } | null>(null);
   const [presentation, setPresentation] = useState<'unavailable' | 'callback_accepted' | 'state_suppressed'>('unavailable');
   const livePreview = liveResponseRehearsal && visualPreview && process.env.EXPO_PUBLIC_APP_ENV === 'DEV';
   const accountPreview = Boolean(accountPathTurn && visualPreview && process.env.EXPO_PUBLIC_APP_ENV === 'DEV');
+  const freeformPreview = devFreeformQa && visualPreview && !livePreview && !accountPreview && process.env.EXPO_PUBLIC_APP_ENV === 'DEV';
   const accountPending = useRef<AbortController | null>(null);
   const [accountState, setAccountState] = useState<{ status: 'idle' | 'pending' | 'failed' | 'complete'; reply?: string; saved?: boolean }>({status:'idle'});
   const liveAttempted = useRef(false);
   const [liveSent, setLiveSent] = useState(false);
-  const diagnosticAllowed = !livePreview && temporaryTestSpace && process.env.EXPO_PUBLIC_APP_ENV === 'DEV';
+  const diagnosticAllowed = !freeformPreview && !livePreview && temporaryTestSpace && process.env.EXPO_PUBLIC_APP_ENV === 'DEV';
   const [historyOpen, setHistoryOpen] = useState(false);
   const [showIntro, setShowIntro] = useState(false);
   const [showSafetyControls, setShowSafetyControls] = useState(false);
-  const patternExample = !accountPreview && !livePreview && (visualPreview || diagnosticAllowed) ? example?.kind : undefined;
+  const patternExample = !freeformPreview && !accountPreview && !livePreview && (visualPreview || diagnosticAllowed) ? example?.kind : undefined;
   const exampleFollowups = example?.followups ?? [];
   const discard = useRef(onDraftDiscard);
   const practiceCallbacks = useRef({ onPracticeCandidate, onPracticeInvalidate });
@@ -109,12 +113,12 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
     return () => window.removeEventListener('pagehide', leave);
   }, [leave]);
   useEffect(() => {
-    if (visualPreview && !livePreview) return;
+    if (visualPreview && !livePreview && !freeformPreview) return;
     const instance = createDevRealRequestControllerForRuntime({ allow: diagnosticAllowed, onExpiry: () => {
       if (controller.current === instance) { setDiagnosticArmed(false); setDiagnostic(null); setPresentation('unavailable'); }
     }, onResult: result => {
       if (controller.current === instance && diagnosticAllowed) setDiagnostic(result);
-    } }, livePreview);
+    } }, livePreview, freeformPreview);
     controller.current = instance;
     void Promise.resolve().then(() => {
       if (controller.current !== instance) return;
@@ -137,13 +141,15 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
       if (next.status === 'starting' || next.status === 'recoverable' || next.status === 'content_not_delivered' || next.status === 'failed' || next.status === 'stopped') {
         runEditorCleanup(practiceCallbacks.current.onPracticeInvalidate); runEditorCleanup(discard.current);
         // A manual retry must not consume a separate draft typed while waiting.
-        if ((next.status === 'starting' && next.logicalRequestId === next.requestId)
-          || (next.status === 'failed' && !next.preserveDraft) || next.status === 'stopped') setInput('');
+        if (next.status === 'starting' && next.logicalRequestId === next.requestId) {
+          editedSinceStart.current = false;
+          setInput('');
+        } else if ((next.status === 'failed' && !next.preserveDraft) || next.status === 'stopped') setInput('');
       }
       setState(next);
     });
     return () => { runEditorCleanup(practiceCallbacks.current.onPracticeInvalidate); unsubscribe(); instance.dispose(); controller.current = null; };
-  }, [resetKey, diagnosticAllowed, visualPreview, livePreview]);
+  }, [resetKey, diagnosticAllowed, visualPreview, livePreview, freeformPreview]);
 
   useLayoutEffect(() => {
     if (controller.current?.getSnapshot() === state && state.status === 'success' && state.practiceCandidate) {
@@ -160,7 +166,13 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
     onExampleChange?.(null);
     if (controller.current?.getSnapshot() === state) controller.current.safety(kind);
   }
-  function reset() { runEditorCleanup(practiceCallbacks.current.onPracticeInvalidate); runEditorCleanup(onDraftDiscard); controller.current?.reset(); setInput(''); setShowSafetyControls(false); onExampleChange?.(null); }
+  function resetWithDraft(draft = '') { runEditorCleanup(practiceCallbacks.current.onPracticeInvalidate); runEditorCleanup(onDraftDiscard); controller.current?.reset(); setInput(draft); setShowSafetyControls(false); onExampleChange?.(null); }
+  function reset() { resetWithDraft(); }
+  function openFreshWithDraft() {
+    if (controller.current?.getSnapshot() !== state) return;
+    const draft = draftForFreshDevConversation(state, input, editedSinceStart.current);
+    if (draft !== null) resetWithDraft(draft);
+  }
   function send() {
     if (accountPreview && accountPathTurn) {
       if (accountPending.current || accountState.status!=='idle' || input!==LIVE_RESPONSE_FIXTURE) return;
@@ -193,7 +205,7 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
       setInput('');
       return;
     }
-    if (visualPreview || !input.trim() || controller.current?.getSnapshot() !== state || !state.canSend) return;
+    if ((visualPreview && !freeformPreview) || !input.trim() || controller.current?.getSnapshot() !== state || !state.canSend) return;
     if (beforeSend && !beforeSend()) { leave(); return; }
     // Preflight can fail before a turn is accepted. Keep the unsent draft in
     // that case; the synchronous starting notification clears accepted input.
@@ -252,13 +264,18 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
       </View>
       {accountPreview ? null : livePreview ? <Text testID="live-response-qa-notice" className="text-xs text-stone-700">DEV 实时回复验收 · 点击发送才请求百炼。只允许这条测试消息，不保存到「我的路径」，不代替手机号登录验收。</Text> :
       <Pressable accessibilityRole="button" accessibilityLabel="AI 陪伴，非诊断；切换虚构样例" onPress={() => setShowSafetyControls(value => !value)} className="self-start rounded-full px-2 py-1" style={{ backgroundColor: '#f0e9e1', minHeight: 28 }}><Text className="text-xs" style={{ color: '#51433a' }}>AI 陪伴 · 非诊断 ⓘ</Text></Pressable>}
+      {freeformPreview && <View className="gap-2">
+        <Text testID="freeform-qa-status" accessibilityLiveRegion="polite" className="text-xs text-stone-700">{statusText}</Text>
+        {busy && <Action id="dev-freeform-stop" title="停止等待" onPress={leave} />}
+        {(state.emptyFreeTextReply || state.budgetRejectedDraft !== undefined) && <Action id="dev-freeform-draft" title="带草稿开新对话" onPress={openFreshWithDraft} />}
+      </View>}
       {livePreview && <Text testID="live-response-qa-status" accessibilityLiveRegion="polite" className="text-xs text-stone-700">{busy ? '等百炼回复…' : state.status === 'success' && state.source === 'backend-deep' ? '已收到百炼实时回复' : liveSent ? '本次验收没有收到完整回复，不会自动重发。' : '载入测试消息后，点击发送。'}</Text>}
       {accountPreview && <Text testID="account-qa-chat-status" accessibilityLiveRegion="polite" className="text-xs text-stone-700">{accountState.status==='idle' ? '仅限 DEV 测试账号。发送固定示例即同意尝试保存路径摘要，不保存聊天原文。' : accountState.status==='pending' ? '正在等回复…' : accountState.status==='failed' ? '本次未完成，不会自动重发。' : accountState.saved===false ? '回复已收到，这次路径记录未能确认保存。' : '已收到回复，请到「我的模式」查看路径。'}</Text>}
       {rehearsePathTurn && <Text className="text-xs text-stone-600">虚构路径演练 · 点输入框左侧的 ＋ 选示例。{rehearsalNotice ?? '只记示例摘要，刷新清空。'}</Text>}
       {showSafetyControls && rehearsePathTurn && <View className="gap-1">
         {PATH_REHEARSAL.map((sample, i) => <Action key={sample} id={`path-rehearsal-example-${i}`} title={sample} onPress={() => { setInput(sample); setShowSafetyControls(false); }} />)}
       </View>}
-      {showSafetyControls && !rehearsePathTurn && <View className="gap-1"><Action id="dev-pattern-example-similar" title="模拟聊天：有相似经历" onPress={() => { previewHistory?.add('similar'); setInput(''); setShowSafetyControls(false); }} />
+      {showSafetyControls && !freeformPreview && !rehearsePathTurn && <View className="gap-1"><Action id="dev-pattern-example-similar" title="模拟聊天：有相似经历" onPress={() => { previewHistory?.add('similar'); setInput(''); setShowSafetyControls(false); }} />
       <Action id="dev-pattern-example-different" title="模拟聊天：没有相似经历" onPress={() => { previewHistory?.add('different'); setInput(''); setShowSafetyControls(false); }} /></View>}
     </View>
     <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 14, gap: 12, paddingBottom: 20 }}>
@@ -274,10 +291,10 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
       </React.Fragment>)}
     </ScrollView>
     <View className="flex-row items-center gap-2 px-4 py-2">
-      {accountPreview ? <Action id="account-qa-chat-fixture" title="载入测试消息" onPress={() => { if (accountState.status==='idle') setInput(LIVE_RESPONSE_FIXTURE); }} /> : livePreview ? <Action id="live-response-qa-fixture" title="载入测试消息" onPress={() => { if (!liveAttempted.current) setInput(LIVE_RESPONSE_FIXTURE); }} /> :
+      {accountPreview ? <Action id="account-qa-chat-fixture" title="载入测试消息" onPress={() => { if (accountState.status==='idle') setInput(LIVE_RESPONSE_FIXTURE); }} /> : livePreview ? <Action id="live-response-qa-fixture" title="载入测试消息" onPress={() => { if (!liveAttempted.current) setInput(LIVE_RESPONSE_FIXTURE); }} /> : freeformPreview ? null :
       <Pressable accessibilityRole="button" accessibilityLabel="切换虚构聊天示例" onPress={() => setShowSafetyControls(value => !value)} className="items-center justify-center rounded-full border" style={{ width: 36, height: 36, borderColor: '#e2d7cc' }}><Ionicons name="add" size={22} color="#69574b" /></Pressable>}
-      <TextInput testID="chat-input" accessibilityLabel={livePreview ? '本次测试消息' : '虚构场景输入'} editable={!livePreview&&!accountPreview} placeholder={livePreview||accountPreview ? '载入固定测试消息' : '写下你想说的'} placeholderTextColor="#76695e" value={input} onChangeText={text => setInput(text.slice(0, 1000))} className="flex-1 rounded-full border px-4 py-2 text-base" style={{ minHeight: 42, maxHeight: 100, borderColor: '#efe4d9', color: '#30241d' }} />
-      <Pressable testID="chat-send" accessibilityRole="button" accessibilityLabel={accountPreview ? '发送测试消息并尝试保存路径' : livePreview ? '发送给百炼' : '发送本地演示消息'} disabled={accountPreview ? accountState.status!=='idle'||input!==LIVE_RESPONSE_FIXTURE : livePreview ? liveSent || busy || !state.canSend || input !== LIVE_RESPONSE_FIXTURE : !patternExample || !input.trim()} onPress={send} className="items-center justify-center rounded-full" style={{ backgroundColor: '#a7461b', width: 44, height: 44, opacity: input.trim() ? 1 : 0.65 }}><Ionicons name="send" size={17} color="#fff" /></Pressable>
+      <TextInput testID="chat-input" accessibilityLabel={livePreview ? '本次测试消息' : '虚构场景输入'} editable={!livePreview&&!accountPreview} placeholder={livePreview||accountPreview ? '载入固定测试消息' : '写下你想说的'} placeholderTextColor="#76695e" value={input} onChangeText={editInput} className="flex-1 rounded-full border px-4 py-2 text-base" style={{ minHeight: 42, maxHeight: 100, borderColor: '#efe4d9', color: '#30241d' }} />
+      <Pressable testID="chat-send" accessibilityRole="button" accessibilityLabel={accountPreview ? '发送测试消息并尝试保存路径' : livePreview ? '发送给百炼' : freeformPreview ? '发送真实 DEV 请求' : '发送本地演示消息'} disabled={accountPreview ? accountState.status!=='idle'||input!==LIVE_RESPONSE_FIXTURE : livePreview ? liveSent || busy || !state.canSend || input !== LIVE_RESPONSE_FIXTURE : freeformPreview ? busy || !state.canSend || !input.trim() : !patternExample || !input.trim()} onPress={send} className="items-center justify-center rounded-full" style={{ backgroundColor: '#a7461b', width: 44, height: 44, opacity: input.trim() ? 1 : 0.65 }}><Ionicons name="send" size={17} color="#fff" /></Pressable>
     </View>
     <Modal visible={historyOpen} transparent animationType="fade" onRequestClose={() => setHistoryOpen(false)}>
       <View className="mx-auto w-full flex-1 flex-row" style={{ maxWidth: 430 }}>
@@ -288,7 +305,8 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
             <Pressable testID="dev-chat-history-close" accessibilityRole="button" accessibilityLabel="关闭对话列表" onPress={() => setHistoryOpen(false)} className="items-center justify-center rounded-full" style={{ width: 44, height: 44, backgroundColor: '#f0e9e1' }}><Ionicons name="close-outline" size={23} color="#69574b" /></Pressable>
           </View>
           <Pressable testID="dev-new-chat" accessibilityRole="button" accessibilityLabel="新对话" onPress={() => {
-            setInput(''); setShowSafetyControls(false); previewHistory?.add('empty'); setHistoryOpen(false);
+            if (freeformPreview) reset(); else { setInput(''); setShowSafetyControls(false); previewHistory?.add('empty'); }
+            setHistoryOpen(false);
           }} className="mb-4 flex-row items-center justify-center gap-2 rounded-xl px-3" style={{ minHeight: 46, backgroundColor: '#a7461b' }}>
             <Ionicons name="add" size={21} color="#fff" /><Text className="font-semibold text-white">新对话</Text>
           </Pressable>
@@ -297,7 +315,7 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
             <Text className="text-xs text-stone-600">虚构对话 · 只在本次预览保留</Text>
           </View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
-            {previewHistory?.rows.map(({ id, title }) => {
+            {(!freeformPreview ? previewHistory?.rows : [])?.map(({ id, title }) => {
               const selected = id === previewHistory.activeId;
               return <Pressable key={id} testID={`dev-preview-chat-${id}`} accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ selected }} onPress={() => {
                 if (!selected) { setInput(''); setShowSafetyControls(false); previewHistory.select(id); }
@@ -323,6 +341,7 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
       {diagnosticAllowed && !busy && !patternExample && <Action id="dev-arm-candidate-diagnostic" title={diagnosticArmed ? '取消本次阶段诊断' : '仅下一次发送开启阶段诊断（只显示阶段，不记录内容）'} onPress={() => setDiagnosticArmed(value => !value)} />}
       {diagnosticAllowed && diagnostic && <View testID="dev-candidate-diagnostic-panel"><Text>本次阶段诊断：服务端 {diagnostic.server}；传输 {diagnostic.transport}；界面 {presentation}。回调接受不代表卡片已可见，仍须实际检查。</Text></View>}
       {showIntro && <Text className="text-sm text-stone-700">聊天不需要逐轮确认；你随时可以直接纠正。想留下这次发现时，可以先编辑，再明确保存到本地；AI 的理解不是诊断或已核实事实。</Text>}
+      {(state.emptyFreeTextReply || state.budgetRejectedDraft !== undefined) && <Action id="dev-new-with-draft" title="带草稿开新对话" onPress={openFreshWithDraft} />}
       {state.canRetry && <><Action id="dev-retry" title="重试" onPress={() => {
         if (controller.current?.getSnapshot() !== state) return;
         if (beforeSend && !beforeSend()) { leave(); return; }
@@ -362,7 +381,7 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
         </>}
         {footer}
       </View>} />
-    <MultimodalInputView value={input} onChangeText={text => setInput(text.slice(0, 1000))} onSend={send}
+    <MultimodalInputView value={input} onChangeText={editInput} onSend={send}
       disabled={(!patternExample && !state.canSend) || !input.trim()} phase={busy ? 'responding' : state.status === 'success' ? 'done' : 'idle'}
       inputTestID="chat-input" sendTestID="chat-send" inputAccessibilityLabel="虚构场景输入" sendAccessibilityLabel={patternExample ? '发送本地演示消息' : '发送真实 DEV 请求'} />
     </>}

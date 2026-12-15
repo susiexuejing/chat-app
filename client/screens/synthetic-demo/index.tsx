@@ -95,6 +95,9 @@ export default function SyntheticDemoScreen({ visualOnly = false }: { visualOnly
       ? createTemporaryStorage() : null);
   const [rehearsal] = useState(() => visualOnly && Platform.OS === 'web' && typeof window !== 'undefined'
     ? new URLSearchParams(window.location.search).get('rehearsal') : null);
+  // Opt-in build + visual selector only. This does not grant server permission.
+  const devFreeformQa = visualOnly && rehearsal === 'freeform-chat'
+    && process.env.EXPO_PUBLIC_APP_ENV === 'DEV' && process.env.EXPO_PUBLIC_EF399_FREEFORM_QA === '1';
   const consentRehearsal = rehearsal === 'path-consent';
   const pathRehearsal = rehearsal === 'path' || consentRehearsal;
   const accountPathRehearsal = visualOnly && rehearsal === 'account-path' && process.env.EXPO_PUBLIC_APP_ENV === 'DEV';
@@ -107,7 +110,7 @@ export default function SyntheticDemoScreen({ visualOnly = false }: { visualOnly
   }, []);
   // Changing the key destroys every old draft, request controller and repository handle.
   return <DemoWorkspace key={visualStorage ? 'visual' : temporary ? 'temporary' : 'browser'} temporary={Boolean(visualStorage) || temporary}
-    temporaryStorage={visualStorage ?? temporaryStorage} onChangeSpace={setTemporary} visual={Boolean(visualStorage)} pathRehearsal={pathRehearsal} consentRehearsal={consentRehearsal} liveResponseRehearsal={liveResponseRehearsal} accountPathRehearsal={accountPathRehearsal}
+    temporaryStorage={visualStorage ?? temporaryStorage} onChangeSpace={setTemporary} visual={Boolean(visualStorage)} devFreeformQa={devFreeformQa} pathRehearsal={pathRehearsal} consentRehearsal={consentRehearsal} liveResponseRehearsal={liveResponseRehearsal} accountPathRehearsal={accountPathRehearsal}
     openVisual={() => setVisualStorage(createTemporaryStorage())} closeVisual={visualOnly ? undefined : () => setVisualStorage(null)} />;
 }
 
@@ -210,8 +213,8 @@ function AccountPathPanel({back}: {back: () => void}) {
 }
 
 /** DEV only. Local journey state stays separate from explicit real chat transport. */
-function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, openVisual, closeVisual, pathRehearsal, consentRehearsal, liveResponseRehearsal, accountPathRehearsal }: {
-  temporary: boolean; temporaryStorage: SyncStorage; onChangeSpace: (temporary: boolean) => void; visual: boolean; openVisual: () => void; closeVisual?: () => void; pathRehearsal: boolean; consentRehearsal: boolean; liveResponseRehearsal: boolean; accountPathRehearsal: boolean;
+function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, openVisual, closeVisual, pathRehearsal, consentRehearsal, liveResponseRehearsal, accountPathRehearsal, devFreeformQa }: {
+  temporary: boolean; temporaryStorage: SyncStorage; onChangeSpace: (temporary: boolean) => void; visual: boolean; openVisual: () => void; closeVisual?: () => void; pathRehearsal: boolean; consentRehearsal: boolean; liveResponseRehearsal: boolean; accountPathRehearsal: boolean; devFreeformQa: boolean;
 }) {
   const router = useRouter();
   const repository = useRef<DemoRepository | null>(null);
@@ -726,7 +729,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
         <Button testID="login" title="登录演示账号" onPress={() => write(repo => repo.login(enteredCode), '已进入虚构演示账号。')} />
       </>}
     </Card>;
-    if (page === 'chat') return <DevConversation liveResponseRehearsal={liveResponseRehearsal} accountPathTurn={accountPathRehearsal ? async signal => {
+    if (page === 'chat') return <DevConversation devFreeformQa={devFreeformQa} liveResponseRehearsal={liveResponseRehearsal} accountPathTurn={accountPathRehearsal ? async signal => {
       if (typeof window==='undefined'||!window.crypto?.randomUUID) return null;
       const client=createBrowserAccountPathRehearsal({enabled:true,environment:process.env.EXPO_PUBLIC_APP_ENV,browser:window});
       const result=await client.sendFixture('meeting',window.crypto.randomUUID(),signal);
@@ -913,4 +916,5 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
     </View>
   </Screen>;
 }
+
 

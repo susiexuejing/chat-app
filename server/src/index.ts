@@ -1,3 +1,5 @@
+import { loadDevFreeformRuntime } from './ef399DevRuntime';
+import { guardedDispatch } from './ef399GuardedDispatch';
 import { DEV_PRACTICE_V2, negotiatePracticeContract, buildDevPracticeV2Contract, parseDevPracticeV2Outcome, type ValidatedPracticeReplyV2 } from './contracts/devPracticeV2';
 import { CANDIDATE_DIAGNOSTIC_CONTRACT, negotiateCandidateDiagnostic, type CandidateDiagnosticResult } from './contracts/candidateDiagnostic';
 import { DEV_PRACTICE_CONTRACT, buildDevPracticeReplyContract, parseDevPracticeReply, type ValidatedPracticeReply } from './contracts/devPracticeCandidate';
@@ -185,6 +187,9 @@ export interface ChatSession {
   devRetryableFailure?: boolean;
   devProviderRejected?: boolean;
   devAbort?: AbortController;
+  devFixedLiveQa?: true;
+  devFreeformRuntime?: ProviderQaConfig;
+  devFreeformReady?: (state: QaAdmissionState) => boolean;
   devDeepDeadlineAt?: number; // Private result-acceptance deadline, never returned to the client.
   devStreamAttached?: boolean;
   roleId: string;
@@ -339,7 +344,8 @@ async function callDashScope(
   maxTokens: number = 1200,
   signal?: AbortSignal,
   devDeadlineAt?: number,
-  devPrimaryReply = false
+  devPrimaryReply = false,
+  freeform?: { owner: string; requestId: string; config: ProviderQaConfig; ready?: (state: QaAdmissionState) => boolean },
 ): Promise<Response> {
   const url = `${baseUrl}/chat/completions`;
 
@@ -370,7 +376,15 @@ async function callDashScope(
     if (devDeadlineAt !== undefined && (controller.signal.aborted || Date.now() >= headerDeadlineAt)) {
       throw new Error('stream_timeout');
     }
-    const request = fetch(url, {
+    const request = freeform ? guardedDispatch({
+      owner: freeform.owner, requestId: freeform.requestId, approvedUntil: freeform.config.approvedUntil, signal: controller.signal,
+    },url,body,freeform.config,fetch,()=>freeform.ready?.('admitted')===true).then(result=>{
+      if (typeof result==='string') {
+        freeform.ready?.(result);
+        throw new Error('dev_freeform_'+result);
+      }
+      return result;
+    }) : fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -416,7 +430,7 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
     if (isDevEphemeral && remainingDevMs() <= 0) throw new Error('stream_timeout');
   };
   if (!activeDevTurn(session)) return;
-  const apiKey = API_KEY_LIGHT;
+  const apiKey = session.devFreeformRuntime?.dedicatedCredential ?? API_KEY_LIGHT;
   const ef45ProbeMarker = session.ef45ProbeMarker;
   const ef45OneShotMarker = markerForEf45OneShotDiagnosticSession(session);
   writeEf118RuntimeAudit({ providerCategory: 'request_reached', ef45ProbeMarker });
@@ -448,6 +462,7 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
         hasContext: !!session.devContext?.length,
         // DEV has no front-layer text; the full existing budget is the answer.
         deepMaxChars: FIRST_TWO_ROUNDS_MAX_CHARS,
+        freeChatQA: !session.devReplyContract && !session.devFixedLiveQa && process.env.NODE_ENV === "development" && process.env.EF399_QA_FREEFORM_PROMPT === "1",
       } : undefined);
     const deepMessages = [
       { role: 'system', content: session.devReplyContract === DEV_PRACTICE_V2 ? buildDevPracticeV2Contract(systemPrompt) : session.devReplyContract === DEV_PRACTICE_CONTRACT ? buildDevPracticeReplyContract(systemPrompt) : systemPrompt },
@@ -470,7 +485,8 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
       1200,      // max_tokens: 确保有足够空间输出中文回复
       session.devAbort?.signal,
       isDevEphemeral ? session.devDeepDeadlineAt : undefined,
-      isDevEphemeral
+      isDevEphemeral,
+      session.devFreeformRuntime && session.devRequestId ? {owner:session.ownerSessionId,requestId:session.devRequestId,config:session.devFreeformRuntime,ready:session.devFreeformReady} : undefined,
     );
 
     if (!activeDevTurn(session) || (isDevEphemeral && remainingDevMs() <= 0)) {
@@ -699,6 +715,10 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
     // Stage DEV validation locally. Synchronous processing can cross the
     // deadline too, so do not publish any chunks before the final guard.
     const completedChunks = isDevEphemeral ? [] : session.deepChunks;
+    const devQaQuestionPolicy = isDevEphemeral && !session.devReplyContract && !session.devFixedLiveQa
+      && process.env.NODE_ENV === 'development' && process.env.EF399_QA_FREEFORM_PROMPT === '1';
+    const devExplicitOptionalQuestion = devQaQuestionPolicy && ef399ExplicitExploration(session.userMessage);
+
     // ── 内容清洗：仅保留最终中文回复 ──
     // qwen3.6-plus 将推理过程混在 content 字段中，
     // 需要清洗掉 "Here's a thinking process" 等英文推理，
@@ -735,7 +755,9 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
       completedChunks.push(result.reply);
     }
     // Negotiated JSON never passes through free-text cleaning or last-resort slicing.
-    const cleaned = session.devReplyContract ? '' : extractFinalChineseResponse(deepContentBuffer);
+    const cleaned = session.devReplyContract ? '' : (isDevEphemeral && !session.devFixedLiveQa && providerCompleted && !providerTruncated
+      ? acceptShortFinal(deepContentBuffer, 'dev-free-text', true) || extractFinalChineseResponse(deepContentBuffer)
+      : extractFinalChineseResponse(deepContentBuffer));
     if (cleaned.trim()) {
       completedChunks.push(validateEf41DeepOutput({
         text: cleaned,
@@ -743,7 +765,7 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
         userTurn,
         userMessage: session.userMessage,
         sameSessionUserMessages: isDevEphemeral ? session.devContext?.map(pair => pair.user) : undefined,
-        ...(isDevEphemeral ? { devPrimaryResponse: true } : {}),
+        ...(isDevEphemeral ? { devPrimaryResponse: true, devQaQuestionPolicy, devExplicitOptionalQuestion } : {}),
         source: 'cleaned',
         visiblePrefix: `${session.reactionLayer}${session.companionLayer}`,
       }));
@@ -762,7 +784,7 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
           userTurn,
           userMessage: session.userMessage,
           sameSessionUserMessages: isDevEphemeral ? session.devContext?.map(pair => pair.user) : undefined,
-          ...(isDevEphemeral ? { devPrimaryResponse: true } : {}),
+          ...(isDevEphemeral ? { devPrimaryResponse: true, devQaQuestionPolicy, devExplicitOptionalQuestion } : {}),
           source: 'last-resort',
           visiblePrefix: `${session.reactionLayer}${session.companionLayer}`,
         }));
@@ -804,6 +826,28 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
           session.userMessage, session.devPracticeReply.reply, session.devPracticeReply)) {
         setSafeDeepError(session, 'deep_analysis_failure'); return;
       }
+    }
+    if (isDevEphemeral && !session.devReplyContract && !session.devFixedLiveQa
+      && process.env.NODE_ENV === 'development' && process.env.EF399_QA_FREEFORM_PROMPT === '1'
+      && providerCompleted && !providerTruncated
+      && ef399ExplicitStopAtEnd(session.userMessage)
+      && /[？?]/u.test(deepContentBuffer)) {
+      completedChunks.splice(0, completedChunks.length, '好。');
+    }
+    if (devQaQuestionPolicy && providerCompleted && !providerTruncated) {
+      const original = completedChunks.join('');
+      const revised = ef399TrimUnsupportedDraftPromise(session.userMessage, original, session.devContext?.at(-1)?.user);
+      if (original !== revised) completedChunks.splice(0, completedChunks.length, revised);
+    }
+    if (isDevEphemeral && !session.devReplyContract && !session.devFixedLiveQa && providerCompleted && !providerTruncated) {
+      const r = completedChunks.join('');
+      const adjusted = repair(session.devContext?.at(-1)?.assistant ?? '', session.userMessage, r);
+      if (r && adjusted !== r) completedChunks.splice(0, completedChunks.length, adjusted);
+    }
+    if (isDevEphemeral && !session.devReplyContract && !session.devFixedLiveQa && providerCompleted && !providerTruncated
+      && mode(session.userMessage) === 'stop'
+      && /^(?:你可以|你最好|建议你|先用|把.{0,12}(?:放|铺|擦))/u.test(completedChunks.join('').trim())) {
+      completedChunks.splice(0, completedChunks.length, '好，先不想办法。');
     }
     if (isDevEphemeral) session.deepChunks.push(...completedChunks);
     session.deepDone = true;
@@ -986,6 +1030,83 @@ function buildFlowContext(state: string, emotionTag: string, eventTag: string, k
 // 思考过程中也会包含中文（如引用用户输入或写草稿），因此不能简单地按"第一个中文行"截断。
 // 策略：从尾部反向扫描，找到最后一个中文密集的段落块作为最终回复
 // 核心原则：绝不返回 raw 原始内容（无中文则返回空字符串）
+function ef399TrimUnsupportedDraftPromise(message: string, reply: string, previousUser = ''): string {
+  const user = message.replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"/gu, '');
+  const draftRequest = /(?:帮我写一句|帮我回一句|替我写一句|给我拟一句|只想回一句)/u;
+  const previousAskedForDraft = draftRequest.test(previousUser.replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"/gu,''));
+  const currentRevisesIt = /^(?:刚刚|刚才|上一轮)?(?:那句|那一条|草稿).{0,8}(?:别|不要|不用)(?:再)?(?:承诺时间|写时间|说什么时候发)/u.test(user.trim());
+  if (!draftRequest.test(user) && !(previousAskedForDraft && currentRevisesIt)) return reply;
+  // Keep a stated past fact; a proposed future photo follow-up needs exact approval.
+  const photo = /^“([^。！？“”\n]{3,100})[，；]我?(明天[一二三四五六七八九十两0-9]{1,3}点(?:半)?)我?(?:会|再)?补照片。”$/u.exec(reply);
+  if (photo) {
+    let photoAllowed = false;
+    for (const clause of user.split(/[，,。；;！!\n]/u)) {
+      const instruction = clause.trim().replace(/^(?:但是|不过|但|那就|请)\s*/u, '');
+      if (/^(?:别|不要|不用|不必)(?:再|替我)?(?:承诺|答应|写)(?:补照片|具体时间|时间)/u.test(instruction)) {
+        photoAllowed = false;
+      } else if (/^(?:可以写|就写|就说|告诉对方)/u.test(instruction)) {
+        const approvedTime = /^(?:可以写|就写|就说|告诉对方)\s*我?(明天[一二三四五六七八九十两0-9]{1,3}点(?:半)?)我?(?:会|再)?补照片$/u.exec(instruction)?.[1];
+        if (approvedTime) photoAllowed = approvedTime === photo[2];
+      }
+    }
+    return photoAllowed ? reply : '“'+photo[1]+'。”';
+  }
+  // Only a terminal subordinate promise in a single-sentence quoted draft.
+  // Never synthesize a replacement or edit ordinary chat.
+  const draft = /^“([^。！？“”\n]{3,100})[，；](我?(?:会|一定)?(?:晚点|稍后|明天|今晚|之后)(?:确认好|找到了|找到后)?再?(?:发给你|发你|发送给你))。”$/u.exec(reply);
+  if (!draft) return reply;
+  const time = /晚点|稍后|明天|今晚|之后/u.exec(draft[2])?.[0];
+  if (!time) return reply;
+  const permission = new RegExp('(?:^|[，。；！\\n])\\s*(?:可以写|就说|说明|告诉对方|我会|我打算|我决定)\\s*(?:我(?:会|打算|决定)?)?\\s*'+time+'(?:再)?(?:发|发送)', 'u');
+  const revoke = /(?:别|不要|不用|不必|不能|不想)(?:再|先|替我|帮我)?(?:承诺(?:具体)?(?:时间|日期|何时发)|写(?:具体)?(?:时间|日期)|(?:说|告诉对方)(?:我(?:会)?)?(?:晚点|稍后|明天|今晚|之后)(?:再)?发)/u;
+  let allowed = false;
+  // Latest explicit instruction wins. Only positive clauses grant permission;
+  // quoted speech was removed above and does not grant or cancel it.
+  for (const clause of user.split(/[。；;！!\n]/u)) {
+    if (revoke.test(clause)) allowed = false;
+    else if (permission.test(clause)) allowed = true;
+  }
+  if (allowed) return reply;
+  return '“'+draft[1]+'。”';
+}
+
+function ef399ExplicitExploration(message: string): boolean {
+  // Do not treat a quoted request or an ambiguous negative boundary as permission.
+  const clean = message.replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"/gu, '');
+  if (ef399ExplicitStopAtEnd(clean) || /(?:别分析|不要分析|不用分析|别问|不要问|不想聊|不想弄明白)/u.test(clean)) return false;
+  return /(?:^|[。！!，,；;\n])\s*(?:(?:但是|但|不过)\s*)?(?:我)?(?:想(?:跟你|和你|一起)?(?:弄明白|聊聊|看看)|愿意(?:和你|一起)?多聊)(?:这|为|那|刚|自|一|$)/u.test(clean);
+}
+
+function ef399ExplicitStopAtEnd(message: string): boolean {
+  // Only a complete, unquoted last clause. A mention/quotation isn't a request.
+  const finalClause = message.trim().replace(/[。！!；;\s]+$/u, '')
+    .split(/[，,。！!；;\n]/u).at(-1)?.trim() ?? '';
+  return /^(?:我)?(?:(?:这里|这个话题)?(?:先)?不聊(?:(?:这个|这件事|这事))?了|先停(?:一下|在这儿)?|不用(?:再)?说了|到此为止)$/u.test(finalClause);
+}
+function mode(s: string){
+ const removeQuotes=s.replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"/gu,"");
+ let m="none";
+ for(let t of removeQuotes.split(/[，,。；;！!]/u)){
+ t=t.trim().replace(/^(?:不过|现在|那|还是|但|算了|请|你)\s*/u,"");
+ if(/^(?:别分析我(?:为啥急|为什么急)?)(?:了|吧)?$/u.test(t)) {m="no-analysis";continue;}
+ if(/^(?:不用(?:再)?(?:帮我想(?:办法)?|给建议|说)|先别给建议|先听我说|我(?:只|就)吐槽(?:一下|一句)|我只想说两句)(?:了|吧)?$/u.test(t))m="stop";
+ else if(/^(?:帮我想(?:个|一个)?办法|能帮我想(?:个|一个)?办法吗|给我一个办法|我现在要怎么处理|帮我想想(?:先弄哪儿|这包先怎么弄))[？?]?$/u.test(t))m="ask";
+ }
+ return m;
+}
+
+function repair(previous: string,current: string,reply: string){
+  const clean=(s: string)=>s.replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"/gu,"");
+  const u=clean(current);
+  if(/(?:你?帮我想|帮我看看|能不能帮我|怎么(?:办|处理|改)|先(?:选|试)哪个|给我.{0,4}办法)/u.test(u))return reply;
+  const denied=/^\s*(?:我(?:真)?\s*)?(?:其实\s*)?(?:没(?:有)?(?:觉得)?|并不|不(?:是)?)(扫兴|紧张|无奈|失望|害怕)(?=[，,。！!；;]|$)/u.exec(u)?.[1]; 
+  if(!denied||!new RegExp(`(?:你|让人|确实|有点|挺|听起来)[^。！？]{0,8}${denied}`,'u').test(clean(previous)))return reply;
+  if(/^\s*(?:哈哈|笑死)|身体.{0,6}诚实|没白买|还过得去|吃完就好|(?:你|让人|确实|有点|挺|听起来)[^。！？]{0,8}(?:扫兴|紧张|无奈|失望|害怕|焦虑)/u.test(reply))return "是我想多了。";
+  return reply;
+}
+
+function acceptShortFinal(raw: string,scope: string,completed: boolean) {if(scope!=="dev-free-text"||completed!==true)return "";const s=raw.trim();if (s === "好。") return s;return Array.from(s).length<=24&&/^[\p{Script=Han}，、。！？；…“”]{3,24}$/u.test(s)&&/[\p{Script=Han}]/u.test(s)&&/[。！？…]$/u.test(s)&&!/^(?:分析|思考|推理|计划|草稿|步骤|总结|候选|最终回复|答复)/u.test(s)?s:"";}
+
 function extractFinalChineseResponse(raw: string): string {
   if (!raw || raw.length < 20) return '';
 
@@ -1184,9 +1305,13 @@ function getNormalChatResponse(roleId: string): { frontFlow: string; reaction: s
 // 接口 1：POST /api/v1/chat/start
 // 即时返回前端流 + 触发后台百炼调用
 // ============================================================
+type QaAdmissionState = 'admitted' | 'budget_denied' | 'not_available';
+type ProviderQaConfig = NonNullable<Parameters<typeof guardedDispatch>[3]>;
 async function handleChatStart(req: express.Request, res: express.Response, isDevEphemeral = false) {
   const receivedAt = Date.now();
+  const requestedFreeform = req.body?.devFreeformQa === true;
   let devConversation: DevConversation | undefined;
+  let freeformConfig: ProviderQaConfig | undefined;
   let devReplay: DevRetryResult | undefined;
   const accept = req.get('accept')?.trim();
   const negotiatedPractice = isDevEphemeral ? negotiatePracticeContract(accept, process.env.DEV_PRACTICE_V2) : undefined;
@@ -1226,7 +1351,7 @@ async function handleChatStart(req: express.Request, res: express.Response, isDe
       if (!isValidDevEphemeralRequest(req.body, retryNegotiated)) {
         return res.status(400).json({ error: 'invalid_dev_request' });
       }
-    } else if (req.body && (Object.hasOwn(req.body, 'requestMode') || Object.hasOwn(req.body, 'liveResponseQa'))) {
+    } else if (req.body && (Object.hasOwn(req.body, 'requestMode') || Object.hasOwn(req.body, 'liveResponseQa') || Object.hasOwn(req.body, 'devFreeformQa'))) {
       return res.status(400).json({ error: 'invalid_request_mode' });
     }
     if (isDevEphemeral && req.aborted) return res.status(409).json({ error: 'dev_conversation_unavailable' });
@@ -1273,11 +1398,17 @@ async function handleChatStart(req: express.Request, res: express.Response, isDe
     const { requestId } = req.body;
     let userTurn = 1;
     if (isDevEphemeral) {
+      if (requestedFreeform) {
+        if (negotiatedPractice || accept?.includes('dev-reply-contract') || req.get('x-dev-retry-contract') || req.get('x-dev-candidate-diagnostic')
+          || req.aborted) return res.status(404).json({ error: 'resource_not_found' });
+        freeformConfig = await loadDevFreeformRuntime(authenticated.session.id, API_KEY_LIGHT);
+        if (!freeformConfig || req.aborted) return res.status(404).json({ error: 'resource_not_found' });
+      }
       const begun = devConversations.begin(authenticated.session.id, requestId, receivedAt,
         req.body.devConversationId, req.body.afterRequestId, retryNegotiated ? {
           inputDigest: crypto.createHash('sha256').update(JSON.stringify([negotiatedPractice, message])).digest('hex'),
           retryOfRequestId: req.body.retryOfRequestId,
-        } : undefined);
+        } : undefined, requestedFreeform);
       if (!begun.ok) {
         if (begun.pending) res.setHeader('X-Dev-Retry-State', 'pending');
         return res.status(begun.status).json({ error: 'dev_conversation_unavailable' });
@@ -1409,6 +1540,8 @@ async function handleChatStart(req: express.Request, res: express.Response, isDe
       ef45ProbeMarker,
     };
     if (isDevEphemeral && devConversation) {
+      if (req.body.liveResponseQa === true) session.devFixedLiveQa = true;
+      if (freeformConfig) Object.defineProperty(session, 'devFreeformRuntime', { value: freeformConfig, enumerable: false });
       session.devConversationId = devConversation.id;
       session.devRequestId = requestId;
       if (negotiatedPractice) {
@@ -1443,10 +1576,37 @@ async function handleChatStart(req: express.Request, res: express.Response, isDe
       ef45ProbeMarker,
     });
 
+    // Freeform only waits for the verified budget decision, never for a model response.
+    if (session.devFreeformRuntime) {
+      let active = true;
+      const decision = await new Promise<QaAdmissionState>(resolve => {
+        const finish = (state: QaAdmissionState) => {
+          if (!active) return false;
+          const present = !req.aborted && !session.devAbort?.signal.aborted;
+          active = false;
+          clearTimeout(timer);
+          resolve(present ? state : 'not_available');
+          return present;
+        };
+        const timer = setTimeout(() => finish('not_available'), 2000);
+        session.devFreeformReady = finish;
+        void startDeepAnalysis(session,userTurn,receivedAt+135000).then(()=>finish('not_available'),()=>finish('not_available'));
+      });
+      if (decision !== 'admitted') {
+        if (devConversation) devConversations.invalidate(devConversation.id);
+        if (decision === 'budget_denied') {
+          res.setHeader('X-Dev-Freeform-State','budget-denied');
+          return res.status(429).json({error:'dev_budget_denied'});
+        }
+        return res.status(404).json({error:'resource_not_found'});
+      }
+    }
+
     // 6. 立即返回前端流 + R+C + 时间线模板 + FlowContext（不等待百炼）
     res.json({
       sessionId,
       ...(isDevEphemeral ? { requestMode: DEV_EPHEMERAL_REQUEST_MODE,
+        ...(requestedFreeform ? { devFreeformQa: true as const } : {}),
         ...(session.devReplyContract ? { devReplyContract: session.devReplyContract } : {}),
         ...(session.devRetryContract ? { devRetryContract: session.devRetryContract } : {}),
         ...(session.devCandidateDiagnostic ? { devCandidateDiagnostic: CANDIDATE_DIAGNOSTIC_CONTRACT } : {}),
@@ -1472,6 +1632,7 @@ async function handleChatStart(req: express.Request, res: express.Response, isDe
     });
 
     // 7. 后台异步调用百炼（normal_chat 跳过深度分析）
+    if (session.devFreeformRuntime) return; // Freeform already launched after a verified reservation.
     if (devReplay) return; // Replay accepted output only; no provider call or duplicate context pair.
     if (normalChat && !isDevEphemeral) {
       console.log('[Start] Request mode selected', {
@@ -1788,5 +1949,6 @@ if (process.env.NODE_ENV !== 'test') {
     console.log(`DASHSCOPE_API_KEY_DEEP: ${API_KEY_DEEP ? 'SET' : 'NOT SET'}`);
   });
 }
+
 
 

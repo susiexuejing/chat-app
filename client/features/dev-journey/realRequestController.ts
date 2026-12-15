@@ -40,6 +40,8 @@ export interface DevRealRequestSnapshot {
   readonly canSend: boolean;
   readonly canRetry?: boolean;
   readonly preserveDraft?: boolean;
+  readonly emptyFreeTextReply?: true;
+  readonly budgetRejectedDraft?: string;
   /** Stable identity of the user bubble across manual attempts. */
   readonly logicalRequestId?: string;
   /** Observed backend output, not proof of a provider/model or semantic grounding. */
@@ -142,7 +144,8 @@ export function createDevRealRequestController(options: {
       try { void transport.end(requestId).catch(() => undefined); } catch { /* expiry remains the backstop */ }
     }
   }
-  function end(status: 'failed' | 'stopped', error: string | null) {
+  function end(status: 'failed' | 'stopped', error: string | null, preserveEmptyFreeText = false) {
+    const prior = snapshot;
     if (error === EXPIRED_MESSAGE && options.allowCandidateDiagnostics) {
       const endGeneration = generation;
       try { options.onCandidateDiagnosticExpiry?.(); } catch { /* cleanup must not prevent expiry */ }
@@ -153,7 +156,12 @@ export function createDevRealRequestController(options: {
     const endGeneration = generation + 1;
     invalidate();
     if (disposed || generation !== endGeneration) return;
-    publish({ ...initial(), status, error, canSend: false });
+    publish({ ...initial(), status, error, canSend: false,
+      ...(preserveEmptyFreeText ? {
+        inputText: prior.inputText, requestId: prior.requestId, logicalRequestId: prior.logicalRequestId,
+        sentAt: prior.sentAt, completedTurns: prior.completedTurns, preserveDraft: true, emptyFreeTextReply: true,
+      } : {}),
+    });
   }
   function recover(anchor: string, pending = false) {
     // Keep the original fixed expiry and completed turns. Revoke old callbacks
@@ -335,7 +343,7 @@ export function createDevRealRequestController(options: {
         const success = terminal && !failed && !!completedText.trim();
         if (!success) {
           if (recoveryNegotiated && !terminalFailure) recover(requestId);
-          else end('failed', failed ? FAILED_MESSAGE : EMPTY_MESSAGE);
+          else end('failed', failed ? FAILED_MESSAGE : EMPTY_MESSAGE, terminal && !failed && !start.devReplyContract);
           return false;
         }
         active = null;
@@ -344,7 +352,16 @@ export function createDevRealRequestController(options: {
       } catch (error) {
         const expired = !!error && typeof error === 'object' && 'message' in error && error.message === 'dev_request_expired_or_clock_skew';
         if (isCurrent()) {
-          if (!startAcknowledged && retryOfRequestId && error && typeof error === 'object' && 'code' in error && error.code === 'dev_retry_pending') {
+          if (!startAcknowledged && !retryOfRequestId && error && typeof error === 'object' && 'code' in error && error.code === 'dev_budget_denied') {
+            const prior = snapshot;
+            // A confirmed pre-dispatch denial did not create this turn.
+            latestRequestId = context?.afterRequestId ?? null;
+            const denialGeneration = generation + 1;
+            invalidate();
+            if (!disposed && generation === denialGeneration) publish({ ...initial(), status: 'failed', canSend: false,
+              completedTurns: prior.completedTurns, preserveDraft: true, budgetRejectedDraft: message,
+              error: '本次没有发送：今天的测试预算不足。你可以保留这段草稿。' });
+          } else if (!startAcknowledged && retryOfRequestId && error && typeof error === 'object' && 'code' in error && error.code === 'dev_retry_pending') {
             // 409 pending did not admit this attempt: keep the acknowledged anchor.
             latestRequestId = retryOfRequestId;
             recover(retryOfRequestId, true);
@@ -375,3 +392,9 @@ export function createDevRealRequestController(options: {
   return controller;
 }
 
+
+/** Explicit local continuation aid: never submits, restores history, or replaces a draft. */
+export function draftForFreshDevConversation(snapshot: DevRealRequestSnapshot, draft: string, editedSinceStart = false): string | null {
+  if (snapshot.status !== 'failed' || (!snapshot.emptyFreeTextReply && snapshot.budgetRejectedDraft === undefined)) return null;
+  return editedSinceStart || draft.trim() ? draft : snapshot.budgetRejectedDraft ?? snapshot.inputText;
+}
