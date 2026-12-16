@@ -645,6 +645,20 @@ export async function endDevConversation(requestId: string): Promise<void> {
   } finally { clearTimeout(timeout); }
 }
 
+export async function postEf399Pairing(action: 'start' | 'stop', body: {proof: string} | Record<string, never>, signal?: AbortSignal): Promise<{status: number}> {
+  if (process.env.EXPO_PUBLIC_APP_ENV !== 'DEV' || process.env.EXPO_PUBLIC_EF399_FREEFORM_QA !== '1') return { status: 404 };
+  const BASE = getBackendUrl();
+  const auth = await getAnonymousRequestOptions(BASE, 'POST');
+  throwIfChatAborted(signal);
+  const response = await fetch(`${BASE}/api/v1/chat/dev-journey/pairing/${action}`, {
+    method: 'POST', credentials: auth.credentials, signal,
+    cache: 'no-store', redirect: 'error',
+    headers: { 'Content-Type': 'application/json', ...auth.headers },
+    body: JSON.stringify(body),
+  });
+  return { status: response.status };
+}
+
 function throwIfChatAborted(signal?: AbortSignal): void {
   if (!signal?.aborted) return;
   const error = new Error('chat_request_aborted');

@@ -285,6 +285,7 @@ export async function harness(options = {}) {
   };
   // Only explicitly opted fixture runs receive a synthetic budget; no provider sockets.
   imports['./ef399DevRuntime'] = {
+    devBrowserPairing: { enabled: false },
     loadDevFreeformRuntime: (activeOwner, ordinaryCredential) => options.sharedQaBudget && nodeEnv==='development' && activeOwner===OWNER
       ? { enabled:true, environment:'development', owner:OWNER, now:()=>now,
           approvedUntil:now+60_000, dedicatedCredential:'fixture-dedicated-only', ordinaryCredential,

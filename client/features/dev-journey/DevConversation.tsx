@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { PATH_REHEARSAL } from '@/features/synthetic-demo/repository';
 import { MessageListView } from '@/screens/chat/components/MessageListView';
 import { MultimodalInputView } from '@/screens/chat/components/MultimodalInputView';
+import { postEf399Pairing } from '@/screens/chat/api/cozeApi';
 import type { ChatMessage } from '@/screens/chat/types';
 import { createDevRealRequestControllerForRuntime } from '@/features/dev-journey/realRequestAdapter';
 import {
@@ -81,6 +82,27 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
   const livePreview = liveResponseRehearsal && visualPreview && process.env.EXPO_PUBLIC_APP_ENV === 'DEV';
   const accountPreview = Boolean(accountPathTurn && visualPreview && process.env.EXPO_PUBLIC_APP_ENV === 'DEV');
   const freeformPreview = devFreeformQa && visualPreview && !livePreview && !accountPreview && process.env.EXPO_PUBLIC_APP_ENV === 'DEV';
+  const [pairingCode, setPairingCode] = useState('');
+  type PairState = 'locked' | 'starting' | 'active' | 'stopping' | 'end-unconfirmed' | 'ended';
+  const [pairState, setPairState] = useState<PairState>('locked');
+  const pairStateRef = useRef<PairState>('locked');
+  const setPair = (state: PairState) => { pairStateRef.current = state; setPairState(state); };
+  const changePairing = async (action: 'start' | 'stop') => {
+    if (!freeformPreview) return;
+    const starting = action === 'start';
+    const before = pairStateRef.current;
+    if (starting ? before !== 'locked' || !/^[\w-]{43}$/.test(pairingCode)
+      : before !== 'active' && before !== 'end-unconfirmed') return;
+    const payload: { proof: string } | Record<string, never> = starting ? { proof: pairingCode } : {};
+    setPairingCode('');
+    setPair(starting ? 'starting' : 'stopping');
+    if (!starting) controller.current?.stop();
+    let code = 0;
+    const ac = new AbortController();
+    const timeout = setTimeout(() => ac.abort(), 5000);
+    try { code = (await postEf399Pairing(action, payload, ac.signal)).status; } catch {} finally { clearTimeout(timeout); }
+    setPair(starting ? code === 204 ? 'active' : 'locked' : code === 204 ? 'ended' : 'end-unconfirmed');
+  };
   const accountPending = useRef<AbortController | null>(null);
   const [accountState, setAccountState] = useState<{ status: 'idle' | 'pending' | 'failed' | 'complete'; reply?: string; saved?: boolean }>({status:'idle'});
   const liveAttempted = useRef(false);
@@ -205,6 +227,7 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
       setInput('');
       return;
     }
+    if (freeformPreview && pairStateRef.current !== 'active') return;
     if ((visualPreview && !freeformPreview) || !input.trim() || controller.current?.getSnapshot() !== state || !state.canSend) return;
     if (beforeSend && !beforeSend()) { leave(); return; }
     // Preflight can fail before a turn is accepted. Keep the unsent draft in
@@ -265,6 +288,12 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
       {accountPreview ? null : livePreview ? <Text testID="live-response-qa-notice" className="text-xs text-stone-700">DEV 实时回复验收 · 点击发送才请求百炼。只允许这条测试消息，不保存到「我的路径」，不代替手机号登录验收。</Text> :
       <Pressable accessibilityRole="button" accessibilityLabel="AI 陪伴，非诊断；切换虚构样例" onPress={() => setShowSafetyControls(value => !value)} className="self-start rounded-full px-2 py-1" style={{ backgroundColor: '#f0e9e1', minHeight: 28 }}><Text className="text-xs" style={{ color: '#51433a' }}>AI 陪伴 · 非诊断 ⓘ</Text></Pressable>}
       {freeformPreview && <View className="gap-2">
+        {pairState === 'locked' && <><TextInput accessibilityLabel="一次性测试凭证" secureTextEntry autoComplete="off" maxLength={43}
+          value={pairingCode} onChangeText={setPairingCode} /><Action id="dev-pair-start" title="开启本轮测试" onPress={() => { void changePairing('start'); }} /></>}
+        {(pairState === 'active' || pairState === 'end-unconfirmed') && <Action id="dev-pair-end"
+          title={pairState === 'end-unconfirmed' ? '重新确认结束' : '结束本轮测试'} onPress={() => { void changePairing('stop'); }} />}
+        {pairState === 'end-unconfirmed' && <Text>已锁定发送，服务端尚未确认结束。</Text>}
+        {pairState === 'ended' && <Text>本轮测试已结束。</Text>}
         <Text testID="freeform-qa-status" accessibilityLiveRegion="polite" className="text-xs text-stone-700">{statusText}</Text>
         {busy && <Action id="dev-freeform-stop" title="停止等待" onPress={leave} />}
         {(state.emptyFreeTextReply || state.budgetRejectedDraft !== undefined) && <Action id="dev-freeform-draft" title="带草稿开新对话" onPress={openFreshWithDraft} />}
@@ -294,7 +323,7 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
       {accountPreview ? <Action id="account-qa-chat-fixture" title="载入测试消息" onPress={() => { if (accountState.status==='idle') setInput(LIVE_RESPONSE_FIXTURE); }} /> : livePreview ? <Action id="live-response-qa-fixture" title="载入测试消息" onPress={() => { if (!liveAttempted.current) setInput(LIVE_RESPONSE_FIXTURE); }} /> : freeformPreview ? null :
       <Pressable accessibilityRole="button" accessibilityLabel="切换虚构聊天示例" onPress={() => setShowSafetyControls(value => !value)} className="items-center justify-center rounded-full border" style={{ width: 36, height: 36, borderColor: '#e2d7cc' }}><Ionicons name="add" size={22} color="#69574b" /></Pressable>}
       <TextInput testID="chat-input" accessibilityLabel={livePreview ? '本次测试消息' : '虚构场景输入'} editable={!livePreview&&!accountPreview} placeholder={livePreview||accountPreview ? '载入固定测试消息' : '写下你想说的'} placeholderTextColor="#76695e" value={input} onChangeText={editInput} className="flex-1 rounded-full border px-4 py-2 text-base" style={{ minHeight: 42, maxHeight: 100, borderColor: '#efe4d9', color: '#30241d' }} />
-      <Pressable testID="chat-send" accessibilityRole="button" accessibilityLabel={accountPreview ? '发送测试消息并尝试保存路径' : livePreview ? '发送给百炼' : freeformPreview ? '发送真实 DEV 请求' : '发送本地演示消息'} disabled={accountPreview ? accountState.status!=='idle'||input!==LIVE_RESPONSE_FIXTURE : livePreview ? liveSent || busy || !state.canSend || input !== LIVE_RESPONSE_FIXTURE : freeformPreview ? busy || !state.canSend || !input.trim() : !patternExample || !input.trim()} onPress={send} className="items-center justify-center rounded-full" style={{ backgroundColor: '#a7461b', width: 44, height: 44, opacity: input.trim() ? 1 : 0.65 }}><Ionicons name="send" size={17} color="#fff" /></Pressable>
+      <Pressable testID="chat-send" accessibilityRole="button" accessibilityLabel={accountPreview ? '发送测试消息并尝试保存路径' : livePreview ? '发送给百炼' : freeformPreview ? '发送真实 DEV 请求' : '发送本地演示消息'} disabled={accountPreview ? accountState.status!=='idle'||input!==LIVE_RESPONSE_FIXTURE : livePreview ? liveSent || busy || !state.canSend || input !== LIVE_RESPONSE_FIXTURE : freeformPreview ? pairState !== 'active' || busy || !state.canSend || !input.trim() : !patternExample || !input.trim()} onPress={send} className="items-center justify-center rounded-full" style={{ backgroundColor: '#a7461b', width: 44, height: 44, opacity: input.trim() ? 1 : 0.65 }}><Ionicons name="send" size={17} color="#fff" /></Pressable>
     </View>
     <Modal visible={historyOpen} transparent animationType="fade" onRequestClose={() => setHistoryOpen(false)}>
       <View className="mx-auto w-full flex-1 flex-row" style={{ maxWidth: 430 }}>
