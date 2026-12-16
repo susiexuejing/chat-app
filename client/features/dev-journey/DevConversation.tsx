@@ -91,7 +91,7 @@ export function DevConversation({ onConfirm, onDraftDiscard, footer, resetKey, b
     if (!freeformPreview) return;
     const starting = action === 'start';
     const before = pairStateRef.current;
-    if (starting ? before !== 'locked' || !/^[A-Za-z0-9_-]{43}$/.test(pairingCode)
+    if (starting ? before !== 'locked' || !/^[\w-]{43}$/.test(pairingCode)
       : before !== 'active' && before !== 'end-unconfirmed') return;
     const payload: { proof: string } | Record<string, never> = starting ? { proof: pairingCode } : {};
     setPairingCode('');
