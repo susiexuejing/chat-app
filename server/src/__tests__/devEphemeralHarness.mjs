@@ -283,8 +283,15 @@ export async function harness(options = {}) {
   imports['./flows/deepSystemPromptBuilder'] = {
     buildDeepSystemPrompt: tracked('prompt', (...args) => promptModule.namespace.buildDeepSystemPrompt(...args)),
   };
-  // Existing legacy fixtures leave optional DEV free-form configuration disabled.
-  imports['./ef399DevRuntime'] = { loadDevFreeformRuntime: () => undefined };
+  // Only explicitly opted fixture runs receive a synthetic budget; no provider sockets.
+  imports['./ef399DevRuntime'] = {
+    loadDevFreeformRuntime: (activeOwner, ordinaryCredential) => options.sharedQaBudget && nodeEnv==='development' && activeOwner===OWNER
+      ? { enabled:true, environment:'development', owner:OWNER, now:()=>now,
+          approvedUntil:now+60_000, dedicatedCredential:'fixture-dedicated-only', ordinaryCredential,
+          verifiedWorstMicroYuan:()=>20_000,
+          reserve:tracked('qa.budget.reserve', () => options.sharedQaBudget==='deny' ? false : true) }
+      : undefined,
+  };
   const guardedModule = await sourceModule('../ef399GuardedDispatch.ts');
   await guardedModule.link(specifier => {
     if (specifier !== 'node:buffer') throw new Error('Unexpected guarded DEV dependency');

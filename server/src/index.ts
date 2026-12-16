@@ -1397,9 +1397,10 @@ async function handleChatStart(req: express.Request, res: express.Response, isDe
     const { requestId } = req.body;
     let userTurn = 1;
     if (isDevEphemeral) {
-      if (requestedFreeform) {
-        if (negotiatedPractice || accept?.includes('dev-reply-contract') || req.get('x-dev-retry-contract') || req.get('x-dev-candidate-diagnostic')
-          || req.aborted) return res.status(404).json({ error: 'resource_not_found' });
+      if (requestedFreeform || req.body.liveResponseQa === true) {
+        if (requestedFreeform && (negotiatedPractice || accept?.includes('dev-reply-contract') || req.get('x-dev-retry-contract') || req.get('x-dev-candidate-diagnostic')
+          || req.aborted)) return res.status(404).json({ error: 'resource_not_found' });
+        if (req.aborted) return res.status(404).json({ error: 'resource_not_found' });
         freeformConfig = await loadDevFreeformRuntime(authenticated.session.id, API_KEY_LIGHT);
         if (!freeformConfig || req.aborted) return res.status(404).json({ error: 'resource_not_found' });
       }
@@ -1575,7 +1576,7 @@ async function handleChatStart(req: express.Request, res: express.Response, isDe
       ef45ProbeMarker,
     });
 
-    // Freeform only waits for the verified budget decision, never for a model response.
+    // Both controlled paid QA entries wait for a budget decision, never for a model response.
     if (session.devFreeformRuntime) {
       let active = true;
       const decision = await new Promise<QaAdmissionState>(resolve => {
@@ -1631,7 +1632,7 @@ async function handleChatStart(req: express.Request, res: express.Response, isDe
     });
 
     // 7. 后台异步调用百炼（normal_chat 跳过深度分析）
-    if (session.devFreeformRuntime) return; // Freeform already launched after a verified reservation.
+    if (session.devFreeformRuntime) return; // Controlled QA already launched after a verified reservation.
     if (devReplay) return; // Replay accepted output only; no provider call or duplicate context pair.
     if (normalChat && !isDevEphemeral) {
       console.log('[Start] Request mode selected', {

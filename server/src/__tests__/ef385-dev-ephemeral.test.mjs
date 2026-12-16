@@ -574,12 +574,20 @@ test('browser live-response QA only admits the armed DEV fixture once and requir
   const message = '开完会，最后那句话没人接。我还在想是不是我说错了。';
   const qa = (seq, extra={}) => body({ requestId: `${now}_qa_${seq}`, message, liveResponseQa:true, ...extra });
   for (const until of [undefined, String(now), String(now+300001), 'unconfigured']) {
-    const blocked=await harness({ now, liveQaUntil: until });
+    const blocked=await harness({ now, liveQaUntil: until, sharedQaBudget:true });
     assert.equal((await start(blocked, qa(1))).res.statusCode,404);
     assert.equal(blocked.providerRequests.length,0);
     assert.equal(blocked.calls.filter(x=>x.name==='qa.reserve').length,0);
   }
-  const h=await harness({ now, liveQaUntil:String(now+60_000) });
+  const noBudget=await harness({ now, liveQaUntil:String(now+60_000) });
+  assert.equal((await start(noBudget,qa(10))).res.statusCode,404);
+  assert.equal(noBudget.providerRequests.length,0);
+  assert.equal(noBudget.calls.filter(x=>x.name==='qa.reserve').length,0);
+  const denied=await harness({ now, liveQaUntil:String(now+60_000), sharedQaBudget:'deny' });
+  assert.equal((await start(denied,qa(11))).res.statusCode,429);
+  assert.equal(denied.providerRequests.length,0);
+  assert.equal(denied.calls.filter(x=>x.name==='qa.budget.reserve').length,1);
+  const h=await harness({ now, liveQaUntil:String(now+60_000), sharedQaBudget:true });
   const unauthenticated=await start(h,qa(1),{csrf:'wrong'});
   assert.ok([401,403].includes(unauthenticated.res.statusCode));
   assert.equal((await start(h,qa(2,{message:'自由文本不应被这个入口发送'}))).res.statusCode,404);
@@ -592,6 +600,7 @@ test('browser live-response QA only admits the armed DEV fixture once and requir
   assert.equal((await start(h,qa(5))).res.statusCode,200);
   assert.equal((await start(h,qa(6))).res.statusCode,404);
   assert.equal(h.calls.filter(x=>x.name==='qa.reserve').length,2);
+  assert.equal(h.calls.filter(x=>x.name==='qa.budget.reserve').length,1);
   assert.equal(h.providerRequests.length,1);
   assertIsolated(h);
 });
