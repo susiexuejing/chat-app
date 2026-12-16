@@ -1,4 +1,4 @@
-import { loadDevFreeformRuntime } from './ef399DevRuntime';
+import { devBrowserPairing, loadDevFreeformRuntime } from './ef399DevRuntime';
 import { guardedDispatch } from './ef399GuardedDispatch';
 import { DEV_PRACTICE_V2, negotiatePracticeContract, buildDevPracticeV2Contract, parseDevPracticeV2Outcome, type ValidatedPracticeReplyV2 } from './contracts/devPracticeV2';
 import { CANDIDATE_DIAGNOSTIC_CONTRACT, negotiateCandidateDiagnostic, type CandidateDiagnosticResult } from './contracts/candidateDiagnostic';
@@ -1401,7 +1401,7 @@ async function handleChatStart(req: express.Request, res: express.Response, isDe
         if (requestedFreeform && (negotiatedPractice || accept?.includes('dev-reply-contract') || req.get('x-dev-retry-contract') || req.get('x-dev-candidate-diagnostic')
           || req.aborted)) return res.status(404).json({ error: 'resource_not_found' });
         if (req.aborted) return res.status(404).json({ error: 'resource_not_found' });
-        freeformConfig = await loadDevFreeformRuntime(authenticated.session.id, API_KEY_LIGHT);
+        freeformConfig = await loadDevFreeformRuntime(authenticated.session.id, API_KEY_LIGHT, undefined, undefined, undefined, requestedFreeform);
         if (!freeformConfig || req.aborted) return res.status(404).json({ error: 'resource_not_found' });
       }
       const begun = devConversations.begin(authenticated.session.id, requestId, receivedAt,
@@ -1710,6 +1710,23 @@ async function handleChatStart(req: express.Request, res: express.Response, isDe
 app.post('/api/v1/chat/start', (req, res) => handleChatStart(req, res));
 if (process.env.NODE_ENV === 'development') {
   app.post(DEV_EPHEMERAL_START_PATH, (req, res) => handleChatStart(req, res, true));
+  for (const action of ['start', 'stop'] as const) {
+    app.post(`/api/v1/chat/dev-journey/pairing/${action}`, async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const unavailable = () => res.status(404).json({ error: 'resource_not_found' });
+      if (process.env.NODE_ENV !== 'development' || !devBrowserPairing.enabled) return unavailable();
+      const auth = await authenticateAnonymousRequest(req, { requireCsrf: true });
+      if (!auth.ok) return sendAnonymousFailure(res, auth.kind);
+      const body = req.body;
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return unavailable();
+      if (action === 'start') {
+        if (Object.keys(body).length !== 1 || !Object.hasOwn(body, 'proof')
+          || !(await devBrowserPairing.claim(auth.session.id, body.proof))) return unavailable();
+      } else if (Object.keys(body).length !== 0 || !devBrowserPairing.close(auth.session.id)) return unavailable();
+      return res.status(204).end();
+    });
+  }
+
   app.post(DEV_EPHEMERAL_END_PATH, async (req, res) => {
     if (process.env.NODE_ENV !== 'development') return res.status(404).json({ error: 'resource_not_found' });
     const authenticated = await authenticateAnonymousRequest(req, { requireCsrf: true });
