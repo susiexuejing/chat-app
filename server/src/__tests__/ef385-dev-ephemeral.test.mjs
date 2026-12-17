@@ -625,3 +625,26 @@ test('DEV free-form respects a colloquial stop in ordinary language and does not
     assertIsolated(h);
   }
 });
+test('DEV free-form does not send or retain an unsupported promise about an unavailable original', async () => {
+  const message = '只有带日期那张可以。找不到就告诉我，别发别的。';
+  const safe = '我这里没法查找那份原件，也不会拿别的代替。';
+  for (const raw of [
+    '明白，只找带日期的那张。若找不到我会直接告知，绝不发其他图片。',
+    '若找不到带日期的那张，我会直接告诉你，绝不发其他票。'
+  ]) {
+    const h = await harness({ now: 1796997600000, sharedQaBudget: true, provider: async () => providerResponse({ text: raw }) });
+    const first = await start(h, body({ requestId: h.now() + '_source_only', message, devFreeformQa: true }));
+    assert.equal(first.res.statusCode, 200);
+    const stream = await open(h, first.res.body.sessionId);
+    h.tick(3100);
+    await settle();
+    assert.equal(stream.events().filter(e => e.eventType === 'deep.delta').map(e => e.content).join(''), safe);
+    assert.equal(stream.events().at(-1)?.eventType, 'turn.completed');
+    const next = await start(h, body({ requestId: h.now() + '_source_next', message: '那先不发了。我刚发现原文件还在手机上。', devFreeformQa: true, devConversationId: first.res.body.devConversationId, afterRequestId: first.req.body.requestId }));
+    assert.equal(next.res.statusCode, 200);
+    const sent = JSON.parse(h.providerRequests.at(-1).options.body).messages.slice(1);
+    assert.equal(sent.find(m => m.role === 'assistant').content, safe);
+    assert.equal(sent.some(m => m.content.includes(raw)), false);
+    assertIsolated(h);
+  }
+});
