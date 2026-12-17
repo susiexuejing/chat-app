@@ -648,3 +648,42 @@ test('DEV free-form does not send or retain an unsupported promise about an unav
     assertIsolated(h);
   }
 });
+
+test('completed DEV reminder labels and enclosing quotes display and persist verbatim', async () => {
+  const message = '给我一句照片备份的提醒文字。';
+  for (const raw of ['提醒：今晚记得备份照片。', '“今晚记得备份照片。”', '「今晚记得备份照片。」']) {
+    const h = await harness({ now: 1796997600000, sharedQaBudget: true, provider: async () => providerResponse({ text: raw }) });
+    const first = await start(h, body({ requestId: h.now() + '_short_reminder', message, devFreeformQa: true }));
+    assert.equal(first.res.statusCode, 200);
+    const stream = await open(h, first.res.body.sessionId);
+    h.tick(3100);
+    await settle();
+    assert.equal(stream.events().filter(e => e.eventType === 'deep.delta').map(e => e.content).join(''), raw);
+    assert.equal(stream.events().at(-1)?.eventType, 'turn.completed');
+    const next = await start(h, body({ requestId: h.now() + '_reminder_next', message: '对，今晚就备份。', devFreeformQa: true, devConversationId: first.res.body.devConversationId, afterRequestId: first.req.body.requestId }));
+    assert.equal(next.res.statusCode, 200);
+    const sent = JSON.parse(h.providerRequests.at(-1).options.body).messages.slice(1);
+    assert.equal(sent.find(m => m.role === 'assistant').content, raw);
+    assertIsolated(h);
+  }
+});
+
+test('DEV short reply exception does not expose a reasoning prefix or incomplete stream', async () => {
+  const message = '给我一句照片备份的提醒文字。';
+  for (const options of [
+    {text:'“分析今晚记得备份照片。”'},
+    {text:'提醒：推理应该如何回复。'},
+    {text:'“今晚记得备份照片。'},
+    {text:'“今晚记得备份照片。”', readError: true},
+    {text:'“今晚记得备份照片。”', reasoning: true},
+  ]) {
+    const h = await harness({now: 1796997600000, sharedQaBudget: true, provider: async () => providerResponse(options)});
+    const first = await start(h, body({requestId: h.now() + '_short_block', message, devFreeformQa: true}));
+    assert.equal(first.res.statusCode, 200);
+    const stream = await open(h, first.res.body.sessionId);
+    h.tick(3100);
+    await settle();
+    assert.equal(stream.events().some(e => e.eventType === 'deep.delta' && e.content.includes(options.text)), false, options.text);
+    assertIsolated(h);
+  }
+});
