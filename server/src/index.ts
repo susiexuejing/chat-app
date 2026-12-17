@@ -848,6 +848,12 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
       && /^(?:你可以|你最好|建议你|先用|把.{0,12}(?:放|铺|擦))/u.test(completedChunks.join('').trim())) {
       completedChunks.splice(0, completedChunks.length, '好，先不想办法。');
     }
+
+    if (useFreeformQa && providerCompleted && !providerTruncated) {
+      const original = completedChunks.join('');
+      const revised = ef399AvoidUnsupportedOriginalPromise(session.userMessage, original, { canAccess: false, canAct: false });
+      if (revised !== original) completedChunks.splice(0, completedChunks.length, revised);
+    }
     if (isDevEphemeral) session.deepChunks.push(...completedChunks);
     session.deepDone = true;
     writeEf118RuntimeAudit({ providerCategory: 'stream_completed', ef45ProbeMarker });
@@ -1068,6 +1074,10 @@ function ef399TrimUnsupportedDraftPromise(message: string, reply: string, previo
   if (allowed) return reply;
   return '“'+draft[1]+'。”';
 }
+
+const ef399AvoidUnsupportedOriginalPromise = (u: string, r: string, { canAccess, canAct }: { canAccess?: boolean; canAct?: boolean } = {})=>{if(canAccess!==false||canAct!==false)return r;const clean=(s: string)=>s.replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"/gu,"");const t=clean(u);if(/(?:帮我|替我|给我).{0,4}(?:写|拟|改|起草)|按原话复述/u.test(t))return r;
+if(!/(?:只(?:有|能|准|要|发|用)|仅限)/u.test(t)||!/(?:找不到|没找到|查不到|拿不到)/u.test(t)||!/(?:别|不要|不用|不许|不能|不可以).{0,5}(?:发|用|换|拿|代替).{0,7}(?:别的|其他|替代)/u.test(t))return r;
+const x=clean(r);if(!/(?:我(?:会|来|帮你).{0,10}(?:告知|告诉你|找|查|核对|发)|只找).{0,25}/u.test(x))return r;return "我这里没法查找那份原件，也不会拿别的代替。";};
 
 function ef399ExplicitExploration(message: string): boolean {
   // Do not treat a quoted request or an ambiguous negative boundary as permission.
