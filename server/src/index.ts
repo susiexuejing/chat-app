@@ -1080,7 +1080,7 @@ function ef399ExplicitStopAtEnd(message: string): boolean {
   // Only a complete, unquoted last clause. A mention/quotation isn't a request.
   const finalClause = message.trim().replace(/[。！!；;\s]+$/u, '')
     .split(/[，,。！!；;\n]/u).at(-1)?.trim() ?? '';
-  return /^(?:我)?(?:(?:这里|这个话题)?(?:先)?不聊(?:(?:这个|这件事|这事))?了|先停(?:一下|在这儿)?|不用(?:再)?说了|到此为止)$/u.test(finalClause);
+  return /^(?:(?:我)?(?:(?:这里|这个话题)?(?:先)?不聊(?:(?:这个|这件事|这事))?了|先停(?:一下|在这儿)?|不用(?:再)?说了|到此为止)|(?:我)?(?:就|先)?说到这(?:儿|里)(?:吧|了)?|先到这(?:儿|里)(?:吧|了)?|我想安静(?:一会儿|会儿))$/u.test(finalClause);
 }
 function mode(s: string){
  const removeQuotes=s.replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"/gu,"");
