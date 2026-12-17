@@ -179,12 +179,13 @@ export async function harness(options = {}) {
       return provider(url, options);
     },
   });
-  const ts = nodeModule.stripTypeScriptTypes ? null : nodeModule.createRequire(import.meta.url)('typescript');
+  const nativeStrip = !process.env.EF399_FORCE_TRANSPILE && nodeModule.stripTypeScriptTypes;
+  const ts = nativeStrip ? null : nodeModule.createRequire(import.meta.url)('typescript');
   async function sourceModule(relative) {
     const url = new URL(relative, import.meta.url);
     const original = await readFile(url, 'utf8');
-    const source = nodeModule.stripTypeScriptTypes
-      ? nodeModule.stripTypeScriptTypes(original, { mode: 'strip' })
+    const source = nativeStrip
+      ? nativeStrip(original, { mode: 'strip' })
       : ts.transpileModule(original, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
     return new vm.SourceTextModule(source, { context, identifier: url.href });
   }
@@ -299,6 +300,13 @@ export async function harness(options = {}) {
     return new vm.SyntheticModule(['Buffer'], function () { this.setExport('Buffer', Buffer); }, { context });
   });
   await guardedModule.evaluate();
+  const evidenceFactory=options.evidenceDir?(await import('./loadEf399ScopedWebEvidence.mjs')).makeEf399ScopedWebEvidence:undefined;
+  imports['./ef399ScopedWebEvidence'] = {
+    makeEf399ScopedWebEvidence: () => evidenceFactory ? evidenceFactory({
+      NODE_ENV:'development', EF399_QA_WEB_EVIDENCE:'1', EF399_QA_WEB_EVIDENCE_DIR:options.evidenceDir,
+      EF399_DEV_FREEFORM_UNTIL_MS:String(now+60000),
+    }, o=>o===OWNER, ()=>now) : {sent(){},final(){}}
+  };
   const module = await sourceModule('../index.ts');
   await module.link(specifier => {
     if (specifier === './devEphemeralChat') return modeModule;

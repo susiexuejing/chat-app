@@ -1,3 +1,4 @@
+import { makeEf399ScopedWebEvidence } from './ef399ScopedWebEvidence';
 import { devBrowserPairing, loadDevFreeformRuntime } from './ef399DevRuntime';
 import { guardedDispatch } from './ef399GuardedDispatch';
 import { DEV_PRACTICE_V2, negotiatePracticeContract, buildDevPracticeV2Contract, parseDevPracticeV2Outcome, type ValidatedPracticeReplyV2 } from './contracts/devPracticeV2';
@@ -93,6 +94,7 @@ import {
 console.log('DASHSCOPE_API_KEY:', process.env.DASHSCOPE_API_KEY ? 'SET' : 'NOT SET');
 console.log('DASHSCOPE_API_KEY_DEEP:', process.env.DASHSCOPE_API_KEY_DEEP ? 'SET' : 'NOT SET');
 
+const ef399QaEvidence = makeEf399ScopedWebEvidence(process.env, owner => devBrowserPairing.permits(owner));
 export const app = express();
 const port = process.env.PORT || 9091;
 
@@ -378,7 +380,14 @@ async function callDashScope(
     }
     const request = freeform ? guardedDispatch({
       owner: freeform.owner, requestId: freeform.requestId, approvedUntil: freeform.config.approvedUntil, signal: controller.signal,
-    },url,body,freeform.config,fetch,()=>freeform.ready?.('admitted')===true).then(result=>{
+    },url,body,freeform.config,(endpoint,args)=>{
+      const pending=fetch(endpoint,args);
+      ef399QaEvidence.sent({
+        owner:freeform.owner,turn:freeform.requestId,
+        message:messages.at(-1)?.content ?? '',assistantHistory:messages.filter(message=>message.role==='assistant').map(message=>message.content),
+      });
+      return pending;
+    },()=>freeform.ready?.('admitted')===true).then(result=>{
       if (typeof result==='string') {
         freeform.ready?.(result);
         throw new Error('dev_freeform_'+result);
@@ -713,6 +722,12 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
       if (cancelRead) session.devAbort?.signal.removeEventListener('abort', cancelRead);
     }
 
+    if (useFreeformQa && session.devFreeformRuntime && session.devRequestId) {
+      ef399QaEvidence.final({
+        owner:session.ownerSessionId,turn:session.devRequestId,
+        complete:providerCompleted && !providerTruncated && !providerRefused,content:deepContentBuffer,
+      });
+    }
     if (providerRefused) { setSafeDeepError(session, 'deep_analysis_failure', false); return; }
     // Stage DEV validation locally. Synchronous processing can cross the
     // deadline too, so do not publish any chunks before the final guard.
