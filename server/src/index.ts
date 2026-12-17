@@ -756,9 +756,10 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
       completedChunks.push(result.reply);
     }
     // Negotiated JSON never passes through free-text cleaning or last-resort slicing.
-    const cleaned = session.devReplyContract ? '' : (useFreeformQa && providerCompleted && !providerTruncated
-      ? acceptShortFinal(deepContentBuffer, 'dev-free-text', true) || extractFinalChineseResponse(deepContentBuffer)
-      : extractFinalChineseResponse(deepContentBuffer));
+    const shortDevReply = useFreeformQa && Array.from(deepContentBuffer.trim()).length <= 24;
+    const cleaned = session.devReplyContract ? '' : shortDevReply
+      ? acceptShortFinal(deepContentBuffer, 'dev-free-text', providerCompleted && !providerTruncated, session.userMessage)
+      : extractFinalChineseResponse(deepContentBuffer);
     if (cleaned.trim()) {
       completedChunks.push(validateEf41DeepOutput({
         text: cleaned,
@@ -774,7 +775,7 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
         cleanedChars: cleaned.length,
         rawChars: deepContentBuffer.length,
       });
-    } else if (!session.devReplyContract && deepContentBuffer.trim()) {
+    } else if (!session.devReplyContract && !shortDevReply && deepContentBuffer.trim()) {
       // 🛡️ 极兜底：清洗返回空但原始内容不为空 → 截取最后300字
       const last300 = deepContentBuffer.slice(-300).trim();
       const cjk = last300.match(/[\u4e00-\u9fff]/g);
@@ -1114,7 +1115,31 @@ function repair(previous: string,current: string,reply: string){
   return reply;
 }
 
-function acceptShortFinal(raw: string,scope: string,completed: boolean) {if(scope!=="dev-free-text"||completed!==true)return "";const s=raw.trim();if (s === "好。") return s;return Array.from(s).length<=24&&/^[\p{Script=Han}，、。！？；…“”]{3,24}$/u.test(s)&&/[\p{Script=Han}]/u.test(s)&&/[。！？…]$/u.test(s)&&!/^(?:分析|思考|推理|计划|草稿|步骤|总结|候选|最终回复|答复)/u.test(s)?s:"";}
+function acceptShortFinal(raw: string, scope: string, completed: boolean, userMessage = ''): string {
+  if (scope !== 'dev-free-text' || !completed) return '';
+  const text = raw.trim();
+  if (text === '好。') return text;
+  if (Array.from(text).length > 24) return '';
+
+  const closingQuotes: string[] = [];
+  for (const char of text) {
+    if (char === '“') closingQuotes.push('”');
+    else if (char === '「') closingQuotes.push('」');
+    else if ((char === '”' || char === '」') && closingQuotes.pop() !== char) return '';
+  }
+  if (closingQuotes.length) return '';
+
+  // Inspect the sentence without its wrappers; keep the original wording on output.
+  const pair = /^“([^“”]+)”$|^「([^「」]+)」$/u.exec(text);
+  let sentence = pair ? pair[1] ?? pair[2] : text;
+  const asksForReminderCopy = /(?:写|拟|给我).{0,12}提醒(?:文字|文案|话)?|提醒(?:文字|文案)/u.test(userMessage);
+  if (asksForReminderCopy) sentence = sentence.replace(/^提醒[：:]\s*/u, '');
+  if (/^(?:分析|思考|推理|计划|草稿|步骤|总结|候选|最终回复|答复)/u.test(sentence)) return '';
+
+  return /^[\p{Script=Han}，、。！？；…“”]{3,24}$/u.test(sentence)
+    && /[\p{Script=Han}]/u.test(sentence)
+    && /[。！？…]$/u.test(sentence) ? text : '';
+}
 
 function extractFinalChineseResponse(raw: string): string {
   if (!raw || raw.length < 20) return '';
