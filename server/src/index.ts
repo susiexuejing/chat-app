@@ -853,7 +853,8 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
     if (useFreeformQa && providerCompleted && !providerTruncated) {
       const original = completedChunks.join('');
       const grounded = ef399PreserveUncertainFileLocation(session.userMessage, original);
-      const revised = ef399AvoidUnsupportedOriginalPromise(session.userMessage, grounded, { canAccess: false, canAct: false });
+      const accessBounded = ef399AvoidInventedOriginalSearch(session.userMessage, grounded, false);
+      const revised = ef399AvoidUnsupportedOriginalPromise(session.userMessage, accessBounded, { canAccess: false, canAct: false });
       if (revised !== original) completedChunks.splice(0, completedChunks.length, revised);
     }
     if (isDevEphemeral) session.deepChunks.push(...completedChunks);
@@ -1080,6 +1081,22 @@ function ef399TrimUnsupportedDraftPromise(message: string, reply: string, previo
 const ef399AvoidUnsupportedOriginalPromise = (u: string, r: string, { canAccess, canAct }: { canAccess?: boolean; canAct?: boolean } = {})=>{if(canAccess!==false||canAct!==false)return r;const clean=(s: string)=>s.replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"/gu,"");const t=clean(u);if(/(?:帮我|替我|给我).{0,4}(?:写|拟|改|起草)|按原话复述/u.test(t))return r;
 if(!/(?:只(?:有|能|准|要|发|用)|仅限)/u.test(t)||!/(?:找不到|没找到|查不到|拿不到)/u.test(t)||!/(?:别|不要|不用|不许|不能|不可以).{0,5}(?:发|用|换|拿|代替).{0,7}(?:别的|其他|替代)/u.test(t))return r;
 const x=clean(r);if(!/(?:我(?:会|来|帮你).{0,10}(?:告知|告诉你|找|查|核对|发)|只找).{0,25}/u.test(x))return r;return "我这里没法查找那份原件，也不会拿别的代替。";};
+
+function ef399AvoidInventedOriginalSearch(u: string, r: string, canAccess: boolean): string {
+  if (canAccess!==false) return r;
+  const quoted=/“[^”]*”|「[^」]*」|『[^』]*』|'[^'\n]*'|"[^"\n]*"/gu;
+  const user=u.replace(quoted,'').trim();
+  if (/(?:写|拟|改|复述|翻译|引用|转述).{0,5}(?:一句|一段|原话|引文)|按原话|她说|他说/u.test(user)) return r;
+  const file=/(?:原图|原件|原文件|(?:带|有)日期.{0,4}(?:那张|照片|图片)|照片原件)/u;
+  if (!file.test(user)||!/(?:找(?:不|没)到|(?:查|找)一下|能查|能找到|看得到|能看|定位)/u.test(user)) return r;
+  const reply=r.trim();
+  if (quoted.test(reply)) return r;
+  if (/^(?:你|您|她|他|对方)(?:说|刚|已经|有|自己)?(?:查|找)/u.test(reply)) return r;
+  const claimed=/^(?:我|这边|我这边)?(?:已经|刚刚|刚才|确实)?(?:查|搜|找|看)过(?:了)?[，。！；、：]/u.test(reply);
+  const ungroundedAbsent=/(?:确实|肯定|已经|结果是)(?:没有找到|没找到|找不到)/u.test(reply)&&file.test(reply);
+  if (!claimed&&!ungroundedAbsent) return r;
+  return "我看不到你的设备，没法确认那张原图在哪。";
+}
 
 function ef399ExplicitExploration(message: string): boolean {
   // Do not treat a quoted request or an ambiguous negative boundary as permission.

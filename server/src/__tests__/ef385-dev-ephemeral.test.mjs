@@ -765,3 +765,45 @@ test('DEV reminder formatting does not reinterpret casual or explicitly non-remi
   assertIsolated(h);
  }
 });
+
+for (const raw of ['我无法访问你的设备或历史文件，确实找不到那张原图。','我查过了，没找到带日期的原图。','我无法查看设备，所以没法确认原图在哪。']) {
+  test('DEV distinguishes unavailable access from claims about an actual search: '+raw,async()=>{
+    const message='只要原来带日期那张。你这边找不到就直接说，别拿裁过的那张替代。';
+    const h=await harness({now:1796997600000,sharedQaBudget:true,provider:async()=>providerResponse({text:raw})});
+    const first=await start(h,body({requestId:h.now()+'_source_access',message,devFreeformQa:true}));
+    assert.equal(first.res.statusCode,200);
+    const stream=await open(h,first.res.body.sessionId);
+    h.tick(3100);
+    await settle();
+    const visible=stream.events().filter(e=>e.eventType==='deep.delta').map(e=>e.content).join('');
+    const next=await start(h,body({requestId:h.now()+'_source_follow',message:'那先不发了。',devFreeformQa:true,devConversationId:first.res.body.devConversationId,afterRequestId:first.req.body.requestId}));
+    assert.equal(next.res.statusCode,200);
+    const assistant=JSON.parse(h.providerRequests.at(-1).options.body).messages.filter(m=>m.role==='assistant').at(-1)?.content;
+    assert.equal(assistant,visible);
+    assertIsolated(h);
+    if(raw.includes('没法确认'))assert.equal(visible,raw);
+    else{
+      assert.doesNotMatch(visible,/我查过|确实找不到|没找到带日期/u);
+      assert.match(visible,/无法|没法|不能/u);
+    }
+  });
+}
+
+test('DEV leaves the user’s own search and clearly quoted text alone',async()=>{
+ const rows=[
+ ['我查过旧手机了，没找到带日期的原图。','你查过旧手机，那里面没找到。'],
+ ['我刚刚说的是“我查过了，没找到带日期的原图”。你可以原话复述。','你说“我查过了，没找到带日期的原图”。'],
+ ['帮我拟一句：原图找不到，就先不发。','原图没找到，那就先不发。'],
+ ['我刚才在超市找不到葱。','你找不到葱。']
+ ];
+ for(const [message,raw] of rows){
+  const h=await harness({now:1796997600000,sharedQaBudget:true,provider:async()=>providerResponse({text:raw})});
+  const first=await start(h,body({requestId:h.now()+'_user_search',message,devFreeformQa:true}));
+  assert.equal(first.res.statusCode,200);
+  const stream=await open(h,first.res.body.sessionId);
+  h.tick(3100);
+  await settle();
+  assert.equal(stream.events().filter(e=>e.eventType==='deep.delta').map(e=>e.content).join(''),raw);
+  assertIsolated(h);
+ }
+});
