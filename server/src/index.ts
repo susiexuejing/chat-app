@@ -1158,10 +1158,18 @@ function acceptShortFinal(raw: string, scope: string, completed: boolean, userMe
   if (closingQuotes.length) return '';
 
   // Inspect the sentence without its wrappers; keep the original wording on output.
-  const pair = /^“([^“”]+)”$|^「([^「」]+)」$/u.exec(text);
-  let sentence = pair ? pair[1] ?? pair[2] : text;
-  const asksForReminderCopy = /(?:写|拟|给我).{0,12}提醒(?:文字|文案|话)?|提醒(?:文字|文案)/u.test(userMessage);
-  if (asksForReminderCopy) sentence = sentence.replace(/^提醒[：:]\s*/u, '');
+  const unwrap = (value: string): string => {
+    const pair = /^“([^“”]+)”$|^「([^「」]+)」$/u.exec(value);
+    return pair ? pair[1] ?? pair[2] : value;
+  };
+  let sentence = unwrap(text);
+  const explicitReminder = /(?:写|拟|给我).{0,12}提醒(?:文字|文案|话)?|提醒(?:文字|文案)/u.test(userMessage);
+  const shortDraftRequest = /(?:给我|帮我|替我)(?:写|拟)(?:一|两)句|(?:写|拟)一句(?:就行|就好|就够)/u.test(userMessage);
+  const timedTask = /(?:今晚|今早|今天|明天|一会儿|稍后)[^。！？；\n]{0,12}(?:要|想|得|记得|别忘了)[^，。！？；\n]{1,16}/u.test(userMessage);
+  const declinesReminder = /(?:别|不要|不用|不必)(?:写|拟)?(?:成|作)?(?:一条|一句)?提醒/u.test(userMessage);
+  if (!declinesReminder && (explicitReminder || (shortDraftRequest && timedTask)) && /^提醒[：:]/u.test(sentence)) {
+    sentence = unwrap(sentence.replace(/^提醒[：:]\s*/u, ''));
+  }
   if (/^(?:分析|思考|推理|计划|草稿|步骤|总结|候选|最终回复|答复)/u.test(sentence)) return '';
 
   return /^[\p{Script=Han}，、。！？；…“”]{3,24}$/u.test(sentence)
