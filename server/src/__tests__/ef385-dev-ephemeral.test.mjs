@@ -722,3 +722,46 @@ test('DEV does not hedge a confirmed location, erase uncertainty or rewrite quot
     assertIsolated(h);
   }
 });
+
+for (const [index, [request, expected]] of [["给我一句照片备份的提醒文字。","提醒：「今晚记得备份照片。」"],["照片我今晚得备份，你给我写一句就行。","提醒：今晚记得备份照片。"]].entries()) {
+  test('DEV natural topic switch delivers the complete reminder format ' + (index+1), async () => {
+    const exchanges = [
+      ['我刚翻到一张旧车票的照片，票面日期被裁掉了，原图好像在另一台设备上。','原图在另一台设备上，所以这张照片里看不到票面日期。'],
+      ['只有带日期那张可以。找不到就告诉我，别发别的。','明白，只找带日期的那张。若找不到我会直接告知，绝不发其他图片。'],
+      ['行，那先不发。对了，'+request,expected],
+    ];
+    let cursor=0, devConversationId, afterRequestId;
+    const h=await harness({now:1796997600000,sharedQaBudget:true,provider:async()=>providerResponse({text:exchanges[cursor++]?.[1] ?? '好。'})});
+    let result;
+    for (const [i,[message]] of exchanges.entries()) {
+      result=await start(h,body({requestId:h.now()+'_reminder_topic_'+i,message,devFreeformQa:true,...(i?{devConversationId,afterRequestId}:{})}));
+      assert.equal(result.res.statusCode,200);
+      const stream=await open(h,result.res.body.sessionId);
+      h.tick(3100);
+      await settle();
+      const reply = stream.events().filter(e=>e.eventType==='deep.delta').map(e=>e.content).join('');
+      assert.equal(stream.events().at(-1)?.eventType,'turn.completed');
+      if (i===2) assert.equal(reply,expected);
+      else assert.ok(reply.trim());
+      devConversationId=result.res.body.devConversationId;
+      afterRequestId=result.req.body.requestId;
+    }
+    await start(h,body({requestId:h.now()+'_reminder_topic_check',message:'行，这一句就够了。',devFreeformQa:true,devConversationId,afterRequestId}));
+    const messages=JSON.parse(h.providerRequests.at(-1).options.body).messages;
+    assert.equal(messages.filter(x=>x.role==='assistant').at(-1)?.content,expected);
+    assertIsolated(h);
+  });
+}
+
+test('DEV reminder formatting does not reinterpret casual or explicitly non-reminder requests',async()=>{
+ for(const [message,raw,visible] of [["照片我今晚得备份。","提醒：「今晚记得备份照片。」",false],["给我写一句就行。","提醒：今晚记得备份照片。",false],["我今晚得备份照片，帮我写一句，不用写成提醒。","提醒：今晚记得备份照片。",false],["照片我今晚得备份，你给我写一句就行。","提醒：「草稿分析晚上备份。」",false],["照片我今晚得备份，你给我写一句就行。","提醒：「今晚记得备份照片。",false],["照片我今晚得备份，你给我写一句就行。","记得备份照片。",true],["今天我就是有点累，想随便说说。","嗯，今天挺累。",true]]){
+  const h=await harness({now:1796997600000,sharedQaBudget:true,provider:async()=>providerResponse({text:raw})});
+  const run=await start(h,body({requestId:h.now()+'_short_reminder_control',message,devFreeformQa:true}));
+  assert.equal(run.res.statusCode,200);
+  const stream=await open(h,run.res.body.sessionId);
+  h.tick(3100);
+  await settle();
+  assert.equal(stream.events().filter(e=>e.eventType==='deep.delta').map(e=>e.content).join(''),visible?raw:'',message);
+  assertIsolated(h);
+ }
+});
