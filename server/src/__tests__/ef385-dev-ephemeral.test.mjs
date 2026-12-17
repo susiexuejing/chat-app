@@ -604,3 +604,24 @@ test('browser live-response QA only admits the armed DEV fixture once and requir
   assert.equal(h.providerRequests.length,1);
   assertIsolated(h);
 });
+
+test('DEV free-form respects a colloquial stop in ordinary language and does not save the suppressed question', async () => {
+  for (const message of ['算了，我就说到这儿。', '先到这儿吧，我想安静会儿。']) {
+    const raw = '要不要说说你刚才为什么犹豫？';
+    const h = await harness({ now: 1796997600000, sharedQaBudget: true, provider: async () => providerResponse({ text: raw }) });
+    const first = await start(h, body({ requestId: h.now() + '_colloquial_stop', message, devFreeformQa: true }));
+    assert.equal(first.res.statusCode, 200);
+    const stream = await open(h, first.res.body.sessionId);
+    h.tick(3100);
+    await settle();
+    assert.equal(stream.events().filter(e => e.eventType === 'deep.delta').map(e => e.content).join(''), '好。');
+    assert.equal(stream.events().at(-1)?.eventType, 'turn.completed');
+    const next = await start(h, body({ requestId: h.now() + '_colloquial_next', message: '换个话题，门口那个纸箱是邻居的。',
+      devFreeformQa: true, devConversationId: first.res.body.devConversationId, afterRequestId: first.req.body.requestId }));
+    assert.equal(next.res.statusCode, 200);
+    const sent = JSON.parse(h.providerRequests.at(-1).options.body).messages.slice(1);
+    assert.equal(sent.find(m => m.role === 'assistant').content, '好。');
+    assert.equal(sent.some(m => m.content.includes(raw)), false);
+    assertIsolated(h);
+  }
+});
