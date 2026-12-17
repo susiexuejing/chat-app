@@ -852,7 +852,8 @@ export async function startDeepAnalysis(session: ChatSession, userTurn: number =
 
     if (useFreeformQa && providerCompleted && !providerTruncated) {
       const original = completedChunks.join('');
-      const revised = ef399AvoidUnsupportedOriginalPromise(session.userMessage, original, { canAccess: false, canAct: false });
+      const grounded = ef399PreserveUncertainFileLocation(session.userMessage, original);
+      const revised = ef399AvoidUnsupportedOriginalPromise(session.userMessage, grounded, { canAccess: false, canAct: false });
       if (revised !== original) completedChunks.splice(0, completedChunks.length, revised);
     }
     if (isDevEphemeral) session.deepChunks.push(...completedChunks);
@@ -1112,6 +1113,33 @@ function repair(previous: string,current: string,reply: string){
   const denied=/^\s*(?:我(?:真)?\s*)?(?:其实\s*)?(?:没(?:有)?(?:觉得)?|并不|不(?:是)?)(扫兴|紧张|无奈|失望|害怕)(?=[，,。！!；;]|$)/u.exec(u)?.[1]; 
   if(!denied||!new RegExp(`(?:你|让人|确实|有点|挺|听起来)[^。！？]{0,8}${denied}`,'u').test(clean(previous)))return reply;
   if(/^\s*(?:哈哈|笑死)|身体.{0,6}诚实|没白买|还过得去|吃完就好|(?:你|让人|确实|有点|挺|听起来)[^。！？]{0,8}(?:扫兴|紧张|无奈|失望|害怕|焦虑)/u.test(reply))return "是我想多了。";
+  return reply;
+}
+
+function ef399PreserveUncertainFileLocation(user: string, reply: string): string {
+  const quote = /“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"/gu;
+  const location = '(?:在|存(?:在|到)|留在)(?:另(?:一|个)?(?:台|部|个)?(?:设备|手机|电脑|硬盘)|(?:旧|那台|那部|家里的|公司的|另一台)(?:设备|手机|电脑|硬盘)|手机|电脑|硬盘)(?:上|里)?';
+  const subject = '(?:那张原图|原图|原件|原文件)';
+  const uncertain = '(?:好像|可能|也许|大概|没准)';
+  const candidate = new RegExp(subject + '\\s*' + uncertain + '\\s*(' + location + ')(?=[，。；！？，,!?;]|$)', 'gu');
+  const clauses = user.replace(quote, '').split(/[。！？!?；;\n]/u);
+  if (/(?:按原话|逐字|照抄|给我写|帮我写|拟一句)/u.test(user)) return reply;
+  for (const [index, clause] of clauses.entries()) {
+    if (/(?:不是|并非|不在|确认了|确定了|找到了|我记错了)/u.test(clause)) continue;
+    if (clauses.slice(index + 1).some(later => /(?:^\s*(?:不对|哦对|等等)|记错|找到了|查过|确认了|确定了|其实)/u.test(later))) continue;
+    for (const match of clause.matchAll(candidate)) {
+      const wherever = match[1].replace(/[.*+?^$(){}|[\]\\]/gu, '\\$&');
+      const confirmed = new RegExp(subject + '\\s*(?:(?:确实|确定|确认|就是)\\s*)?' + wherever + '(?=[，。；！？，,!?;]|$)', 'u');
+      if (clauses.some(c => c !== clause && confirmed.test(c))) continue;
+      const opening = new RegExp('^((?:' + subject + ')\\s*)(?:(?:确实|确定|就是)\\s*)?(' + wherever + ')(?=[，。；！？，,!?;]|$)', 'u');
+      const m = opening.exec(reply);
+      if (!m) continue;
+      const tail = reply.slice(m[0].length);
+      const causal = /^[，,]\s*(?:所以|因此|这就是)[^。！？]{0,30}(?:被裁|没拍到|看不到|没有)[^。！？]{0,12}(?:日期|时间)[^。！？]{0,10}(?:[。！？]|$)/u.exec(tail);
+      if (causal) return m[1] + '可能' + m[2] + '，还没确认。' + tail.slice(causal[0].length);
+      return m[1] + '可能' + m[2] + (tail || '。');
+    }
+  }
   return reply;
 }
 

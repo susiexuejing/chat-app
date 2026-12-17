@@ -687,3 +687,38 @@ test('DEV short reply exception does not expose a reasoning prefix or incomplete
     assertIsolated(h);
   }
 });
+
+test('DEV reply preserves the user\'s uncertainty about an unverified photo location', async () => {
+  const raw = '原图在另一台设备上，所以这张照片里看不到票面日期。';
+  const message = '我刚翻到一张旧车票的照片，票面日期被裁掉了，原图好像在另一台设备上。';
+  const h = await harness({now:1796997600000, sharedQaBudget:true, provider:async()=>providerResponse({text:raw})});
+  const first = await start(h, body({requestId:h.now()+'_uncertain_location', message, devFreeformQa:true}));
+  assert.equal(first.res.statusCode,200);
+  const stream = await open(h,first.res.body.sessionId);
+  h.tick(3100);
+  await settle();
+  const displayed = stream.events().filter(e=>e.eventType==='deep.delta').map(e=>e.content).join('');
+  assert.equal(stream.events().at(-1)?.eventType,'turn.completed');
+  assert.ok(displayed.trim(),'provide a natural visible reply rather than dropping the turn');
+  const next = await start(h,body({requestId:h.now()+'_uncertain_next', message:'哦，想起来了，也可能在电脑里。',devFreeformQa:true,devConversationId:first.res.body.devConversationId,afterRequestId:first.req.body.requestId}));
+  assert.equal(next.res.statusCode,200);
+  const sent = JSON.parse(h.providerRequests.at(-1).options.body).messages.slice(1);
+  assert.equal(sent.find(m=>m.role==='assistant').content,displayed);
+  assertIsolated(h);
+  assert.doesNotMatch(displayed,/原图在另一台设备上[，。]|所以这张照片里看不到票面日期/u);
+  if (displayed.includes('另一台设备')) assert.match(displayed,/好像|可能|也许|不一定|还不确定/u);
+});
+
+test('DEV does not hedge a confirmed location, erase uncertainty or rewrite quoted copy', async () => {
+  for (const [message, raw, expected = raw] of [["原图好像在旧手机里。","原图可能在旧手机里，还没确认。"],["原图确实在另一台设备上。","原图在另一台设备上。"],["原图好像在另一台设备上。刚查过，原图确实在另一台设备上。","原图在另一台设备上。"],["请按原话复述这句：「原图好像在另一台设备上」。","原图好像在另一台设备上。"],["原图好像在另一台设备上。哦对，我刚想起来，是在旧电脑里。","原图在旧电脑里。"],["票面日期裁掉了，原图好像在另一台设备上。","原图在另一台设备上，所以这张照片里看不到票面日期。等你找到再说。","原图可能在另一台设备上，还没确认。等你找到再说。"]]) {
+    const h = await harness({now:1796997600000, sharedQaBudget:true, provider:async()=>providerResponse({text:raw})});
+    const first=await start(h,body({requestId:h.now()+'_confirmed_or_quoted',message,devFreeformQa:true}));
+    assert.equal(first.res.statusCode,200);
+    const stream=await open(h,first.res.body.sessionId);
+    h.tick(3100);
+    await settle();
+    assert.equal(stream.events().filter(e=>e.eventType==='deep.delta').map(e=>e.content).join(''),expected);
+    assert.equal(stream.events().at(-1)?.eventType,'turn.completed');
+    assertIsolated(h);
+  }
+});
