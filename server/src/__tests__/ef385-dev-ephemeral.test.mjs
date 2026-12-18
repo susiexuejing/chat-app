@@ -810,3 +810,5 @@ test('DEV leaves the user’s own search and clearly quoted text alone',async()=
 
 import './ef399-three-turn-evidence-1218.test.mjs';
 import './ef399-scoped-web-evidence.test.mjs';
+
+import './ef399-emotion-live-replay.local.test.mjs';
