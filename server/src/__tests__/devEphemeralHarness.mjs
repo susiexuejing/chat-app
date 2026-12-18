@@ -304,8 +304,8 @@ export async function harness(options = {}) {
   imports['./ef399ScopedWebEvidence'] = {
     makeEf399ScopedWebEvidence: () => evidenceFactory ? evidenceFactory({
       NODE_ENV:'development', EF399_QA_WEB_EVIDENCE:'1', EF399_QA_WEB_EVIDENCE_DIR:options.evidenceDir,
-      EF399_DEV_FREEFORM_UNTIL_MS:String(now+60000),
-    }, o=>o===OWNER, ()=>now) : {sent(){},final(){}}
+      EF399_DEV_FREEFORM_UNTIL_MS:String(now+60000), EF399_QA_WEB_EVIDENCE_ADAPTIVE: options.adaptiveEvidence?'1':undefined,
+    }, o=>o===OWNER, ()=>now) : {strictAdaptive:false,canSend(){return false;},sent(){return false;},final(){}}
   };
   const module = await sourceModule('../index.ts');
   await module.link(specifier => {
