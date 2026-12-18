@@ -117,6 +117,17 @@ function isDevCurrentMessageQuotation(text: string, input?: Ef41DeepCompositionI
   return text === quotation || text === `${quotation}。`;
 }
 
+// A concrete event can be mirrored, but it does not license a named emotion.
+// Limit this to affirmative descriptions addressed to the user, not quoted copy.
+function hasUnconfirmedDevRelief(text: string, input: Ef41DeepCompositionInput): boolean {
+  const unquote = (value: string) => value.replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"/gu, '');
+  const response = unquote(text);
+  if (!/(?:那种[^。！？；\n]{0,18}轻松感|你(?:现在|当时|一下子)?(?:感到|觉得)(?:有点|挺|很)?轻松)/u.test(response)) return false;
+  const current = unquote(input.userMessage);
+  if (/(?:不是|并非|谈不上|没觉得|不觉得)[^，。！？；\n]{0,6}轻松/u.test(current)) return true;
+  return !/(?:我(?:是|当时|现在|才|就)?(?:觉得|感到)|对我来说|我心里)[^，。！？；\n]{0,10}轻松/u.test(current);
+}
+
 function hasFirstTwoRoundsFactViolation(text: string, userMessage: string, input?: Ef41DeepCompositionInput): boolean {
   // DEV's explicit current-message attribution must bind to the complete current
   // input even when a longer prefix prevents the legacy history regex matching.
@@ -127,6 +138,7 @@ function hasFirstTwoRoundsFactViolation(text: string, userMessage: string, input
     && !isDevCurrentMessageQuotation(text, input);
   return ASSISTANT_LIFE_PATTERN.test(text)
     || hasHistoryClaim
+    || Boolean(input?.devPrimaryResponse && hasUnconfirmedDevRelief(text, input))
     || hasUnsupportedInferredFact(text, userMessage);
 }
 
