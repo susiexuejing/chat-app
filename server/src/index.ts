@@ -378,14 +378,22 @@ async function callDashScope(
     if (devDeadlineAt !== undefined && (controller.signal.aborted || Date.now() >= headerDeadlineAt)) {
       throw new Error('stream_timeout');
     }
+    const evidenceInput = freeform ? {
+      owner:freeform.owner,turn:freeform.requestId,
+      message:messages.at(-1)?.content ?? '',assistantHistory:messages.filter(message=>message.role==='assistant').map(message=>message.content),
+    } : undefined;
+    // A narrow adaptive QA run must never spend on an unregistered next turn.
+    if (evidenceInput && ef399QaEvidence.strictAdaptive && !ef399QaEvidence.canSend(evidenceInput)) {
+      freeform?.ready?.('not_available');
+      throw new Error('dev_freeform_not_available');
+    }
     const request = freeform ? guardedDispatch({
       owner: freeform.owner, requestId: freeform.requestId, approvedUntil: freeform.config.approvedUntil, signal: controller.signal,
     },url,body,freeform.config,(endpoint,args)=>{
+      if(ef399QaEvidence.strictAdaptive && (!evidenceInput || !ef399QaEvidence.sent(evidenceInput)))
+        throw new Error('dev_freeform_not_available');
       const pending=fetch(endpoint,args);
-      ef399QaEvidence.sent({
-        owner:freeform.owner,turn:freeform.requestId,
-        message:messages.at(-1)?.content ?? '',assistantHistory:messages.filter(message=>message.role==='assistant').map(message=>message.content),
-      });
+      if(!ef399QaEvidence.strictAdaptive && evidenceInput) ef399QaEvidence.sent(evidenceInput);
       return pending;
     },()=>freeform.ready?.('admitted')===true).then(result=>{
       if (typeof result==='string') {
