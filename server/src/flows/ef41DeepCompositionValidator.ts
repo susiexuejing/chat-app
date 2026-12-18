@@ -149,7 +149,11 @@ function hasFirstTwoRoundsFactViolation(text: string, userMessage: string, input
 }
 
 function isGroundedDevFollowup(text: string, userMessage: string): boolean {
-  const question = text.split(/[。！!\n]/u).at(-1)?.trim() ?? '';
+  // A brief permission to pass after the question is not a second request.
+  // Only remove the recognized closing sentence for the grounding check:
+  // the complete reply still goes through the question-count and factual gates.
+  const withoutOptionalClosing = text.replace(/([？?])\s*(?:想不起来|说不上来|不想答|不想说|不回答)(?:也)?(?:没关系|没事|可以)[。！!]?\s*$/u, '$1');
+  const question = withoutOptionalClosing.split(/[。！!\n]/u).at(-1)?.trim() ?? '';
   if (!question || Array.from(question).length > 37 || !/[？?]$/u.test(question)
     || /(?:为什么|怎么会|原因|回忆|创伤|是不是觉得|难道)/u.test(question)) return false;
   // One reused noun does not license an unmentioned time, action, or sensation.
