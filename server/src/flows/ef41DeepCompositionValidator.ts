@@ -211,10 +211,22 @@ function firstTwoRoundsFallback(visiblePrefix = ''): string {
  */
 export interface Ef41DeepValidationOutcome { text: string; rejected: boolean }
 
+function continuesDevExplorationAfterWithdrawal(reply: string, userMessage: string): boolean {
+  const quotes = /“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"/gu;
+  const spoken = userMessage.replace(quotes, '');
+  const withdrew = /(?:^|[，,。！？!?\n；;])\s*(?:我\s*)?(?:(?:这段|这件事|这个|这话题|这个话题)\s*)?(?:(?:先)?(?:别|不要|不用|不必)(?:再)?(?:追问|继续问|问下去|分析)(?:我|了|吧)?|(?:先)?不聊(?:这个|这件事)?了)\s*(?:$|[，,。！？!?\n；;])/u.test(spoken);
+  if (!withdrew) return false;
+  // Detect imperative requests in the assistant's own words, not quoted copy.
+  const unquotedReply = reply.replace(quotes, '');
+  return /(?:^|[，,。！？!?\n；;])\s*(?:(?:如果你愿意|要是你愿意|方便的话)[，,]\s*)?(?:(?:要不|不妨|请|那)\s*)?(?:你\s*)?(?:(?:可以|先|再|试着|继续|还是)\s*){0,2}(?:说说|讲讲|聊聊|回想(?:一下)?|回忆(?:一下)?|告诉我)(?:[^，,。！？!?\n；;]{0,24})(?:念头|感受|感觉|动机|原因|情绪|在想什么|为什么|是怎么想的)/u.test(unquotedReply);
+}
+
 /** Same gates as the legacy string API, with explicit fallback provenance. */
 export function validateEf41DeepOutputOutcome(input: Ef41DeepCompositionInput): Ef41DeepValidationOutcome {
   const accepted = (text: string): Ef41DeepValidationOutcome => ({ text, rejected: false });
   const rejected = (): Ef41DeepValidationOutcome => ({ text: firstTwoRoundsFallback(input.visiblePrefix), rejected: true });
+  if (input.devPrimaryResponse && input.devQaQuestionPolicy
+    && continuesDevExplorationAfterWithdrawal(input.text, input.userMessage)) return rejected();
   if (!isFirstTwoRounds(input)) {
     if (input.devPrimaryResponse && input.devQaQuestionPolicy && QUESTION_PATTERN.test(input.text)) {
       return isSafeFirstTwoRoundsOutput(input.text, input.userMessage, input.visiblePrefix, input)
