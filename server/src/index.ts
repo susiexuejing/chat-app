@@ -1215,7 +1215,7 @@ function acceptShortFinal(raw: string, scope: string, completed: boolean, userMe
   const draftIntentText = userMessage.replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"/gu, '');
   const explicitNoteDraft = /(?:写|拟)(?:两|一)?(?:句|条|张|个)?(?:便签|备忘条)|(?:便签|备忘条)(?:上|里|内容)?[^。！？；\n]{0,4}(?:改|换)/u.test(draftIntentText);
   const declinesNote = /(?:别|不要|不用|不必)[^。！？；\n]{0,6}(?:便签|备忘条)/u.test(draftIntentText);
-  const noteWrapper = /^(?:便签内容|便签)[：:]\s*(“[^“”]+”|「[^「」]+」)$/u.exec(sentence);
+  const noteWrapper = /^便签(?:内容)?(?:\s*(?:已)?(?:写|改|调整|修改|更新|换)(?:好(?:了)?|为|成))?[：:]\s*(“[^“”]+”|「[^「」]+」)$/u.exec(sentence);
   if (explicitNoteDraft && !declinesNote && noteWrapper) sentence = unwrap(noteWrapper[1]);
   if (/^(?:分析|思考|推理|计划|草稿|步骤|总结|候选|最终回复|答复)/u.test(sentence)) return '';
 
