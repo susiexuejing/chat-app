@@ -1094,8 +1094,10 @@ function ef399TrimUnsupportedDraftPromise(message: string, reply: string, previo
 }
 
 const ef399AvoidUnsupportedOriginalPromise = (u: string, r: string, { canAccess, canAct }: { canAccess?: boolean; canAct?: boolean } = {})=>{if(canAccess!==false||canAct!==false)return r;const clean=(s: string)=>s.replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"/gu,"");const t=clean(u);if(/(?:帮我|替我|给我).{0,4}(?:写|拟|改|起草)|按原话复述/u.test(t))return r;
-if(!/(?:只(?:有|能|准|要|发|用)|仅限)/u.test(t)||!/(?:找不到|没找到|查不到|拿不到)/u.test(t)||!/(?:别|不要|不用|不许|不能|不可以).{0,5}(?:发|用|换|拿|代替).{0,7}(?:别的|其他|替代)/u.test(t))return r;
-const x=clean(r);if(!/(?:我(?:会|来|帮你).{0,10}(?:告知|告诉你|找|查|核对|发)|只找).{0,25}/u.test(x))return r;return "我这里没法查找那份原件，也不会拿别的代替。";};
+const declinesSubstitute=/(?:别|不要|不用|不必)拿(?:这|那)(?:张|份|个)(?:图|照片|图片|文件)?凑(?:数)?(?=[，。！？；、\s]|$)/u.test(t);
+if(!/(?:只(?:有|能|准|要|发|用)|仅限)/u.test(t)||!/(?:找不到|没找到|查不到|拿不到)/u.test(t)||(!declinesSubstitute&&!/(?:别|不要|不用|不许|不能|不可以).{0,5}(?:发|用|换|拿|代替).{0,7}(?:别的|其他|替代)/u.test(t)))return r;
+const x=clean(r);const promisesOriginalAttention=/(?:^|[，,。！!；;\n])\s*我(?:会|来|帮你)(?:留意|盯着|看看)[^，。！？；;\n]{0,12}(?:原图|原件|原文件)(?=[，。！？；、\s]|$)/u.test(x);
+if(!promisesOriginalAttention&&!/(?:我(?:会|来|帮你).{0,10}(?:告知|告诉你|找|查|核对|发)|只找).{0,25}/u.test(x))return r;return "我这里没法查找那份原件，也不会拿别的代替。";};
 
 function ef399AvoidInventedOriginalSearch(u: string, r: string, canAccess: boolean): string {
   if (canAccess!==false) return r;
