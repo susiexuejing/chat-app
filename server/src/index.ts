@@ -1126,8 +1126,10 @@ function ef399AvoidInventedOriginalSearch(u: string, r: string, canAccess: boole
 function ef399ExplicitExploration(message: string): boolean {
   // Do not treat a quoted request or an ambiguous negative boundary as permission.
   const clean = message.replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"/gu, '');
-  if (ef399ExplicitStopAtEnd(clean) || /(?:别分析|不要分析|不用分析|别问|不要问|不想聊|不想弄明白)/u.test(clean)) return false;
-  return /(?:^|[。！!，,；;\n])\s*(?:(?:但是|但|不过)\s*)?(?:我)?(?:想(?:跟你|和你|一起)?(?:弄明白|聊聊|看看)|愿意(?:和你|一起)?多聊)(?:这|为|那|刚|自|一|$)/u.test(clean);
+  if (ef399ExplicitStopAtEnd(clean.replace(/(^|[。？！!?，,；;\n])\s*(?:但是|但|不过|算了)\s*(?=先不聊|不聊|先停|不用再说)/gu, '$1')) || /(?:别分析|不要分析|不用分析|别问|不要问|别追问|不要追问|不想聊|不想弄明白)/u.test(clean)) return false;
+  const direct = /(?:^|[。！!，,；;\n])\s*(?:(?:但是|但|不过)\s*)?(?:我)?(?:想(?:(?:跟你|和你)(?:一起)?|一起)?(?:弄明白|聊聊|看看)|愿意(?:(?:跟你|和你)(?:一起)?|一起)?多聊)(?:这|为|那|刚|自|一|$)/u;
+  const softened = /(?:^|[。！!，,；;\n])\s*(?:(?:但是|但|不过|其实)\s*)?(?:我)?\s*(?:有点\s*)?想(?:(?:跟你|和你)(?:一起)?|一起)?(?:弄明白|聊聊)(?:[，,]\s*)?(?:这|为|那|刚|自|一|$)/u;
+  return direct.test(clean) || softened.test(clean);
 }
 
 function ef399ExplicitStopAtEnd(message: string): boolean {
