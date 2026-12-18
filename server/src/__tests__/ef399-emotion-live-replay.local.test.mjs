@@ -24,6 +24,8 @@ for (const [name,message,reply,expected] of [
  ['literal scene detail survives','杯子在手里端了半天，一口没喝。说不上来。','杯子端了半天，你一口都没喝。','杯子端了半天，你一口都没喝。'],
  ['explicit emotion survives','我觉得挺轻松，就是不用再解释了。','你觉得轻松，终于不用再解释了。','你觉得轻松，终于不用再解释了。'],
  ['explicit correction is not treated as a positive emotion','我不是觉得轻松，只想坐会儿。','你觉得轻松。','我听到了。'],
+ ['direct self-report survives','我很轻松。','你觉得轻松。','你觉得轻松。'],
+ ['reply preserves user negation','不是轻松，更像是终于能安静一会儿。','不是那种轻松感，而是终于能安静一会儿。','不是那种轻松感，而是终于能安静一会儿。'],
 ]) test(name,async()=>{
  const h=await harness({now:1796997600000,sharedQaBudget:true,realValidator:true,provider:async()=>providerResponse({text:reply})});
  const run=await h.request('POST',START,{input:body({requestId:h.now()+'_emotion_control',message,devFreeformQa:true})});await settle();assert.equal(run.res.statusCode,200);
