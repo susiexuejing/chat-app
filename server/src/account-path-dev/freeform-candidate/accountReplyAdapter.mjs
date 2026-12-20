@@ -10,13 +10,14 @@ export function createAccountReplyAdapter({enabled=false,sendAdmitted,readOwnedT
   return async function generate(text,signal,verifiedSession,requestId) {
     if(signal?.aborted || typeof text!=='string'||!text.trim()||Array.from(text).length>1200)
       throw new Error('account sender unavailable');
-    let history=[];
+    let history=[], scope;
     if (readOwnedTurnContext) {
       const context=await readOwnedTurnContext(verifiedSession);
       if(!context?.owner||!context?.thread||signal?.aborted) throw new Error('account context unavailable');
+      scope=context.scope;
       history=buildVisibleProviderHistory(context.rows,{owner:context.owner,thread:context.thread});
     }
-    const envelope=await sendAdmitted({text,signal,history,verifiedSession,requestId});
+    const envelope=await sendAdmitted({text,signal,history,verifiedSession,requestId,...(scope?{scope}:{})});
     if(signal?.aborted) throw new Error('account send cancelled');
     if(envelope?.accountSendStatus==='limited')return {verdict:'not-visible',accountSendStatus:'limited'};
     const visible=readVisibleBailianReply(envelope);

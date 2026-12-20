@@ -8,7 +8,8 @@ export function bindVisibleAccountContext({resolveScope,book=createAccountVisibl
  return Object.freeze({
    async readOwnedTurnContext(session) {
      const scope=await resolveScope(session);
-     return scope?{owner:scope.owner,thread:scope.thread,rows:book.read(scope)}:null;
+     return scope?{owner:scope.owner,thread:scope.thread,rows:book.read(scope),
+       scope:Object.freeze({owner:scope.owner,thread:scope.thread,session:scope.session})}:null;
    },
    async readPreviousOwnedTurn(session) {
      const scope=await resolveScope(session);
