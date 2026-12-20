@@ -17,19 +17,21 @@ export function AccountFreeformPanel({send,newId}:{
   const [state,setState]=useState<ComposerState>(empty);
   const composer=useMemo(()=>createAccountComposer({send,newId,update:setState}),[send,newId]);
   useEffect(()=>()=>composer.dispose(),[composer]);
-  const [capture,setCapture]=useState<boolean|null>(null);
-  const [syncing,setSyncing]=useState(false);
-  const [retryCapture,setRetryCapture]=useState<boolean|null>(null);
+  type Preference = {client:AccountFreeformSend;value:boolean|null;retry:boolean|null;pending:boolean};
+  const [preference,setPreference]=useState<Preference|null>(null);
+  const verified=preference?.client===send?preference:null;
+  const capture=verified?.value??null;
+  const syncing=verified?.pending??Boolean(send.readCapturePreference);
+  const retryCapture=verified?.retry??null;
   const preferenceRequest=useRef<AbortController|null>(null);
   useEffect(()=>{
-    setCapture(null);setRetryCapture(null);
-    if(!send.readCapturePreference){setSyncing(false);return;}
+    if(!send.readCapturePreference)return;
     const controller=new AbortController();
     preferenceRequest.current=controller;
-    setSyncing(true);
     const finish=(value:boolean|null)=>{
       if(controller.signal.aborted||preferenceRequest.current!==controller)return;
-      preferenceRequest.current=null;setCapture(value);setSyncing(false);
+      preferenceRequest.current=null;
+      setPreference({client:send,value,retry:null,pending:false});
     };
     void send.readCapturePreference(controller.signal).then(finish,()=>finish(null));
     return ()=>{preferenceRequest.current?.abort();preferenceRequest.current=null;};
@@ -38,16 +40,14 @@ export function AccountFreeformPanel({send,newId}:{
     if(preferenceRequest.current||!send.setCapturePreference)return;
     const wanted=retryCapture??(capture!==true);
     const controller=new AbortController();
-    preferenceRequest.current=controller;setSyncing(true);
+    preferenceRequest.current=controller;
+    setPreference({client:send,value:capture,retry:null,pending:true});
     const finish=(value:boolean|null)=>{
       if(controller.signal.aborted||preferenceRequest.current!==controller)return;
-      preferenceRequest.current=null;setCapture(value);setSyncing(false);
+      preferenceRequest.current=null;
+      setPreference({client:send,value,retry:value===null?wanted:null,pending:false});
     };
-    const finishChange=(value:boolean|null)=>{
-      if(controller.signal.aborted||preferenceRequest.current!==controller)return;
-      setRetryCapture(value===null?wanted:null);finish(value);
-    };
-    void send.setCapturePreference(wanted,controller.signal).then(finishChange,()=>finishChange(null));
+    void send.setCapturePreference(wanted,controller.signal).then(finish,()=>finish(null));
   }
   const last=state.messages[state.messages.length-1]?.requestId;
   const [confirmation,setConfirmation]=useState<{id:string;ok:boolean}|null>(null);
