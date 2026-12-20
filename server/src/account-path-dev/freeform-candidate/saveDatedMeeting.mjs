@@ -9,6 +9,13 @@ const ownerQuery=`SELECT s.account_id FROM ${S}.session s
  AND p.capture_enabled IS TRUE FOR UPDATE OF s,p`;
 const existingQuery=`SELECT id,request_id,payload_digest FROM ${S}.chat_path_observation
  WHERE account_id=$1 AND (request_id=$2 OR (event_day=$3 AND event_key=$4))`;
+const priorQuery=`SELECT id FROM ${S}.chat_path_observation
+ WHERE account_id=$1 AND event_day<$2 AND event_key=$3
+   AND pattern_key='carry-responsibility-first'
+   AND summary->>'context'='meeting-no-reply'
+   AND summary->>'reaction'='questioned-own-words'
+   AND unlinked_at IS NULL AND corrected_fact IS NULL
+ ORDER BY event_day DESC,id LIMIT 1 FOR UPDATE`;
 const insertQuery=`INSERT INTO ${S}.chat_path_observation
  (account_id,request_id,pattern_key,summary,payload_digest,event_day,event_key)
  VALUES($1,$2,'carry-responsibility-first',$3::jsonb,$4,$5,$6)
@@ -32,8 +39,9 @@ export function createSaveDatedMeeting(transaction) {
     const exact=matches.find(row=>row.request_id===requestId&&row.payload_digest===hash);
     if(exact&&matches.length===1)return {status:'saved',id:exact.id};
     if(matches.length)return status('not-current');
+    const related=(await db.query(priorQuery,[owner,eventDay,eventKey])).rows.length===1;
     const row=(await db.query(insertQuery,[owner,requestId,summary,hash,eventDay,eventKey])).rows[0];
-    return row?{status:'saved',id:row.id}:status('not-current');
+    return row?{status:'saved',id:row.id,...(related?{hintAnchor:requestId}:{})}:status('not-current');
   });}catch{return status('try-again');}
  };
 }

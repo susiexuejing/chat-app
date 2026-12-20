@@ -30,7 +30,7 @@ function createAccountComposer({send,newId,update}) {
         publish({status:result?.status==='login-required'?'login-required':'failed'});
         return;
       }
-      const messages=[...state.messages,{requestId,text,reply:result.reply}];
+      const messages=[...state.messages,{requestId,text,reply:result.reply,...(result.hint?.anchor===requestId?{relatedHint:true}:{})}];
       publish({draft:'',messages,status:result.pathStatus==='not-saved'?'complete-path-not-saved':'idle'});
     }
   });

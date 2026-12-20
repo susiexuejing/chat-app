@@ -43,14 +43,14 @@ test('first save requires explicit completed experience and healthy provider; to
    generate:async()=>({reply:'我听见了。',verdict,observation}),
    compare:async()=>null,store:{recordObservation:async()=>assert.fail('legacy path writer used')},
    applyCorrection:async()=>assert.fail('unexpected correction'),
-   saveDatedObservation:async (auth,data)=>{assert.equal(auth,session);writes.push(data);return {status:'saved'};}});
+   saveDatedObservation:async (auth,data)=>{assert.equal(auth,session);writes.push(data);return {status:'saved',hintAnchor:data.requestId};}});
  await send(session,{...input,text:'昨天会上，我说完没人接话。'});
  await send(session,{...input,text:'对了，冰箱还差一盒牛奶。'});
  assert.deepEqual(writes,[]);
  const completeExperience={...input,text:'昨天会上，我说完没人接话。我就想是不是我说错了。'};
  verdict='truncated';await send(session,completeExperience);assert.deepEqual(writes,[]);
  verdict='complete-visible';await send(session,{...completeExperience,consent:false});assert.deepEqual(writes,[]);
- await send(session,completeExperience);
+ assert.deepEqual((await send(session,completeExperience)).hint,{anchor:input.requestId});
  assert.equal(writes.length,1);assert.equal(writes[0].eventDay,'2026-12-18');
  assert.equal(writes[0].summary.followThrough,null);assert.equal('text' in writes[0],false);
 });

@@ -71,7 +71,7 @@ export function createDevAccountTurn({enabled=false,reserve,generate,compare,res
         if (typeof saveDatedObservation!=='function') return {...done,pathStatus:'not-saved'};
         if (signal?.aborted) return {status:'cancelled'};
         const saved=await saveDatedObservation(verifiedSession,{requestId,...observed});
-        return saved.status==='saved'?done:{...done,pathStatus:'not-saved'};
+        return saved.status==='saved'?(saved.hintAnchor===requestId?{...done,hint:{anchor:requestId}}:done):{...done,pathStatus:'not-saved'};
       } catch {return {...done,pathStatus:'not-saved'};}
     }
     const observation=response?.observation;

@@ -2,10 +2,10 @@ import React, {useEffect,useMemo,useState} from 'react';
 import {Pressable,Text,TextInput,View} from 'react-native';
 import {createAccountComposer} from './accountComposer';
 
-type Message={requestId:string;text:string;reply:string};
+type Message={requestId:string;text:string;reply:string;relatedHint?:true};
 type ComposerState={draft:string;messages:Message[];status:string};
 export type AccountFreeformSend=((input:{text:string;requestId:string;consent:boolean},signal:AbortSignal)=>
-  Promise<{status:string;requestId?:string;reply?:string;pathStatus?:string}>)
+  Promise<{status:string;requestId?:string;reply?:string;pathStatus?:string;hint?:{anchor:string}|null}>)
   & {acknowledgeShown?:(requestId:string,signal:AbortSignal)=>Promise<boolean>};
 const empty:ComposerState={draft:'',messages:[],status:'idle'};
 export function AccountFreeformPanel({send,newId,pathConsent}:{
@@ -36,6 +36,9 @@ export function AccountFreeformPanel({send,newId,pathConsent}:{
     {state.messages.map(item=><View key={item.requestId} className="gap-2">
       <Text testID="account-freeform-user">{item.text}</Text>
       <Text testID="account-freeform-reply">{item.reply}</Text>
+      {item.relatedHint&&<Text testID="account-freeform-related-hint" className="text-xs text-stone-600">
+        待观察：另一次经历里，你也提到过类似的反应。
+      </Text>}
     </View>)}
     <TextInput testID="account-freeform-input" accessibilityLabel="写下你想说的"
       editable={!busy} value={state.draft} onChangeText={composer.edit}
