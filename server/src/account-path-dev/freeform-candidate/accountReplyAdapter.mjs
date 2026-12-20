@@ -7,7 +7,7 @@ export function createAccountReplyAdapter({enabled=false,sendAdmitted,readOwnedT
   if(enabled!==true) return async()=>{throw new Error('account sender unavailable');};
   if(typeof sendAdmitted!=='function') throw new TypeError('missing admitted transport');
   if (readOwnedTurnContext!==undefined && typeof readOwnedTurnContext!=='function') throw new TypeError('invalid history reader');
-  return async function generate(text,signal,verifiedSession) {
+  return async function generate(text,signal,verifiedSession,requestId) {
     if(signal?.aborted || typeof text!=='string'||!text.trim()||Array.from(text).length>1200)
       throw new Error('account sender unavailable');
     let history=[];
@@ -16,8 +16,9 @@ export function createAccountReplyAdapter({enabled=false,sendAdmitted,readOwnedT
       if(!context?.owner||!context?.thread||signal?.aborted) throw new Error('account context unavailable');
       history=buildVisibleProviderHistory(context.rows,{owner:context.owner,thread:context.thread});
     }
-    const envelope=await sendAdmitted({text,signal,history});
+    const envelope=await sendAdmitted({text,signal,history,verifiedSession,requestId});
     if(signal?.aborted) throw new Error('account send cancelled');
+    if(envelope?.accountSendStatus==='limited')return {verdict:'not-visible',accountSendStatus:'limited'};
     const visible=readVisibleBailianReply(envelope);
     const u=envelope?.usage;
     const usage=Number.isSafeInteger(u?.prompt_tokens)&&u.prompt_tokens>=0&&

@@ -42,12 +42,13 @@ export function createDevAccountTurn({enabled=false,reserve,generate,compare,res
     if (decision!=='admitted') return {status:['login-required','limited','already-attempted'].includes(decision)?decision:'try-again'};
     if (signal?.aborted) return {status:'cancelled'};
     let response;
-    try { response=await generate(text,signal,verifiedSession); } catch {return {status:'try-again'};}
+    try { response=await generate(text,signal,verifiedSession,requestId); } catch {return {status:'try-again'};}
     if (validUsage(response?.usage)) {
       const {inputTokens,outputTokens}=response.usage;
       try {await onUsage({inputTokens,outputTokens});} catch {/* An accounting error must not retry generation. */}
     }
     if (signal?.aborted) return {status:'cancelled'};
+    if (enableExplicitCorrection===true && response?.accountSendStatus==='limited') return {status:'limited'};
     if (enableExplicitCorrection===true && response?.verdict!=='complete-visible') return {status:'try-again'};
     const reply=normalized(response?.reply,1800);
     if (!reply) return {status:'try-again'};

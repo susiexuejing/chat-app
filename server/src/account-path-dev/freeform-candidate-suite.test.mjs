@@ -15,3 +15,6 @@ import "./freeform-candidate/saveDatedMeeting.test.mjs";
 import "./freeform-candidate/splitMeetingObservation.test.mjs";
 import "./freeform-candidate/standingAccountDispatch.test.mjs";
 import "./freeform-candidate/visibleProviderHistory.test.mjs";
+import './freeform-candidate/guardedReplyStream.test.mjs';
+import './freeform-candidate/standingGuardedBailian.test.mjs';
+import './freeform-candidate/sharedBailianBudget.test.mjs';
