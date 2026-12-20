@@ -34,3 +34,15 @@ test('no send with unverified ingress, unauthenticated, nonfixture, or unrecogni
   assert.equal((await setup({authorizeFixtureAccount:async()=>false}).dispatch(request,true)).http,404);
   assert.deepEqual(calls,[]);
 });
+test('shown acknowledgment carries only a matched request and is never a model send',async()=>{
+ const confirmed=[];
+ const a=setup({acknowledgeShown:async (auth,id)=>{confirmed.push([auth,id]);return id===input.requestId;}});
+ const ack={...request,url:base+'/turn/shown',rawBody:JSON.stringify({requestId:input.requestId})};
+ assert.equal((await a.dispatch(ack,true)).body.status,'shown');
+ assert.equal((await a.dispatch({...ack,rawBody:JSON.stringify({requestId:input.requestId,reply:'injected'})},true)).http,400);
+ assert.equal((await a.dispatch(ack,false)).http,404);
+ assert.equal((await a.dispatch({...ack,headers:{...ack.headers,cookie:'unknown'}},true)).http,401);
+ assert.equal((await a.dispatch({...ack,rawBody:JSON.stringify({requestId:'00000000-0000-4000-8000-000000000002'})},true)).http,409);
+ assert.equal(a.calls.length,0);assert.equal(confirmed.length,2);
+ assert.deepEqual(confirmed[0],[session,input.requestId]);
+});

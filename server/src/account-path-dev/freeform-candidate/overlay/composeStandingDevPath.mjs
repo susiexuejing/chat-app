@@ -9,7 +9,7 @@ import {verifyFreeformSchema} from '../freeformSchemaReady.mjs';
 import {createDevPathTransport} from './pathTransport.mjs';
 
 export async function composeStandingDevPath({
-  enabled=false, environment, db, dispatchQuiz, resolveExistingSession, sendSyntheticTurn, accountTurn, freeformEnabled=false
+  enabled=false, environment, db, dispatchQuiz, resolveExistingSession, sendSyntheticTurn, accountTurn, acknowledgeShown, freeformEnabled=false
 }={}) {
   const closed=()=>composeQuizAndPath({dispatchQuiz});
   if (enabled!==true||environment!=='DEV') return closed();
@@ -23,7 +23,7 @@ export async function composeStandingDevPath({
   const baseStore=createDevPathStore(db);
   const store=enableAccountTurn?{...baseStore,listPaths:createListCorrectedPathsPg(db)}:baseStore;
   const dispatchPath=createDevPathTransport({enabled:true,resolveExistingSession,authorizeFixtureAccount,
-    store,enableAccountTurn,accountTurn,
+    store,enableAccountTurn,accountTurn,acknowledgeShown,
     ...(enableSyntheticTurn?{syntheticTurn:{enabled:true,environment,
       isSyntheticAccount:authorizeFixtureAccount,send:sendSyntheticTurn}}:{}),
   });

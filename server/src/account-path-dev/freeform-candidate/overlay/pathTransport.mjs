@@ -3,6 +3,7 @@ import {restrictToSyntheticDevPath} from '../../syntheticTurn.candidate.mjs';
 
 const HOST = 'dev.douhaoyu.cn';
 const ORIGIN = 'https://' + HOST;
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const BASE = '/ceshi/api/auth/v1/chat-path';
 const result = (http, body) => ({http,headers:{'Cache-Control':'no-store','Content-Type':'application/json; charset=utf-8'},body});
 const bad = () => result(400,{status:'invalid-request'});
@@ -23,7 +24,7 @@ function pathReadBody(records) {
   return {status:'signed-in',records:shown,...(shown.length<records.length?{partial:true}:{})};
 }
 
-export function createDevPathTransport({enabled=false, resolveExistingSession, authorizeFixtureAccount, store, syntheticTurn, enableAccountTurn=false, accountTurn}={}) {
+export function createDevPathTransport({enabled=false, resolveExistingSession, authorizeFixtureAccount, store, syntheticTurn, enableAccountTurn=false, accountTurn, acknowledgeShown}={}) {
   if (enabled!==true) return async()=>hidden();
   if (typeof resolveExistingSession!=='function' || typeof authorizeFixtureAccount!=='function'
     || typeof store?.listPaths!=='function'
@@ -37,7 +38,8 @@ export function createDevPathTransport({enabled=false, resolveExistingSession, a
     const reading=method==='GET'&&url===BASE;
     const sending=syntheticTurn?.enabled===true&&syntheticTurn.environment==='DEV'&&method==='POST'&&url===BASE+'/rehearse';
     const freeform=enableAccountTurn===true&&method==='POST'&&url===BASE+'/turn';
-    if (verifiedIngress!==true || headers?.host!==HOST || !(reading||editing||unlinking||sending||freeform)) return hidden();
+    const acknowledging=enableAccountTurn===true&&typeof acknowledgeShown==='function'&&method==='POST'&&url===BASE+'/turn/shown';
+    if (verifiedIngress!==true || headers?.host!==HOST || !(reading||editing||unlinking||sending||freeform||acknowledging)) return hidden();
     if ((headers.origin!==undefined&&headers.origin!==ORIGIN)
       || (headers['sec-fetch-site']!==undefined&&!['same-origin','none'].includes(headers['sec-fetch-site']))
       || (method==='POST'&&headers.origin!==ORIGIN)) return result(403,{status:'not-permitted'});
@@ -49,7 +51,7 @@ export function createDevPathTransport({enabled=false, resolveExistingSession, a
         || typeof headers['content-type']!=='string'
         || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(headers['content-type'])) return bad();
       try { input=JSON.parse(rawBody); } catch {return bad();}
-      const keys=(sending||freeform)?['requestId','text','consent']:unlinking?['id','revision']:['id','revision','note'];
+      const keys=acknowledging?['requestId']:(sending||freeform)?['requestId','text','consent']:unlinking?['id','revision']:['id','revision','note'];
       if (!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==keys.length
         || !keys.every(k=>Object.hasOwn(input,k))) return bad();
     } else if (rawBody!==undefined&&rawBody!=='') return bad();
@@ -63,6 +65,11 @@ export function createDevPathTransport({enabled=false, resolveExistingSession, a
       try {
         if (await authorizeFixtureAccount(auth)!==true) return hidden();
       } catch { return hidden(); }
+      if (acknowledging) {
+        if(typeof input.requestId!=='string'||!UUID.test(input.requestId))return bad();
+        return (await acknowledgeShown(auth,input.requestId,signal))===true
+          ?result(200,{status:'shown'}):result(409,{status:'not-current'});
+      }
       if (sending||freeform) {
         const r=freeform?await accountTurn(auth,input,signal):await sendSynthetic(auth,input);
         if (r.status==='complete') return result(200,r);

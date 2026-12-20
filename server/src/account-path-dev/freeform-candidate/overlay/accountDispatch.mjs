@@ -16,7 +16,7 @@ export function composeQuizAndPath({dispatchQuiz,dispatchPath,enablePath=false,e
   return async function dispatch(req,verifiedIngress=false) {
     if (!inPathNamespace(req?.path)) return dispatchQuiz(req,verifiedIngress);
     const synthetic=enableSyntheticTurn===true&&req.path===BASE+'/rehearse'&&req.method==='POST';
-    const freeform=enableAccountTurn===true&&req.path===BASE+'/turn'&&req.method==='POST';
+    const freeform=enableAccountTurn===true&&[BASE+'/turn',BASE+'/turn/shown'].includes(req.path)&&req.method==='POST';
     if (enablePath!==true || verifiedIngress!==true || (!synthetic&&!freeform&&routes.get(req.path)!==req.method)) return hidden();
     const {method,path,headers,rawBody,signal}=req;
     return dispatchPath({method,url:path,headers,rawBody,signal},true);

@@ -18,3 +18,6 @@ import "./freeform-candidate/visibleProviderHistory.test.mjs";
 import './freeform-candidate/guardedReplyStream.test.mjs';
 import './freeform-candidate/standingGuardedBailian.test.mjs';
 import './freeform-candidate/sharedBailianBudget.test.mjs';
+import './freeform-candidate/accountVisibleTurnBook.test.mjs';
+import './freeform-candidate/bindVisibleAccountContext.test.mjs';
+import './freeform-candidate/composeVisibleFreeformAccount.test.mjs';

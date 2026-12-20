@@ -13,7 +13,7 @@ const failure=new Map([[401,'login-required'],[403,'not-permitted'],[404,'not-av
 
 function createAccountFreeformClient({enabled=false,environment,origin,request}={}) {
  const active=enabled===true&&environment==='DEV'&&origin===ORIGIN&&typeof request==='function';
- return async function send({text,requestId,consent}={},signal) {
+ const send=async function send({text,requestId,consent}={},signal) {
    if(!active)return {status:'not-available'};
    if(!clean(text,1200)||typeof requestId!=='string'||!UUID.test(requestId)||typeof consent!=='boolean')
      return {status:'invalid-request'};
@@ -31,6 +31,16 @@ function createAccountFreeformClient({enabled=false,environment,origin,request}=
        ...(data.pathStatus==='not-saved'?{pathStatus:'not-saved'}:{})};
    }catch{return {status:signal?.aborted?'cancelled':'try-again'};}
  };
+ async function acknowledgeShown(requestId,signal) {
+   if(!active||typeof requestId!=='string'||!UUID.test(requestId)||signal?.aborted)return false;
+   try {
+     const res=await request(PATH+'/shown',{method:'POST',credentials:'same-origin',cache:'no-store',
+       redirect:'error',signal,headers:{'Content-Type':'application/json'},
+       body:JSON.stringify({requestId})});
+     return res?.ok===true&&!signal?.aborted&&(await res.json())?.status==='shown'&&!signal?.aborted;
+   }catch{return false;}
+ }
+ return Object.assign(send,{acknowledgeShown});
 }
 
 // Networking belongs in the existing browser-client boundary, not the screen.
