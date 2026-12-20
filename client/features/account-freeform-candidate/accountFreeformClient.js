@@ -2,7 +2,8 @@
 /* global exports */
 // DEV-only browser adapter. Do not fall back to fixture/anonymous endpoints.
 const ORIGIN='https://dev.douhaoyu.cn';
-const PATH='/ceshi/api/auth/v1/chat-path/turn';
+const BASE='/ceshi/api/auth/v1/chat-path';
+const PATH=BASE+'/turn';
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const clean=(s,max)=>typeof s==='string'&&s.trim()&&Array.from(s).length<=max&&
   Array.from(s).every(char=>{
@@ -40,7 +41,21 @@ function createAccountFreeformClient({enabled=false,environment,origin,request}=
      return res?.ok===true&&!signal?.aborted&&(await res.json())?.status==='shown'&&!signal?.aborted;
    }catch{return false;}
  }
- return Object.assign(send,{acknowledgeShown});
+ async function readOrChangePreference(method,signal,captureEnabled) {
+   if(!active||signal?.aborted)return null;
+   try {
+     const write=method==='POST';
+     const res=await request(BASE+'/preference',{method,credentials:'same-origin',cache:'no-store',
+       redirect:'error',signal,...(write?{headers:{'Content-Type':'application/json'},body:JSON.stringify({captureEnabled})}:{})});
+     if(!res?.ok||signal?.aborted)return null;
+     const data=await res.json();
+     return !signal?.aborted&&data?.status==='ready'&&typeof data.captureEnabled==='boolean'&&
+       (!write||data.captureEnabled===captureEnabled)?data.captureEnabled:null;
+   }catch{return null;}
+ }
+ return Object.assign(send,{acknowledgeShown,readCapturePreference:signal=>readOrChangePreference('GET',signal),
+   setCapturePreference:(captureEnabled,signal)=>typeof captureEnabled==='boolean'?
+     readOrChangePreference('POST',signal,captureEnabled):Promise.resolve(null)});
 }
 
 // Networking belongs in the existing browser-client boundary, not the screen.

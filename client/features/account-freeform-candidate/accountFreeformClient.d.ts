@@ -1,5 +1,7 @@
 import type {ComposerInput,ComposerResult} from './accountComposer';
 export type AccountFreeformClient = ((input:ComposerInput,signal?:AbortSignal)=>Promise<ComposerResult>) & {
+  readCapturePreference:(signal?:AbortSignal)=>Promise<boolean|null>;
+  setCapturePreference:(captureEnabled:boolean,signal?:AbortSignal)=>Promise<boolean|null>;
   acknowledgeShown:(requestId:string,signal?:AbortSignal)=>Promise<boolean>;
 };
 export function createAccountFreeformClient(config?:{

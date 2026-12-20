@@ -46,3 +46,16 @@ test('shown acknowledgment carries only a matched request and is never a model s
  assert.equal(a.calls.length,0);assert.equal(confirmed.length,2);
  assert.deepEqual(confirmed[0],[session,input.requestId]);
 });
+test('preference only accepts an explicit active fixture request and never sends a model turn',async()=>{
+ const mutations=[];
+ const route={...request,url:base+'/preference',rawBody:JSON.stringify({captureEnabled:true})};
+ const a=setup({capturePreference:{read:async auth=>{assert.equal(auth,session);return {status:'ready',captureEnabled:false};},
+   set:async (auth,captureEnabled)=>{mutations.push({auth,captureEnabled});return {status:'ready',captureEnabled,owner:'private'};}}});
+ assert.deepEqual((await a.dispatch({...route,method:'GET',rawBody:''},true)).body,{status:'ready',captureEnabled:false});
+ assert.equal((await a.dispatch(route,false)).http,404);
+ assert.equal((await a.dispatch({...route,headers:{...route.headers,cookie:undefined}},true)).http,401);
+ assert.equal((await a.dispatch({...route,rawBody:JSON.stringify({captureEnabled:true,owner:'other'})},true)).http,400);
+ assert.deepEqual((await a.dispatch(route,true)).body,{status:'ready',captureEnabled:true});
+ assert.deepEqual(mutations,[{auth:session,captureEnabled:true}]); assert.equal(a.calls.length,0);
+ assert.equal((await setup({enableAccountTurn:false}).dispatch(route,true)).http,404);
+});

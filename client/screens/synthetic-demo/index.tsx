@@ -264,7 +264,6 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
     enabled: accountFreeformEnabled, environment: process.env.EXPO_PUBLIC_APP_ENV,
     browser: typeof window === 'undefined' ? undefined : window,
   }), [accountFreeformEnabled]);
-  const [accountPathConsent, setAccountPathConsent] = useState(false);
   const newAccountTurnId = useCallback(() => window.crypto.randomUUID(), []);
   const [draft, setDraft] = useState<Draft | null>(null);
   const accountSession = useRef<object>({});
@@ -740,12 +739,8 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
       </>}
     </Card>;
     if (page === 'chat' && accountFreeformEnabled && typeof window.crypto?.randomUUID === 'function') return <>
-      <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accountPathConsent}}
-        onPress={()=>setAccountPathConsent(value=>!value)}>
-        <Text>{accountPathConsent?'已同意根据这段聊天整理路径':'允许根据这段聊天整理路径（可选）'}</Text>
-      </Pressable>
       <AccountFreeformPanel key={chatGeneration} send={accountFreeformClient}
-        newId={newAccountTurnId} pathConsent={accountPathConsent} />
+        newId={newAccountTurnId} />
     </>;
     if (page === 'chat') return <DevConversation devFreeformQa={devFreeformQa} liveResponseRehearsal={liveResponseRehearsal} accountPathTurn={accountPathRehearsal ? async signal => {
       if (typeof window==='undefined'||!window.crypto?.randomUUID) return null;

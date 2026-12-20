@@ -1,3 +1,4 @@
+import {createAccountCapturePreference} from '../accountCapturePreference.mjs';
 // Intended injection point for the existing standing DEV account listener.
 // No environment reads, listener, database connection, grant, migration, or SMS.
 import {composeQuizAndPath} from './accountDispatch.mjs';
@@ -22,8 +23,9 @@ export async function composeStandingDevPath({
   if (freeformEnabled===true && typeof accountTurn==='function') enableAccountTurn=await verifyFreeformSchema(db);
   const baseStore=createDevPathStore(db);
   const store=enableAccountTurn?{...baseStore,listPaths:createListCorrectedPathsPg(db)}:baseStore;
+  const capturePreference=createAccountCapturePreference({enabled:enableAccountTurn,environment,db});
   const dispatchPath=createDevPathTransport({enabled:true,resolveExistingSession,authorizeFixtureAccount,
-    store,enableAccountTurn,accountTurn,acknowledgeShown,
+    store,enableAccountTurn,accountTurn,acknowledgeShown,capturePreference,
     ...(enableSyntheticTurn?{syntheticTurn:{enabled:true,environment,
       isSyntheticAccount:authorizeFixtureAccount,send:sendSyntheticTurn}}:{}),
   });

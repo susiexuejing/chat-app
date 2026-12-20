@@ -1,4 +1,4 @@
-import React, {useEffect,useMemo,useState} from 'react';
+import React, {useEffect,useMemo,useRef,useState} from 'react';
 import {Pressable,Text,TextInput,View} from 'react-native';
 import {createAccountComposer} from './accountComposer';
 
@@ -6,14 +6,49 @@ type Message={requestId:string;text:string;reply:string;relatedHint?:true};
 type ComposerState={draft:string;messages:Message[];status:string};
 export type AccountFreeformSend=((input:{text:string;requestId:string;consent:boolean},signal:AbortSignal)=>
   Promise<{status:string;requestId?:string;reply?:string;pathStatus?:string;hint?:{anchor:string}|null}>)
-  & {acknowledgeShown?:(requestId:string,signal:AbortSignal)=>Promise<boolean>};
+  & {acknowledgeShown?:(requestId:string,signal:AbortSignal)=>Promise<boolean>;
+    readCapturePreference?:(signal:AbortSignal)=>Promise<boolean|null>;
+    setCapturePreference?:(captureEnabled:boolean,signal:AbortSignal)=>Promise<boolean|null>;
+  };
 const empty:ComposerState={draft:'',messages:[],status:'idle'};
-export function AccountFreeformPanel({send,newId,pathConsent}:{
-  send:AccountFreeformSend;newId:()=>string;pathConsent:boolean;
+export function AccountFreeformPanel({send,newId}:{
+  send:AccountFreeformSend;newId:()=>string;
 }) {
   const [state,setState]=useState<ComposerState>(empty);
   const composer=useMemo(()=>createAccountComposer({send,newId,update:setState}),[send,newId]);
   useEffect(()=>()=>composer.dispose(),[composer]);
+  const [capture,setCapture]=useState<boolean|null>(null);
+  const [syncing,setSyncing]=useState(false);
+  const [retryCapture,setRetryCapture]=useState<boolean|null>(null);
+  const preferenceRequest=useRef<AbortController|null>(null);
+  useEffect(()=>{
+    setCapture(null);setRetryCapture(null);
+    if(!send.readCapturePreference){setSyncing(false);return;}
+    const controller=new AbortController();
+    preferenceRequest.current=controller;
+    setSyncing(true);
+    const finish=(value:boolean|null)=>{
+      if(controller.signal.aborted||preferenceRequest.current!==controller)return;
+      preferenceRequest.current=null;setCapture(value);setSyncing(false);
+    };
+    void send.readCapturePreference(controller.signal).then(finish,()=>finish(null));
+    return ()=>{preferenceRequest.current?.abort();preferenceRequest.current=null;};
+  },[send]);
+  function updateCapture() {
+    if(preferenceRequest.current||!send.setCapturePreference)return;
+    const wanted=retryCapture??(capture!==true);
+    const controller=new AbortController();
+    preferenceRequest.current=controller;setSyncing(true);
+    const finish=(value:boolean|null)=>{
+      if(controller.signal.aborted||preferenceRequest.current!==controller)return;
+      preferenceRequest.current=null;setCapture(value);setSyncing(false);
+    };
+    const finishChange=(value:boolean|null)=>{
+      if(controller.signal.aborted||preferenceRequest.current!==controller)return;
+      setRetryCapture(value===null?wanted:null);finish(value);
+    };
+    void send.setCapturePreference(wanted,controller.signal).then(finishChange,()=>finishChange(null));
+  }
   const last=state.messages[state.messages.length-1]?.requestId;
   const [confirmation,setConfirmation]=useState<{id:string;ok:boolean}|null>(null);
   // Runs only after React commits the response element; the request never
@@ -33,6 +68,13 @@ export function AccountFreeformPanel({send,newId,pathConsent}:{
     state.status==='complete-path-not-saved'?'回复已收到，这条路径没有保存。':
     state.status==='pending'?'正在回复…':confirmation?.id===last&&confirmation?.ok===false?'上一条回复未能加入对话上下文。':'';
   return <View testID="account-freeform-panel" className="gap-3">
+    {send.setCapturePreference&&<View className="gap-1">
+      <Pressable testID="account-freeform-capture" accessibilityRole="checkbox"
+        accessibilityState={{checked:capture===true&&!syncing,disabled:syncing}} disabled={syncing} onPress={updateCapture}>
+        <Text>{syncing?'正在核对整理设置…':retryCapture===false?'重试关闭整理路径':retryCapture===true?'重试开启整理路径':capture===true?'整理路径：已开启':'允许整理路径（可选）'}</Text>
+      </Pressable>
+      {capture===null&&!syncing&&<Text className="text-xs text-stone-600">未确认整理设置。你仍可以聊天，这次不会保存路径。</Text>}
+    </View>}
     {state.messages.map(item=><View key={item.requestId} className="gap-2">
       <Text testID="account-freeform-user">{item.text}</Text>
       <Text testID="account-freeform-reply">{item.reply}</Text>
@@ -44,7 +86,7 @@ export function AccountFreeformPanel({send,newId,pathConsent}:{
       editable={!busy} value={state.draft} onChangeText={composer.edit}
       placeholder="写下你想说的" multiline maxLength={1000} />
     <Pressable testID="account-freeform-send" accessibilityRole="button" accessibilityLabel="发送"
-      disabled={busy||!state.draft.trim()} onPress={()=>{void composer.submit(pathConsent);}}>
+      disabled={busy||!state.draft.trim()} onPress={()=>{void composer.submit(!preferenceRequest.current&&capture===true);}}>
       <Text>发送</Text>
     </Pressable>
     {!!notice&&<Text accessibilityLiveRegion="polite">{notice}</Text>}

@@ -23,3 +23,4 @@ import './freeform-candidate/bindVisibleAccountContext.test.mjs';
 import './freeform-candidate/composeVisibleFreeformAccount.test.mjs';
 import './freeform-candidate/freeformAccountHttpRehearsal.test.mjs';
 import './freeform-candidate/meetingNaturalPhrasing.test.mjs';
+import './freeform-candidate/accountCapturePreference.test.mjs';

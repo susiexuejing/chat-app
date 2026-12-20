@@ -24,7 +24,7 @@ function pathReadBody(records) {
   return {status:'signed-in',records:shown,...(shown.length<records.length?{partial:true}:{})};
 }
 
-export function createDevPathTransport({enabled=false, resolveExistingSession, authorizeFixtureAccount, store, syntheticTurn, enableAccountTurn=false, accountTurn, acknowledgeShown}={}) {
+export function createDevPathTransport({enabled=false, resolveExistingSession, authorizeFixtureAccount, store, syntheticTurn, enableAccountTurn=false, accountTurn, acknowledgeShown, capturePreference}={}) {
   if (enabled!==true) return async()=>hidden();
   if (typeof resolveExistingSession!=='function' || typeof authorizeFixtureAccount!=='function'
     || typeof store?.listPaths!=='function'
@@ -39,7 +39,9 @@ export function createDevPathTransport({enabled=false, resolveExistingSession, a
     const sending=syntheticTurn?.enabled===true&&syntheticTurn.environment==='DEV'&&method==='POST'&&url===BASE+'/rehearse';
     const freeform=enableAccountTurn===true&&method==='POST'&&url===BASE+'/turn';
     const acknowledging=enableAccountTurn===true&&typeof acknowledgeShown==='function'&&method==='POST'&&url===BASE+'/turn/shown';
-    if (verifiedIngress!==true || headers?.host!==HOST || !(reading||editing||unlinking||sending||freeform||acknowledging)) return hidden();
+    const preference=enableAccountTurn===true&&typeof capturePreference?.read==='function'&&
+      typeof capturePreference?.set==='function'&&url===BASE+'/preference'&&['GET','POST'].includes(method);
+    if (verifiedIngress!==true || headers?.host!==HOST || !(reading||editing||unlinking||sending||freeform||acknowledging||preference)) return hidden();
     if ((headers.origin!==undefined&&headers.origin!==ORIGIN)
       || (headers['sec-fetch-site']!==undefined&&!['same-origin','none'].includes(headers['sec-fetch-site']))
       || (method==='POST'&&headers.origin!==ORIGIN)) return result(403,{status:'not-permitted'});
@@ -51,7 +53,7 @@ export function createDevPathTransport({enabled=false, resolveExistingSession, a
         || typeof headers['content-type']!=='string'
         || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(headers['content-type'])) return bad();
       try { input=JSON.parse(rawBody); } catch {return bad();}
-      const keys=acknowledging?['requestId']:(sending||freeform)?['requestId','text','consent']:unlinking?['id','revision']:['id','revision','note'];
+      const keys=preference?['captureEnabled']:acknowledging?['requestId']:(sending||freeform)?['requestId','text','consent']:unlinking?['id','revision']:['id','revision','note'];
       if (!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==keys.length
         || !keys.every(k=>Object.hasOwn(input,k))) return bad();
     } else if (rawBody!==undefined&&rawBody!=='') return bad();
@@ -65,6 +67,16 @@ export function createDevPathTransport({enabled=false, resolveExistingSession, a
       try {
         if (await authorizeFixtureAccount(auth)!==true) return hidden();
       } catch { return hidden(); }
+      if (preference) {
+        if (method==='POST'&&typeof input.captureEnabled!=='boolean')return bad();
+        const item=method==='GET'?await capturePreference.read(auth,signal):
+          await capturePreference.set(auth,input.captureEnabled,signal);
+        if(item.status==='ready'&&typeof item.captureEnabled==='boolean')
+          return result(200,{status:'ready',captureEnabled:item.captureEnabled});
+        if(item.status==='login-required')return unauth();
+        if(item.status==='not-current')return result(409,{status:'not-current'});
+        return unavailable();
+      }
       if (acknowledging) {
         if(typeof input.requestId!=='string'||!UUID.test(input.requestId))return bad();
         return (await acknowledgeShown(auth,input.requestId,signal))===true
