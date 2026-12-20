@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AccountFreeformPanel } from '@/features/account-freeform-candidate/AccountFreeformPanel';
+import { createAccountFreeformClient } from '@/features/account-freeform-candidate/accountFreeformClient.mjs';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Screen } from '@/components/Screen';
 import { useRouter } from 'expo-router';
@@ -256,6 +258,15 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
     const id = previewNextId.current++;
     setPreview(current => ({ activeId: id, rows: [{ id, example: { kind, followups: [] } }, ...current.rows] }));
   }
+  const accountFreeformEnabled = accountPathRehearsal && Platform.OS === 'web'
+    && process.env.EXPO_PUBLIC_APP_ENV === 'DEV' && process.env.EXPO_PUBLIC_EF399_FREEFORM_QA === '1';
+  const accountFreeformClient = useMemo(() => createAccountFreeformClient({
+    enabled: accountFreeformEnabled, environment: process.env.EXPO_PUBLIC_APP_ENV,
+    origin: typeof window === 'undefined' ? undefined : window.location.origin,
+    request: typeof window === 'undefined' ? undefined : (path: string, init: RequestInit) => window.fetch(path, init),
+  }), [accountFreeformEnabled]);
+  const [accountPathConsent, setAccountPathConsent] = useState(false);
+  const newAccountTurnId = useCallback(() => window.crypto.randomUUID(), []);
   const [draft, setDraft] = useState<Draft | null>(null);
   const accountSession = useRef<object>({});
   const practiceCard = useRef<PracticeCandidateCardHandle | null>(null);
@@ -729,6 +740,14 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
         <Button testID="login" title="登录演示账号" onPress={() => write(repo => repo.login(enteredCode), '已进入虚构演示账号。')} />
       </>}
     </Card>;
+    if (page === 'chat' && accountFreeformEnabled && typeof window.crypto?.randomUUID === 'function') return <>
+      <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accountPathConsent}}
+        onPress={()=>setAccountPathConsent(value=>!value)}>
+        <Text>{accountPathConsent?'已同意根据这段聊天整理路径':'允许根据这段聊天整理路径（可选）'}</Text>
+      </Pressable>
+      <AccountFreeformPanel key={chatGeneration} send={accountFreeformClient}
+        newId={newAccountTurnId} pathConsent={accountPathConsent} />
+    </>;
     if (page === 'chat') return <DevConversation devFreeformQa={devFreeformQa} liveResponseRehearsal={liveResponseRehearsal} accountPathTurn={accountPathRehearsal ? async signal => {
       if (typeof window==='undefined'||!window.crypto?.randomUUID) return null;
       const client=createBrowserAccountPathRehearsal({enabled:true,environment:process.env.EXPO_PUBLIC_APP_ENV,browser:window});

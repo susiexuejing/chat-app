@@ -1,0 +1,29 @@
+// DEV-only browser adapter. Do not fall back to fixture/anonymous endpoints.
+const ORIGIN='https://dev.douhaoyu.cn';
+const PATH='/ceshi/api/auth/v1/chat-path/turn';
+const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const clean=(s,max)=>typeof s==='string'&&s.trim()&&Array.from(s).length<=max&&
+  !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(s);
+const failure=new Map([[401,'login-required'],[403,'not-permitted'],[404,'not-available'],[409,'not-current']]);
+
+export function createAccountFreeformClient({enabled=false,environment,origin,request}={}) {
+ const active=enabled===true&&environment==='DEV'&&origin===ORIGIN&&typeof request==='function';
+ return async function send({text,requestId,consent}={},signal) {
+   if(!active)return {status:'not-available'};
+   if(!clean(text,1200)||typeof requestId!=='string'||!UUID.test(requestId)||typeof consent!=='boolean')
+     return {status:'invalid-request'};
+   if(signal?.aborted)return {status:'cancelled'};
+   try{
+     const res=await request(PATH,{method:'POST',credentials:'same-origin',cache:'no-store',
+       redirect:'error',signal,headers:{'Content-Type':'application/json'},
+       body:JSON.stringify({text:text.trim(),requestId,consent})});
+     if(!res?.ok)return {status:failure.get(res?.status)??'try-again'};
+     const data=await res.json();
+     if(signal?.aborted)return {status:'cancelled'};
+     if(data?.status!=='complete'||data.requestId!==requestId||!clean(data.reply,1800))return {status:'try-again'};
+     return {status:'complete',requestId,reply:data.reply,
+       hint:data.hint?.anchor===requestId?{anchor:requestId}:null,
+       ...(data.pathStatus==='not-saved'?{pathStatus:'not-saved'}:{})};
+   }catch{return {status:signal?.aborted?'cancelled':'try-again'};}
+ };
+}
