@@ -1,4 +1,4 @@
-import type {ComposerInput,ComposerResult} from './accountComposer.mjs';
+import type {ComposerInput,ComposerResult} from './accountComposer';
 export function createAccountFreeformClient(config?:{
   enabled?:boolean;
   environment?:string;

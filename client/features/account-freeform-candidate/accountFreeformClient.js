@@ -1,3 +1,5 @@
+'use strict';
+/* global exports */
 // DEV-only browser adapter. Do not fall back to fixture/anonymous endpoints.
 const ORIGIN='https://dev.douhaoyu.cn';
 const PATH='/ceshi/api/auth/v1/chat-path/turn';
@@ -9,7 +11,7 @@ const clean=(s,max)=>typeof s==='string'&&s.trim()&&Array.from(s).length<=max&&
   });
 const failure=new Map([[401,'login-required'],[403,'not-permitted'],[404,'not-available'],[409,'not-current']]);
 
-export function createAccountFreeformClient({enabled=false,environment,origin,request}={}) {
+function createAccountFreeformClient({enabled=false,environment,origin,request}={}) {
  const active=enabled===true&&environment==='DEV'&&origin===ORIGIN&&typeof request==='function';
  return async function send({text,requestId,consent}={},signal) {
    if(!active)return {status:'not-available'};
@@ -32,7 +34,10 @@ export function createAccountFreeformClient({enabled=false,environment,origin,re
 }
 
 // Networking belongs in the existing browser-client boundary, not the screen.
-export function createBrowserAccountFreeform({enabled=false,environment,browser}={}) {
+function createBrowserAccountFreeform({enabled=false,environment,browser}={}) {
   return createAccountFreeformClient({enabled,environment,origin:browser?.location?.origin,
     request:typeof browser?.fetch==='function'?(path,options)=>browser.fetch(path,options):undefined});
 }
+
+exports.createAccountFreeformClient=createAccountFreeformClient;
+exports.createBrowserAccountFreeform=createBrowserAccountFreeform;

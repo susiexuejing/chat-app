@@ -1,5 +1,5 @@
 import { AccountFreeformPanel } from '@/features/account-freeform-candidate/AccountFreeformPanel';
-import { createBrowserAccountFreeform } from '@/features/account-freeform-candidate/accountFreeformClient.mjs';
+import { createBrowserAccountFreeform } from '@/features/account-freeform-candidate/accountFreeformClient';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Screen } from '@/components/Screen';

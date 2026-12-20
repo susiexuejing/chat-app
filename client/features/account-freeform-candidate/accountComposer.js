@@ -1,5 +1,7 @@
+'use strict';
+/* global exports */
 // UI state for the authenticated branch. One attempt per user click.
-export function createAccountComposer({send,newId,update}) {
+function createAccountComposer({send,newId,update}) {
   if (![send,newId,update].every(x=>typeof x==='function')) throw new TypeError('missing UI dependencies');
   let state={draft:'',messages:[],status:'idle'};
   let pending=null;
@@ -33,3 +35,5 @@ export function createAccountComposer({send,newId,update}) {
     }
   });
 }
+
+exports.createAccountComposer=createAccountComposer;

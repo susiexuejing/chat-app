@@ -1,6 +1,6 @@
 import React, {useEffect,useMemo,useState} from 'react';
 import {Pressable,Text,TextInput,View} from 'react-native';
-import {createAccountComposer} from './accountComposer.mjs';
+import {createAccountComposer} from './accountComposer';
 
 type Message={requestId:string;text:string;reply:string};
 type ComposerState={draft:string;messages:Message[];status:string};
