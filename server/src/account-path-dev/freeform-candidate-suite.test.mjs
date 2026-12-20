@@ -21,3 +21,4 @@ import './freeform-candidate/sharedBailianBudget.test.mjs';
 import './freeform-candidate/accountVisibleTurnBook.test.mjs';
 import './freeform-candidate/bindVisibleAccountContext.test.mjs';
 import './freeform-candidate/composeVisibleFreeformAccount.test.mjs';
+import './freeform-candidate/freeformAccountHttpRehearsal.test.mjs';
