@@ -5,3 +5,9 @@ export function createAccountFreeformClient(config?:{
   origin?:string;
   request?:(url:string,init:RequestInit)=>Promise<Pick<Response,'ok'|'status'|'json'>>;
 }): (input:ComposerInput,signal?:AbortSignal)=>Promise<ComposerResult>;
+
+export function createBrowserAccountFreeform(config?:{
+  enabled?:boolean;
+  environment?:string;
+  browser?:Pick<Window,'location'|'fetch'>;
+}): (input:ComposerInput,signal?:AbortSignal)=>Promise<ComposerResult>;

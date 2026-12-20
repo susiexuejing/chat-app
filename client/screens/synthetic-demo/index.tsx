@@ -1,5 +1,5 @@
 import { AccountFreeformPanel } from '@/features/account-freeform-candidate/AccountFreeformPanel';
-import { createAccountFreeformClient } from '@/features/account-freeform-candidate/accountFreeformClient.mjs';
+import { createBrowserAccountFreeform } from '@/features/account-freeform-candidate/accountFreeformClient.mjs';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Screen } from '@/components/Screen';
@@ -260,10 +260,9 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
   }
   const accountFreeformEnabled = accountPathRehearsal && Platform.OS === 'web'
     && process.env.EXPO_PUBLIC_APP_ENV === 'DEV' && process.env.EXPO_PUBLIC_EF399_FREEFORM_QA === '1';
-  const accountFreeformClient = useMemo(() => createAccountFreeformClient({
+  const accountFreeformClient = useMemo(() => createBrowserAccountFreeform({
     enabled: accountFreeformEnabled, environment: process.env.EXPO_PUBLIC_APP_ENV,
-    origin: typeof window === 'undefined' ? undefined : window.location.origin,
-    request: typeof window === 'undefined' ? undefined : (path: string, init: RequestInit) => window.fetch(path, init),
+    browser: typeof window === 'undefined' ? undefined : window,
   }), [accountFreeformEnabled]);
   const [accountPathConsent, setAccountPathConsent] = useState(false);
   const newAccountTurnId = useCallback(() => window.crypto.randomUUID(), []);

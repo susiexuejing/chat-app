@@ -3,7 +3,10 @@ const ORIGIN='https://dev.douhaoyu.cn';
 const PATH='/ceshi/api/auth/v1/chat-path/turn';
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const clean=(s,max)=>typeof s==='string'&&s.trim()&&Array.from(s).length<=max&&
-  !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(s);
+  Array.from(s).every(char=>{
+    const code=char.charCodeAt(0);
+    return code!==127 && (code>=32 || code===9 || code===10 || code===13);
+  });
 const failure=new Map([[401,'login-required'],[403,'not-permitted'],[404,'not-available'],[409,'not-current']]);
 
 export function createAccountFreeformClient({enabled=false,environment,origin,request}={}) {
@@ -26,4 +29,10 @@ export function createAccountFreeformClient({enabled=false,environment,origin,re
        ...(data.pathStatus==='not-saved'?{pathStatus:'not-saved'}:{})};
    }catch{return {status:signal?.aborted?'cancelled':'try-again'};}
  };
+}
+
+// Networking belongs in the existing browser-client boundary, not the screen.
+export function createBrowserAccountFreeform({enabled=false,environment,browser}={}) {
+  return createAccountFreeformClient({enabled,environment,origin:browser?.location?.origin,
+    request:typeof browser?.fetch==='function'?(path,options)=>browser.fetch(path,options):undefined});
 }
