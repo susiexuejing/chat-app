@@ -17,20 +17,20 @@ function createAccountFreeformClient({enabled=false,environment,origin,request,t
  let conversation=null,generation=0,opening=false;
  async function startConversation(signal) {
    if(!active||threadAware!==true||signal?.aborted)return false;
-   const opened=conversation, token=++generation;
+   const opened=conversation, openingRevision=++generation;
    opening=true;
    try {
      const res=await request(PATH,{method:'POST',credentials:'same-origin',cache:'no-store',
        redirect:'error',signal,headers:{'Content-Type':'application/json'},
        body:JSON.stringify({operation:'start',previous:opened})});
-     if(signal?.aborted||token!==generation||!res?.ok) {
-       if(!signal?.aborted&&token===generation&&res?.status===409)conversation=null;
+     if(signal?.aborted||openingRevision!==generation||!res?.ok) {
+       if(!signal?.aborted&&openingRevision===generation&&res?.status===409)conversation=null;
        return false;
      }
      const data=await res.json();
-     if(signal?.aborted||token!==generation||data?.status!=='ready'||typeof data.conversation!=='string'||!UUID.test(data.conversation))return false;
+     if(signal?.aborted||openingRevision!==generation||data?.status!=='ready'||typeof data.conversation!=='string'||!UUID.test(data.conversation))return false;
      conversation=data.conversation;return true;
-   }catch{return false;}finally{if(token===generation)opening=false;}
+   }catch{return false;}finally{if(openingRevision===generation)opening=false;}
  }
  const send=async function send({text,requestId,consent}={},signal) {
    if(!active)return {status:'not-available'};

@@ -19,12 +19,15 @@ export function AccountFreeformPanel({send,newId}:{
   const composer=useMemo(()=>createAccountComposer({send,newId,update:setState}),[send,newId]);
   useEffect(()=>()=>composer.dispose(),[composer]);
   const [startRetry,setStartRetry]=useState(0);
-  const [opening,setOpening]=useState<'starting'|'failed'|'ready'>(send.startConversation?'starting':'ready');
+  const [openingResult,setOpeningResult]=useState<{client:AccountFreeformSend;attempt:number;ok:boolean}|null>(null);
+  const opening=!send.startConversation?'ready':
+    openingResult?.client===send&&openingResult?.attempt===startRetry?(openingResult.ok?'ready':'failed'):'starting';
   useEffect(()=>{
-    if(!send.startConversation){setOpening('ready');return;}
+    if(!send.startConversation)return;
     const controller=new AbortController();
-    setOpening('starting');
-    const finish=(ok:boolean)=>{if(!controller.signal.aborted)setOpening(ok?'ready':'failed');};
+    const finish=(ok:boolean)=>{
+      if(!controller.signal.aborted)setOpeningResult({client:send,attempt:startRetry,ok});
+    };
     void send.startConversation(controller.signal).then(finish,()=>finish(false));
     return ()=>controller.abort();
   },[send,startRetry]);
@@ -89,7 +92,7 @@ export function AccountFreeformPanel({send,newId}:{
     </View>}
     {opening==='starting'&&<Text accessibilityLiveRegion="polite">正在开启对话…</Text>}
     {opening==='failed'&&<Pressable testID="account-freeform-start-retry" accessibilityRole="button"
-      onPress={()=>{setOpening('starting');setStartRetry(i=>i+1);}}><Text>重试开启对话</Text></Pressable>}
+      onPress={()=>setStartRetry(i=>i+1)}><Text>重试开启对话</Text></Pressable>}
     {state.messages.map(item=><View key={item.requestId} className="gap-2">
       <Text testID="account-freeform-user">{item.text}</Text>
       <Text testID="account-freeform-reply">{item.reply}</Text>
