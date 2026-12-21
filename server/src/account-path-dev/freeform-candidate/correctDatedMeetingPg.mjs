@@ -30,6 +30,6 @@ export function createCorrectDatedMeetingPg(transaction) {
       updateOriginalFact:async ({id,expectedRevision,eventDay,eventKey})=>
         (await db.query(write,[owner,id,expectedRevision,eventDay,eventKey])).rows[0]?.revision
      });
-   });
+   },session);
  });
 }

@@ -42,6 +42,6 @@ export function createSaveDatedMeeting(transaction) {
     const related=(await db.query(priorQuery,[owner,eventDay,eventKey])).rows.length===1;
     const row=(await db.query(insertQuery,[owner,requestId,summary,hash,eventDay,eventKey])).rows[0];
     return row?{status:'saved',id:row.id,...(related?{hintAnchor:requestId}:{})}:status('not-current');
-  });}catch{return status('try-again');}
+  },session);}catch{return status('try-again');}
  };
 }

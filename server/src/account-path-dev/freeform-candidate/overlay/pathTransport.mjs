@@ -24,12 +24,12 @@ function pathReadBody(records) {
   return {status:'signed-in',records:shown,...(shown.length<records.length?{partial:true}:{})};
 }
 
-export function createDevPathTransport({enabled=false, resolveExistingSession, authorizeFixtureAccount, store, syntheticTurn, enableAccountTurn=false, accountTurn, acknowledgeShown, capturePreference}={}) {
+export function createDevPathTransport({enabled=false, resolveExistingSession, authorizeFixtureAccount, store, syntheticTurn, enableAccountTurn=false, accountTurn, acknowledgeShown, capturePreference, accountConversation}={}) {
   if (enabled!==true) return async()=>hidden();
   if (typeof resolveExistingSession!=='function' || typeof authorizeFixtureAccount!=='function'
     || typeof store?.listPaths!=='function'
     || typeof store?.editNote!=='function' || typeof store?.unlinkObservation!=='function') throw new TypeError('missing path dependencies');
-  if (enableAccountTurn===true && typeof accountTurn!=='function') throw new TypeError('missing account turn');
+  if (enableAccountTurn===true && typeof accountTurn!=='function'&&typeof accountConversation!=='function') throw new TypeError('missing account turn');
   const sendSynthetic=restrictToSyntheticDevPath(syntheticTurn);
   // Only the private listener can pass verifiedIngress. Do not read a header for that flag.
   return async function dispatch({method,url,headers,rawBody,signal}={},verifiedIngress=false) {
@@ -38,7 +38,8 @@ export function createDevPathTransport({enabled=false, resolveExistingSession, a
     const reading=method==='GET'&&url===BASE;
     const sending=syntheticTurn?.enabled===true&&syntheticTurn.environment==='DEV'&&method==='POST'&&url===BASE+'/rehearse';
     const freeform=enableAccountTurn===true&&method==='POST'&&url===BASE+'/turn';
-    const acknowledging=enableAccountTurn===true&&typeof acknowledgeShown==='function'&&method==='POST'&&url===BASE+'/turn/shown';
+    const scoped=typeof accountConversation==='function';
+    const acknowledging=enableAccountTurn===true&&(scoped||typeof acknowledgeShown==='function')&&method==='POST'&&url===BASE+'/turn/shown';
     const preference=enableAccountTurn===true&&typeof capturePreference?.read==='function'&&
       typeof capturePreference?.set==='function'&&url===BASE+'/preference'&&['GET','POST'].includes(method);
     if (verifiedIngress!==true || headers?.host!==HOST || !(reading||editing||unlinking||sending||freeform||acknowledging||preference)) return hidden();
@@ -53,7 +54,8 @@ export function createDevPathTransport({enabled=false, resolveExistingSession, a
         || typeof headers['content-type']!=='string'
         || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(headers['content-type'])) return bad();
       try { input=JSON.parse(rawBody); } catch {return bad();}
-      const keys=preference?['captureEnabled']:acknowledging?['requestId']:(sending||freeform)?['requestId','text','consent']:unlinking?['id','revision']:['id','revision','note'];
+      const start=scoped&&freeform&&input?.operation==='start';
+      const keys=preference?['captureEnabled']:acknowledging?(scoped?['conversation','requestId']:['requestId']):start?['operation','previous']:freeform&&scoped?['conversation','requestId','text','consent']:(sending||freeform)?['requestId','text','consent']:unlinking?['id','revision']:['id','revision','note'];
       if (!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==keys.length
         || !keys.every(k=>Object.hasOwn(input,k))) return bad();
     } else if (rawBody!==undefined&&rawBody!=='') return bad();
@@ -75,6 +77,18 @@ export function createDevPathTransport({enabled=false, resolveExistingSession, a
           return result(200,{status:'ready',captureEnabled:item.captureEnabled});
         if(item.status==='login-required')return unauth();
         if(item.status==='not-current')return result(409,{status:'not-current'});
+        return unavailable();
+      }
+      if (scoped&&(freeform||acknowledging)) {
+        const {operation,...data}=input;
+        const mode=acknowledging?'shown':operation==='start'?'start':'send';
+        const r=await accountConversation(auth,mode,data,signal);
+        if(['ready','shown','complete'].includes(r?.status))return result(200,r);
+        if(r?.status==='login-required')return unauth();
+        if(r?.status==='not-found')return hidden();
+        if(r?.status==='invalid-request')return bad();
+        if(r?.status==='consent-required')return result(403,{status:'consent-required'});
+        if(['not-current','already-attempted','limited'].includes(r?.status))return result(409,{status:r.status});
         return unavailable();
       }
       if (acknowledging) {

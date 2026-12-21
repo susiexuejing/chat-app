@@ -6,7 +6,8 @@ type Message={requestId:string;text:string;reply:string;relatedHint?:true};
 type ComposerState={draft:string;messages:Message[];status:string};
 export type AccountFreeformSend=((input:{text:string;requestId:string;consent:boolean},signal:AbortSignal)=>
   Promise<{status:string;requestId?:string;reply?:string;pathStatus?:string;hint?:{anchor:string}|null}>)
-  & {acknowledgeShown?:(requestId:string,signal:AbortSignal)=>Promise<boolean>;
+  & {startConversation?:(signal:AbortSignal)=>Promise<boolean>;
+    acknowledgeShown?:(requestId:string,signal:AbortSignal)=>Promise<boolean>;
     readCapturePreference?:(signal:AbortSignal)=>Promise<boolean|null>;
     setCapturePreference?:(captureEnabled:boolean,signal:AbortSignal)=>Promise<boolean|null>;
   };
@@ -17,6 +18,16 @@ export function AccountFreeformPanel({send,newId}:{
   const [state,setState]=useState<ComposerState>(empty);
   const composer=useMemo(()=>createAccountComposer({send,newId,update:setState}),[send,newId]);
   useEffect(()=>()=>composer.dispose(),[composer]);
+  const [startRetry,setStartRetry]=useState(0);
+  const [opening,setOpening]=useState<'starting'|'failed'|'ready'>(send.startConversation?'starting':'ready');
+  useEffect(()=>{
+    if(!send.startConversation){setOpening('ready');return;}
+    const controller=new AbortController();
+    setOpening('starting');
+    const finish=(ok:boolean)=>{if(!controller.signal.aborted)setOpening(ok?'ready':'failed');};
+    void send.startConversation(controller.signal).then(finish,()=>finish(false));
+    return ()=>controller.abort();
+  },[send,startRetry]);
   type Preference = {client:AccountFreeformSend;value:boolean|null;retry:boolean|null;pending:boolean};
   const [preference,setPreference]=useState<Preference|null>(null);
   const verified=preference?.client===send?preference:null;
@@ -63,6 +74,7 @@ export function AccountFreeformPanel({send,newId}:{
   },[last,send]);
   const awaitingDisplayAck=Boolean(last&&send.acknowledgeShown&&confirmation?.id!==last);
   const busy=state.status==='pending'||awaitingDisplayAck;
+  const canSend=!busy&&opening==='ready'&&!!state.draft.trim();
   const notice=state.status==='failed'?'没发出去，草稿还在。':
     state.status==='login-required'?'请重新登录，草稿还在。':
     state.status==='complete-path-not-saved'?'回复已收到，这条路径没有保存。':
@@ -75,6 +87,9 @@ export function AccountFreeformPanel({send,newId}:{
       </Pressable>
       {capture===null&&!syncing&&<Text className="text-xs text-stone-600">未确认整理设置。你仍可以聊天，这次不会保存路径。</Text>}
     </View>}
+    {opening==='starting'&&<Text accessibilityLiveRegion="polite">正在开启对话…</Text>}
+    {opening==='failed'&&<Pressable testID="account-freeform-start-retry" accessibilityRole="button"
+      onPress={()=>{setOpening('starting');setStartRetry(i=>i+1);}}><Text>重试开启对话</Text></Pressable>}
     {state.messages.map(item=><View key={item.requestId} className="gap-2">
       <Text testID="account-freeform-user">{item.text}</Text>
       <Text testID="account-freeform-reply">{item.reply}</Text>
@@ -86,7 +101,7 @@ export function AccountFreeformPanel({send,newId}:{
       editable={!busy} value={state.draft} onChangeText={composer.edit}
       placeholder="写下你想说的" multiline maxLength={1000} />
     <Pressable testID="account-freeform-send" accessibilityRole="button" accessibilityLabel="发送"
-      disabled={busy||!state.draft.trim()} onPress={()=>{void composer.submit(!preferenceRequest.current&&capture===true);}}>
+      disabled={!canSend} onPress={()=>{if(canSend)void composer.submit(!preferenceRequest.current&&capture===true);}}>
       <Text>发送</Text>
     </Pressable>
     {!!notice&&<Text accessibilityLiveRegion="polite">{notice}</Text>}

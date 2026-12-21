@@ -261,7 +261,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
   const accountFreeformEnabled = accountPathRehearsal && Platform.OS === 'web'
     && process.env.EXPO_PUBLIC_APP_ENV === 'DEV' && process.env.EXPO_PUBLIC_EF399_FREEFORM_QA === '1';
   const accountFreeformClient = useMemo(() => createBrowserAccountFreeform({
-    enabled: accountFreeformEnabled, environment: process.env.EXPO_PUBLIC_APP_ENV,
+    enabled: accountFreeformEnabled, environment: process.env.EXPO_PUBLIC_APP_ENV, threadAware:true,
     browser: typeof window === 'undefined' ? undefined : window,
   }), [accountFreeformEnabled]);
   const newAccountTurnId = useCallback(() => window.crypto.randomUUID(), []);

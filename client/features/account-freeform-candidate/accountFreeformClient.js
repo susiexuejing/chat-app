@@ -12,20 +12,40 @@ const clean=(s,max)=>typeof s==='string'&&s.trim()&&Array.from(s).length<=max&&
   });
 const failure=new Map([[401,'login-required'],[403,'not-permitted'],[404,'not-available'],[409,'not-current']]);
 
-function createAccountFreeformClient({enabled=false,environment,origin,request}={}) {
+function createAccountFreeformClient({enabled=false,environment,origin,request,threadAware=false}={}) {
  const active=enabled===true&&environment==='DEV'&&origin===ORIGIN&&typeof request==='function';
+ let conversation=null,generation=0,opening=false;
+ async function startConversation(signal) {
+   if(!active||threadAware!==true||signal?.aborted)return false;
+   const opened=conversation, token=++generation;
+   opening=true;
+   try {
+     const res=await request(PATH,{method:'POST',credentials:'same-origin',cache:'no-store',
+       redirect:'error',signal,headers:{'Content-Type':'application/json'},
+       body:JSON.stringify({operation:'start',previous:opened})});
+     if(signal?.aborted||token!==generation||!res?.ok) {
+       if(!signal?.aborted&&token===generation&&res?.status===409)conversation=null;
+       return false;
+     }
+     const data=await res.json();
+     if(signal?.aborted||token!==generation||data?.status!=='ready'||typeof data.conversation!=='string'||!UUID.test(data.conversation))return false;
+     conversation=data.conversation;return true;
+   }catch{return false;}finally{if(token===generation)opening=false;}
+ }
  const send=async function send({text,requestId,consent}={},signal) {
    if(!active)return {status:'not-available'};
    if(!clean(text,1200)||typeof requestId!=='string'||!UUID.test(requestId)||typeof consent!=='boolean')
      return {status:'invalid-request'};
    if(signal?.aborted)return {status:'cancelled'};
+   if(threadAware===true&&(!conversation||opening))return {status:'not-current'};
+   const at=generation,thread=conversation;
    try{
      const res=await request(PATH,{method:'POST',credentials:'same-origin',cache:'no-store',
        redirect:'error',signal,headers:{'Content-Type':'application/json'},
-       body:JSON.stringify({text:text.trim(),requestId,consent})});
+       body:JSON.stringify({text:text.trim(),requestId,consent,...(threadAware===true?{conversation:thread}:{})})});
      if(!res?.ok)return {status:failure.get(res?.status)??'try-again'};
      const data=await res.json();
-     if(signal?.aborted)return {status:'cancelled'};
+     if(signal?.aborted||generation!==at||(threadAware===true&&thread!==conversation))return {status:'cancelled'};
      if(data?.status!=='complete'||data.requestId!==requestId||!clean(data.reply,1800))return {status:'try-again'};
      return {status:'complete',requestId,reply:data.reply,
        hint:data.hint?.anchor===requestId?{anchor:requestId}:null,
@@ -34,11 +54,13 @@ function createAccountFreeformClient({enabled=false,environment,origin,request}=
  };
  async function acknowledgeShown(requestId,signal) {
    if(!active||typeof requestId!=='string'||!UUID.test(requestId)||signal?.aborted)return false;
+   if(threadAware===true&&(!conversation||opening))return false;
+   const at=generation,thread=conversation;
    try {
      const res=await request(PATH+'/shown',{method:'POST',credentials:'same-origin',cache:'no-store',
        redirect:'error',signal,headers:{'Content-Type':'application/json'},
-       body:JSON.stringify({requestId})});
-     return res?.ok===true&&!signal?.aborted&&(await res.json())?.status==='shown'&&!signal?.aborted;
+       body:JSON.stringify({requestId,...(threadAware===true?{conversation:thread}:{})})});
+     return res?.ok===true&&!signal?.aborted&&(await res.json())?.status==='shown'&&!signal?.aborted&&generation===at&&thread===conversation;
    }catch{return false;}
  }
  async function readOrChangePreference(method,signal,captureEnabled) {
@@ -53,14 +75,14 @@ function createAccountFreeformClient({enabled=false,environment,origin,request}=
        (!write||data.captureEnabled===captureEnabled)?data.captureEnabled:null;
    }catch{return null;}
  }
- return Object.assign(send,{acknowledgeShown,readCapturePreference:signal=>readOrChangePreference('GET',signal),
+ return Object.assign(send,{...(threadAware===true?{startConversation}:{}),acknowledgeShown,readCapturePreference:signal=>readOrChangePreference('GET',signal),
    setCapturePreference:(captureEnabled,signal)=>typeof captureEnabled==='boolean'?
      readOrChangePreference('POST',signal,captureEnabled):Promise.resolve(null)});
 }
 
 // Networking belongs in the existing browser-client boundary, not the screen.
-function createBrowserAccountFreeform({enabled=false,environment,browser}={}) {
-  return createAccountFreeformClient({enabled,environment,origin:browser?.location?.origin,
+function createBrowserAccountFreeform({enabled=false,environment,browser,threadAware=false}={}) {
+  return createAccountFreeformClient({enabled,environment,threadAware,origin:browser?.location?.origin,
     request:typeof browser?.fetch==='function'?(path,options)=>browser.fetch(path,options):undefined});
 }
 
