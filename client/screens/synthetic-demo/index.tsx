@@ -212,7 +212,7 @@ function AccountPathPanel({back}: {back: () => void}) {
     {(status==='not-available'||status==='not-permitted')&&<Text>当前未开启账号路径演练，或此账号不在测试范围内。</Text>}
     {status==='try-again'&&<Text>暂时无法读取。没有用演示数据替代，你可以重试。</Text>}
     {status==='signed-in'&&<Card>
-      {linkedRows.length===0&&pendingRows.length===0&&<Text>还没有路径记录。</Text>}
+      {linkedRows.length===0&&pendingRows.length===0&&<Text testID="account-qa-empty">还没有路径记录。</Text>}
       {linkedRows.length>0&&<Button testID="account-qa-mode-open" title="回应没有到来时，先怀疑自己的表达" secondary onPress={()=>setModeDetail("pattern")} />}
       {pendingRows.length>0&&<Button testID="account-qa-pending-open" title="待观察" secondary onPress={()=>setModeDetail("pending")} />}
       {partial&&<Text className="text-sm text-stone-600">这里先显示最近的记录，其他记录仍保留。</Text>}

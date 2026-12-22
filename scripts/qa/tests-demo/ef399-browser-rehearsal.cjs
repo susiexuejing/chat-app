@@ -177,7 +177,7 @@ async function verifyAccountPath(browser) {
     await page.getByTestId('account-qa-load').waitFor();
     assert.deepEqual(calls,[]);
     await page.getByTestId('account-qa-load').click();
-    await page.getByText('还没有关联的路径记录。',{exact:true}).waitFor();
+    await page.getByTestId('account-qa-empty').waitFor();
     assert.equal(calls.length,1);
     await page.getByTestId('account-qa-patterns-back').click();
     await page.getByTestId('nav-chat').click();
@@ -246,7 +246,7 @@ async function verifyAccountPath(browser) {
     assert.equal(await page.getByTestId('pattern-similarity-hint').count(),0);
     assert.equal(await page.getByTestId('chat-send').isDisabled(),true);
     await read();
-    await page.getByText('还没有关联的路径记录。',{exact:true}).waitFor();
+    await page.getByTestId('account-qa-empty').waitFor();
     assert.equal(calls.filter(call=>call[1]===endpoint+'/rehearse').length,1);
     assert.deepEqual(unexpected,[]);
     console.log('EF399_BROWSER_ACCOUNT_CONTRACT_PASS simulated sign-in; new path readback and write-not-confirmed');
