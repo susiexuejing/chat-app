@@ -72,17 +72,19 @@ export function AccountFreeformPanel({send,newId,onOpenOwnPaths}:{
   }
   const newest=state.messages[state.messages.length-1];
   const last=newest?.requestId;
-  const [confirmation,setConfirmation]=useState<{id:string;ok:boolean}|null>(null);
+  const [displayAttempt,setDisplayAttempt]=useState(0);
+  const [confirmation,setConfirmation]=useState<{id:string;attempt:number;ok:boolean}|null>(null);
+  const displayReceipt=confirmation&&confirmation.id===last&&confirmation.attempt===displayAttempt?confirmation:null;
   // Runs only after React commits the response element; the request never
   // resends a turn. Cleanup discards acknowledgments for obsolete mounts.
   useEffect(()=>{
     if(!last||!send.acknowledgeShown)return;
     const controller=new AbortController();
     void send.acknowledgeShown(last,controller.signal).then(ok=>{
-      if(!controller.signal.aborted)setConfirmation({id:last,ok});
-    },()=>{if(!controller.signal.aborted)setConfirmation({id:last,ok:false});});
+      if(!controller.signal.aborted)setConfirmation({id:last,attempt:displayAttempt,ok});
+    },()=>{if(!controller.signal.aborted)setConfirmation({id:last,attempt:displayAttempt,ok:false});});
     return ()=>controller.abort();
-  },[last,send]);
+  },[last,send,displayAttempt]);
   // Bind the card to its own received turn, never to an external guessed ID.
   const offer=send.acknowledgePreview&&send.confirmPreview&&capture===true&&!syncing?newest?.pathPreview:null;
   const previewId=offer?.previewId??null;
@@ -101,7 +103,7 @@ export function AccountFreeformPanel({send,newId,onOpenOwnPaths}:{
     send.skipPreview?.(previewId);
     setPreviewState({client:send,id:previewId,status:'skip',shown:false});
   }
-  const replyDisplayReady=!send.acknowledgeShown||(confirmation?.id===last&&confirmation?.ok===true);
+  const replyDisplayReady=!send.acknowledgeShown||displayReceipt?.ok===true;
   function confirmPreview(){
     if(!previewId||!replyDisplayReady||!send.confirmPreview||localPreview?.shown!==true||localPreview.status!=='unsaved'||previewRequest.current)return;
     const controller=new AbortController();
@@ -114,13 +116,13 @@ export function AccountFreeformPanel({send,newId,onOpenOwnPaths}:{
     };
     void send.confirmPreview(previewId,controller.signal).then(finish,()=>finish('check-saved'));
   }
-  const awaitingDisplayAck=Boolean(last&&send.acknowledgeShown&&confirmation?.id!==last);
+  const awaitingDisplayAck=Boolean(last&&send.acknowledgeShown&&!displayReceipt);
   const busy=state.status==='pending'||awaitingDisplayAck;
   const canSend=!busy&&opening==='ready'&&!!state.draft.trim();
   const notice=state.status==='failed'?'没发出去，草稿还在。':
     state.status==='login-required'?'请重新登录，草稿还在。':
     state.status==='complete-path-not-saved'?'回复已收到，这条路径没有保存。':
-    state.status==='pending'?'正在回复…':confirmation?.id===last&&confirmation?.ok===false?'上一条回复未能加入对话上下文。':'';
+    state.status==='pending'?'正在回复…':'';
   return <View testID="account-freeform-panel" className="gap-3">
     {send.setCapturePreference&&<View className="gap-1">
       <Pressable testID="account-freeform-capture" accessibilityRole="checkbox"
@@ -151,5 +153,13 @@ export function AccountFreeformPanel({send,newId,onOpenOwnPaths}:{
       <Text>发送</Text>
     </Pressable>
     {!!notice&&<Text accessibilityLiveRegion="polite">{notice}</Text>}
+    {awaitingDisplayAck&&<Text accessibilityLiveRegion="polite">正在确认上一条回复…</Text>}
+    {displayReceipt?.ok===false&&<View className="gap-1">
+      <Text accessibilityLiveRegion="polite">上一条回复已显示，但未能确认下一轮会记得它。</Text>
+      <Pressable testID="account-freeform-retry-context" accessibilityRole="button"
+        disabled={busy} onPress={()=>setDisplayAttempt(attempt=>attempt+1)}>
+        <Text>重试接续对话</Text>
+      </Pressable>
+    </View>}
   </View>;
 }
