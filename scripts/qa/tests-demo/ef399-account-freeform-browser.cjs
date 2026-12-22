@@ -7,10 +7,12 @@ const { createServer } = require('./serve-build.cjs');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE);
 const origin = 'https://dev.douhaoyu.cn';
 const base = '/ceshi/api/auth/v1/chat-path';
-const thread = '10000000-0000-4000-8000-000000000001';
+const threadId = n => '20000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const preview = '10000000-0000-4000-8000-000000000002';
 const record = '10000000-0000-4000-8000-000000000003';
-const event = '弄裂了借来的碟子';
+const firstEvent = '弄裂了借来的杯子';
+const correctedEvent = '弄裂了借来的碟子';
+const userNote = '下次想先直接道歉。';
 const reaction = '想先道个歉';
 (async()=>{
  const server=createServer('client/dist-account-freeform-qa');
@@ -23,6 +25,7 @@ const reaction = '想先道个歉';
   const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
   page.setDefaultTimeout(15000);
   let capture=false, writes=0, lists=0, conversations=0, turned=0, offered=null;
+  let thread=null, savedThread=null, event=firstEvent, note=null, revision=1;
   const failures=[], browserErrors=[];
   page.on('pageerror',error=>browserErrors.push(error.message));
   page.on('requestfailed',req=>browserErrors.push(new URL(req.url()).pathname+': '+req.failure()?.errorText));
@@ -35,8 +38,11 @@ const reaction = '想先道个歉';
     if(url.pathname===base&&method==='GET'){
      lists++;
      return send({status:'signed-in',records:[],pendingRecords:writes?[{
-      id:record,state:'pending',note:null,revision:1,summary:{event,response:reaction,followThrough:null}
+      id:record,state:'pending',note,revision,summary:{event,response:reaction,followThrough:null}
      }]:[]});
+    }
+    if(url.pathname===base+'/note'&&data?.id===record&&data.revision===revision){
+     note=data.note;revision++;return send({status:'updated',revision});
     }
     if(url.pathname===base+'/preference'){
      if(method==='POST')capture=data.captureEnabled;
@@ -44,12 +50,17 @@ const reaction = '想先道个歉';
     }
     if(url.pathname===base+'/turn/shown'&&data?.conversation===thread)return send({status:'shown'});
     if(url.pathname===base+'/turn'){
-     if(data?.operation==='start'){conversations++;return send({status:'ready',conversation:thread});}
+     if(data?.operation==='start'){thread=threadId(++conversations);return send({status:'ready',conversation:thread});}
      if(data?.operation==='preview-shown'&&data.previewId===preview&&data.replyId===offered)return send({status:'preview-shown'});
-     if(data?.operation==='accept-preview'&&data.previewId===preview&&data.replyId===offered){writes++;return send({status:'saved'});}
+     if(data?.operation==='accept-preview'&&data.previewId===preview&&data.replyId===offered){writes++;savedThread=thread;return send({status:'saved'});}
      if(data?.conversation===thread&&data?.requestId&&data?.text){
       turned++;
       if(data.consent!==capture)failures.push('wrong capture consent');
+      if(data.text==='刚说错了，不是杯子，是碟子。'){
+       if(thread!==savedThread){failures.push('correction lost the original chat');return send({status:'not-current'},409);}
+       event=correctedEvent;revision++;
+       return send({status:'complete',requestId:data.requestId,reply:'明白，是碟子。'});
+      }
       if(capture)offered=data.requestId;
       return send({status:'complete',requestId:data.requestId,reply:'我在',...(capture?{pathPreview:{
        previewId:preview,replyId:data.requestId,conversation:thread,event,reaction,status:'unsaved'
@@ -86,7 +97,7 @@ const reaction = '想先道个歉';
   assert.equal(writes,0);
   await setting.click();
   await setting.getByText('整理路径：已开启',{exact:true}).waitFor();
-  await input.fill('我把借来的碟子弄裂了，想先道个歉。');
+  await input.fill('我把借来的杯子弄裂了，想先道个歉。');
   await send.click();
   await page.getByTestId('account-path-preview-event').getByText(event,{exact:true}).waitFor();
   assert.equal(writes,0,'preview must not save before confirmation');
@@ -96,8 +107,21 @@ const reaction = '想先道个歉';
   await page.getByRole('button',{name:'待观察（1 条）',exact:true}).click();
   await page.getByTestId('account-qa-path-entry').getByText(event,{exact:true}).click();
   await page.getByTestId('account-qa-record-'+record).getByText(reaction,{exact:true}).waitFor();
-  assert.deepEqual({writes,lists,conversations,turned,failures},{writes:1,lists:1,conversations:1,turned:2,failures:[]});
-  console.log('EF399_FREEFORM_BROWSER_PASS local fixture; capture off, explicit save, direct readback');
+  await page.getByTestId('account-qa-edit').click();
+  await page.getByTestId('account-qa-note').fill(userNote);
+  await page.getByTestId('account-qa-note-save').click();
+  await page.getByText('已保存你的理解。',{exact:true}).waitFor();
+  await page.getByTestId('account-qa-path-back').click();
+  await page.getByTestId('account-qa-mode-back').click();
+  await page.getByRole('button',{name:'返回聊天',exact:true}).click();
+  await page.getByTestId('account-freeform-user').getByText('我把借来的杯子弄裂了，想先道个歉。',{exact:true}).waitFor();
+  await input.fill('刚说错了，不是杯子，是碟子。');
+  await send.click();
+  await page.getByTestId('account-freeform-reply').getByText('明白，是碟子。',{exact:true}).waitFor();
+  assert.equal(event,correctedEvent);
+  assert.equal(note,userNote);
+  assert.deepEqual({writes,lists,conversations,turned,failures},{writes:1,lists:1,conversations:1,turned:3,failures:[]});
+  console.log('EF399_FREEFORM_BROWSER_PASS local fixture; capture off, explicit save, readback and return to original chat');
  } finally {
   await browser?.close();
   server.closeAllConnections();
