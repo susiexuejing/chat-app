@@ -15,10 +15,11 @@ const same=(a,b)=> Boolean(a&&b&&a.owner===b.owner&&a.thread===b.thread&&a.sessi
 // DEV composition only. The existing app must supply the sole budget-owning
 // sender; there is intentionally no fallback sender, key, listener or ledger.
 export function composeGenericAccountConversation({
- enabled=false,environment,db,transaction,verifyStorage,sendWithSharedBudget,onUsage=()=>{},now=Date.now,
+ enabled=false,environment,db,transaction,verifyStorage,sendWithSharedBudget,connectBudgetHandoff,onUsage=()=>{},now=Date.now,
 }={}){
  if(enabled!==true||environment!=='DEV'||typeof db?.query!=='function'||
-    ![transaction,verifyStorage,sendWithSharedBudget,onUsage,now].every(f=>typeof f==='function'))return undefined;
+    ![transaction,verifyStorage,onUsage,now].every(f=>typeof f==='function')||
+    (typeof sendWithSharedBudget==='function')===(typeof connectBudgetHandoff==='function'))return undefined;
  const registry=createDevThreadRegistry({newId:randomUUID,now});
  const admission=(target=db)=>resolveAdmittedAccount({enabled:true,environment,db:target});
  const resolveAccount=async (proof,target=db)=>{
@@ -29,6 +30,8 @@ export function composeGenericAccountConversation({
    const account=await resolveAccount(proof,target);
    return account?registry.resolve(account,proof.conversation):null;
  };
+ const sender=typeof connectBudgetHandoff==='function'?connectBudgetHandoff({resolveScope:resolveRegistry}):sendWithSharedBudget;
+ if(typeof sender!=='function')return undefined;
  const resolveThread=async(proof,target=db)=>{
    const first=await resolveRegistry(proof,target);
    if(!first)return null;
@@ -57,7 +60,7 @@ export function composeGenericAccountConversation({
    sendAdmitted:async payload=>{
      if(!generic?.ready||payload.signal?.aborted||!same(payload.scope,await resolveRegistry(payload.verifiedSession))||payload.signal?.aborted)
        return {choices:[]};
-     return sendWithSharedBudget(payload);
+     return sender(payload);
    }});
  const turn=context.wrapTurn(createDevAccountTurn({enabled:true,requirePreviewConsent:true,generate,onUsage,now,
    reserve:async proof=>generic?.ready&&(await resolveRegistry(proof))?'admitted':'login-required',
