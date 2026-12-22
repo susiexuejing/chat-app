@@ -81,6 +81,25 @@ jobs:
             sleep 1
           done
           node scripts/qa/tests-demo/ef399-browser-rehearsal.cjs
+      - name: Build isolated freeform chat with DEV flag enabled
+        if: matrix.base-path == ''
+        env:
+          EXPO_PUBLIC_APP_ENV: DEV
+          EXPO_PUBLIC_EF399_FREEFORM_QA: '1'
+        run: pnpm --dir client exec expo export --platform web --output-dir dist-account-freeform-qa
+      - name: Verify freeform chat to account paths in isolated Chromium
+        if: matrix.base-path == ''
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/browserqa/node_modules/playwright
+        run: |
+          node scripts/qa/tests-demo/serve-build.cjs client/dist-account-freeform-qa &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" || true' EXIT
+          for i in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8421/ > /dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/qa/tests-demo/ef399-account-freeform-browser.cjs
       - name: Print result if available
         if: always()
         run: |
