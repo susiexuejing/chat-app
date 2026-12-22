@@ -1,0 +1,32 @@
+import type { Server } from 'node:net';
+import type { guardedDispatch } from '../../ef399GuardedDispatch';
+
+type Guard = typeof guardedDispatch;
+type ProviderConfig = NonNullable<Parameters<Guard>[3]>;
+type StandingAccountBindings = {
+  connectBudgetHandoff: (args: {
+    resolveScope: (proof: unknown) => Promise<{ owner: string; thread: string; session: string } | null>;
+  }) => ((payload: unknown) => Promise<unknown>) | undefined;
+  verifyBudgetChannel: () => Promise<boolean>;
+};
+
+export function bindStandingAccountToOwner(options: {
+  enabled?: boolean;
+  environment?: string;
+  ownerUid?: number;
+  accountUid?: number;
+  accountGid?: number;
+}): StandingAccountBindings | undefined;
+
+export function bindStandingBudgetOwner(options: {
+  enabled?: boolean;
+  environment?: string;
+  ownerUid?: number;
+  accountUid?: number;
+  accountGid?: number;
+  server: Server;
+  getApprovedConfig: (owner: string) => ProviderConfig | undefined | Promise<ProviderConfig | undefined>;
+  guardedDispatch: Guard;
+  dispatchProvider: Parameters<Guard>[4];
+  verifyBudgetReadiness: () => boolean | Promise<boolean>;
+}): Readonly<{ ready: true }> | undefined;
