@@ -40,3 +40,20 @@ test('the network call is blocked if session recheck crosses the Beijing day bou
  assert.deepEqual(await send(input),{choices:[]});
  assert.equal(reserves,1);
 });
+
+test('long Unicode context drops oldest entire shown pairs before the existing guard',async()=>{
+ const calls=[];
+ const config={enabled:true,environment:'development',owner:'A',approvedUntil:now+30000,
+   dedicatedCredential:'fixture-only',ordinaryCredential:'other-fixture',now:()=>now,
+   verifiedWorstMicroYuan:()=>42,reserve:async()=>{calls.push('reserve');return true;}};
+ const pair=(p)=>[{role:'user',content:p.repeat(1050)},{role:'assistant',content:'𠮷'.repeat(600)}];
+ const newest=pair('后');
+ const send=create({enabled:true,guardedDispatch,resolveApproval:async()=>({owner:'A',config}),
+   revalidate:async()=>true,dispatch:async(_,init)=>{
+     calls.push('provider');assert.ok(Buffer.byteLength(init.body,'utf8')<=8192);
+     const body=JSON.parse(init.body);assert.deepEqual(body.messages.slice(1),[...newest,{role:'user',content:'现在好多了。'}]);
+     return new Response('data: {"choices":[{"delta":{"content":"我在。"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+   }});
+ assert.equal((await send({...input,text:'现在好多了。',history:[...pair('前'),...newest]})).choices[0].message.content,'我在。');
+ assert.deepEqual(calls,['reserve','provider']);
+});

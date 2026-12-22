@@ -1,0 +1,128 @@
+import {Buffer} from 'node:buffer';
+import {createOwnerModelRelay} from './owner-model-relay.mjs';
+import {composePendingTurnHandoff} from './pending-turn-handoff.mjs';
+
+const maxFrame=46000;
+const maxResult=4096;
+const id=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+const unavailable=()=>({choices:[]});
+
+// Attach to an already-authenticated private duplex only. Neither side opens
+// a socket/port or trusts client headers for peer authentication.
+function attachFrames(socket,signal){
+ if(!socket||typeof socket.destroy!=='function'||typeof socket[Symbol.asyncIterator]!=='function'||typeof socket.write!=='function')
+   throw TypeError('private duplex required');
+ const stop=()=>socket.destroy();
+ signal.addEventListener('abort',stop,{once:true});
+ if(signal.aborted)stop();
+ const iterator=socket[Symbol.asyncIterator]();
+ return {
+  async get(){
+   let current=Buffer.alloc(0);
+   while(!signal.aborted){
+    const next=await iterator.next();
+    if(next.done)throw Error('closed channel');
+    const data=Buffer.isBuffer(next.value)?next.value:Buffer.from(next.value);
+    if(current.length+data.length>maxFrame)throw Error('frame too long');
+    current=Buffer.concat([current,data]);
+    const end=current.indexOf(10);
+    if(end===-1)continue;
+    if(end!==current.length-1||end===0)throw Error('expected one frame');
+    return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(current.subarray(0,end)));
+   }
+   throw Error('cancelled channel');
+  },
+  async put(frame,limit=maxFrame){
+   if(signal.aborted||socket.destroyed)throw Error('closed channel');
+   const bytes=Buffer.from(JSON.stringify(frame)+'\n','utf8');
+   if(bytes.length>limit)throw Error('frame too long');
+   await new Promise((resolve,reject)=>socket.write(bytes,e=>e?reject(e):resolve()));
+  },
+  close(){signal.removeEventListener('abort',stop);stop();},
+ };
+}
+
+const deadline=outer=>{
+ const cap=AbortSignal.timeout(21000);
+ return outer?AbortSignal.any([cap,outer]):cap;
+};
+
+// Run once for each connection already accepted by the owner service.
+// The deployment adapter must supply verifyAccountPeer without using frame
+// content. Closing a connection cancels its provider request.
+export function createBudgetOwnerChannel({
+ enabled=false,environment,verifyAccountPeer,resolveApproval,guardedDispatch,dispatchProvider,
+}={}){
+ if(enabled!==true||environment!=='DEV'||
+   ![verifyAccountPeer,resolveApproval,guardedDispatch,dispatchProvider].every(f=>typeof f==='function'))return undefined;
+ return async function(handle,outerSignal){
+   const close=new AbortController();
+   const signal=deadline(outerSignal?AbortSignal.any([outerSignal,close.signal]):close.signal);
+   let channel;
+   const socket=handle?.socket;
+   if(!socket)return;
+   socket.once('error',()=>close.abort());
+   try{
+     if(await verifyAccountPeer(handle)!==true||signal.aborted){socket.destroy();return;}
+   }catch{socket.destroy();return;}
+   const cancel=()=>close.abort();
+   socket.once('close',cancel);
+   try{
+    channel=attachFrames(socket,signal);
+    const request=await channel.get();
+    if(!exact(request,['op','requestId'])||request.op!=='request'||!id.test(request.requestId??''))return;
+    let seq=0;
+    const relay=createOwnerModelRelay({enabled:true,environment,
+       isVerifiedPrivatePeer:async peer=>peer===handle&&!signal.aborted&&await verifyAccountPeer(peer)===true,
+       resolvePending:async(peer,requestId)=>{
+         if(peer!==handle||request.requestId!==requestId||seq>=4)return null;
+         const n=++seq;
+         await channel.put({op:'resolve',requestId,n});
+         const reply=await channel.get();
+         return exact(reply,['op','n','pending'])&&reply.op==='proof'&&reply.n===n?reply.pending:null;
+       },
+       resolveApproval,guardedDispatch,dispatchProvider});
+    const response=await relay(handle,{requestId:request.requestId},signal);
+    if(!signal.aborted)await channel.put({op:'result',response:response?.choices?response:unavailable()},maxResult);
+   }catch{/* Closed channel does not retry provider or refund. */}
+   finally{socket.off('close',cancel);channel?.close();}
+ };
+}
+
+// The account service supplies a connector for the one preconfigured owner and
+// a transport-derived peer check. No history or identifiers are sent until it
+// returns the right owner; the connection lives for only the current turn.
+export function makeAccountBudgetHandoff({
+ enabled=false,environment,connectOwner,verifyOwnerPeer,
+}={}){
+ if(enabled!==true||environment!=='DEV'||![connectOwner,verifyOwnerPeer].every(f=>typeof f==='function'))return undefined;
+ return ({resolveScope})=>{
+  let handoff;
+  const requestFromBudgetOwner=async({requestId},existingSignal)=>{
+   const signal=deadline(existingSignal);
+   let channel, socket;
+   try{
+    const peer=await connectOwner(signal);
+    socket=peer?.socket;
+    if(!socket)return unavailable();
+    socket.once('error',()=>{});
+    if(signal.aborted||await verifyOwnerPeer(peer)!==true||signal.aborted)return unavailable();
+    channel=attachFrames(socket,signal);
+    await channel.put({op:'request',requestId});
+    for(let n=1;n<=5&&!signal.aborted;n++){
+     const frame=await channel.get();
+     if(exact(frame,['op','response'])&&frame.op==='result')
+       return Buffer.byteLength(JSON.stringify(frame),'utf8')<maxResult?frame.response:unavailable();
+     if(!exact(frame,['op','requestId','n'])||frame.op!=='resolve'||frame.requestId!==requestId||frame.n!==n||n>4)return unavailable();
+     const proof=await handoff.resolvePending(requestId,signal);
+     await channel.put({op:'proof',n,pending:proof??null});
+    }
+   }catch{/* Unavailable; do not replay this user turn. */}
+   finally{channel?.close();if(!channel)socket?.destroy();}
+   return unavailable();
+  };
+  handoff=composePendingTurnHandoff({enabled:true,environment,resolveScope,requestFromBudgetOwner});
+  return handoff?.sendWithSharedBudget;
+ };
+}

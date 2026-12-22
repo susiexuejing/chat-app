@@ -30,3 +30,4 @@ import './freeform-candidate/composeGenericAccountConversation.test.mjs';
 import './freeform-candidate/pending-turn-handoff.test.mjs';
 import './freeform-candidate/owner-model-relay.test.mjs';
 import './freeform-candidate/preparePairedStandingDispatcher.test.mjs';
+import './freeform-candidate/private-owner-channel.test.mjs';
