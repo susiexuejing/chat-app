@@ -1,19 +1,26 @@
-import React, {useEffect,useMemo,useRef,useState} from 'react';
+import React, {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Pressable,Text,TextInput,View} from 'react-native';
 import {createAccountComposer} from './accountComposer';
+import {PendingExperienceCard} from './PendingExperienceCard';
 
-type Message={requestId:string;text:string;reply:string;relatedHint?:true};
+type PathPreview={previewId:string;replyId:string;conversation:string;event:string;reaction:string;status:'unsaved'};
+type PreviewWrite='saved'|'check-saved'|'not-current';
+type PreviewStatus='unsaved'|'saving'|PreviewWrite;
+type Message={requestId:string;text:string;reply:string;relatedHint?:true;pathPreview?:PathPreview};
 type ComposerState={draft:string;messages:Message[];status:string};
 export type AccountFreeformSend=((input:{text:string;requestId:string;consent:boolean},signal:AbortSignal)=>
-  Promise<{status:string;requestId?:string;reply?:string;pathStatus?:string;hint?:{anchor:string}|null}>)
+  Promise<{status:string;requestId?:string;reply?:string;pathStatus?:string;hint?:{anchor:string}|null;pathPreview?:PathPreview}>)
   & {startConversation?:(signal:AbortSignal)=>Promise<boolean>;
     acknowledgeShown?:(requestId:string,signal:AbortSignal)=>Promise<boolean>;
+    acknowledgePreview?:(previewId:string,signal:AbortSignal)=>Promise<boolean>;
+    confirmPreview?:(previewId:string,signal:AbortSignal)=>Promise<PreviewWrite>;
+    skipPreview?:(previewId:string)=>void;
     readCapturePreference?:(signal:AbortSignal)=>Promise<boolean|null>;
     setCapturePreference?:(captureEnabled:boolean,signal:AbortSignal)=>Promise<boolean|null>;
   };
 const empty:ComposerState={draft:'',messages:[],status:'idle'};
-export function AccountFreeformPanel({send,newId}:{
-  send:AccountFreeformSend;newId:()=>string;
+export function AccountFreeformPanel({send,newId,onOpenOwnPaths}:{
+  send:AccountFreeformSend;newId:()=>string;onOpenOwnPaths?:()=>void;
 }) {
   const [state,setState]=useState<ComposerState>(empty);
   const composer=useMemo(()=>createAccountComposer({send,newId,update:setState}),[send,newId]);
@@ -63,7 +70,8 @@ export function AccountFreeformPanel({send,newId}:{
     };
     void send.setCapturePreference(wanted,controller.signal).then(finish,()=>finish(null));
   }
-  const last=state.messages[state.messages.length-1]?.requestId;
+  const newest=state.messages[state.messages.length-1];
+  const last=newest?.requestId;
   const [confirmation,setConfirmation]=useState<{id:string;ok:boolean}|null>(null);
   // Runs only after React commits the response element; the request never
   // resends a turn. Cleanup discards acknowledgments for obsolete mounts.
@@ -75,6 +83,37 @@ export function AccountFreeformPanel({send,newId}:{
     },()=>{if(!controller.signal.aborted)setConfirmation({id:last,ok:false});});
     return ()=>controller.abort();
   },[last,send]);
+  // Bind the card to its own received turn, never to an external guessed ID.
+  const offer=send.acknowledgePreview&&send.confirmPreview&&capture===true&&!syncing?newest?.pathPreview:null;
+  const previewId=offer?.previewId??null;
+  const [previewState,setPreviewState]=useState<{client:AccountFreeformSend;id:string;status:PreviewStatus|'skip';shown:boolean}|null>(null);
+  const localPreview=previewState?.client===send&&previewState?.id===previewId?previewState:null;
+  const previewRequest=useRef<AbortController|null>(null);
+  useEffect(()=>()=>{previewRequest.current?.abort();previewRequest.current=null;},[send,previewId]);
+  const onPreviewShown=useCallback(async(id:string,signal:AbortSignal)=>{
+    if(id!==previewId||!send.acknowledgePreview)return false;
+    const ok=await send.acknowledgePreview(id,signal);
+    if(ok&&!signal.aborted)setPreviewState(prev=>prev?.client===send&&prev.id===id?prev:{client:send,id,status:'unsaved',shown:true});
+    return ok;
+  },[send,previewId]);
+  function skipPreview(){
+    if(!previewId)return;
+    send.skipPreview?.(previewId);
+    setPreviewState({client:send,id:previewId,status:'skip',shown:false});
+  }
+  const replyDisplayReady=!send.acknowledgeShown||(confirmation?.id===last&&confirmation?.ok===true);
+  function confirmPreview(){
+    if(!previewId||!replyDisplayReady||!send.confirmPreview||localPreview?.shown!==true||localPreview.status!=='unsaved'||previewRequest.current)return;
+    const controller=new AbortController();
+    previewRequest.current=controller;
+    setPreviewState({client:send,id:previewId,status:'saving',shown:true});
+    const finish=(status:PreviewWrite)=>{
+      if(controller.signal.aborted||previewRequest.current!==controller)return;
+      previewRequest.current=null;
+      setPreviewState({client:send,id:previewId,status,shown:true});
+    };
+    void send.confirmPreview(previewId,controller.signal).then(finish,()=>finish('check-saved'));
+  }
   const awaitingDisplayAck=Boolean(last&&send.acknowledgeShown&&confirmation?.id!==last);
   const busy=state.status==='pending'||awaitingDisplayAck;
   const canSend=!busy&&opening==='ready'&&!!state.draft.trim();
@@ -100,6 +139,10 @@ export function AccountFreeformPanel({send,newId}:{
         待观察：另一次经历里，你也提到过类似的反应。
       </Text>}
     </View>)}
+    {offer&&localPreview?.status!=='skip'&&<PendingExperienceCard key={offer.previewId}
+      card={{id:offer.previewId,event:offer.event,reaction:offer.reaction}} currentId={previewId} allowed={true}
+      status={localPreview?.status??'unsaved'} canConfirmPreview={replyDisplayReady&&localPreview?.shown===true}
+      onShown={onPreviewShown} onSave={confirmPreview} onSkip={skipPreview} onOpenOwnPaths={onOpenOwnPaths}/>}
     <TextInput testID="account-freeform-input" accessibilityLabel="写下你想说的"
       editable={!busy} value={state.draft} onChangeText={composer.edit}
       placeholder="写下你想说的" multiline maxLength={1000} />

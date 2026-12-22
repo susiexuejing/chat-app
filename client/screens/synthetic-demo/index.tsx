@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Screen } from '@/components/Screen';
 import { useRouter } from 'expo-router';
-import { createBrowserAccountPathRehearsal, type AccountPathRow } from '@/features/account-path-dev/accountPathRehearsalClient';
+import { createBrowserAccountPathRehearsal, type AccountPathRow, type AccountPendingPathRow } from '@/features/account-path-dev/accountPathRehearsalClient';
 import {
   DEMO_NUMBER, STORAGE_KEY, LEGACY_STORAGE_KEY, createDemoRepository, canSavePracticeSuggestionTarget,
   type SyncStorage, type Decision, type DemoRepository, type Pattern, type PatternState, type PathEntry, type RecordPayload, type Snapshot,
@@ -117,29 +117,30 @@ export default function SyntheticDemoScreen({ visualOnly = false }: { visualOnly
 }
 
 // In this explicit QA mode account rows never enter the browser demo repository.
+type DisplayAccountPathRow = AccountPathRow | AccountPendingPathRow;
 function AccountPathPanel({back}: {back: () => void}) {
-  const [rows,setRows]=useState<readonly AccountPathRow[]>([]);
+  const [rows,setRows]=useState<readonly DisplayAccountPathRow[]>([]);
   const [partial,setPartial]=useState(false);
-  const [atModeDetail,setAtModeDetail]=useState(false);
-  const [selected,setSelected]=useState<AccountPathRow|null>(null);
+  const [modeDetail,setModeDetail]=useState<"pattern"|"pending"|null>(null);
+  const [selected,setSelected]=useState<DisplayAccountPathRow|null>(null);
   const [status,setStatus]=useState('idle');
   const [draft,setDraft]=useState<string|null>(null);
   const [askUnlink,setAskUnlink]=useState(false);
   const [notice,setNotice]=useState('');
   const [saving,setSaving]=useState(false);
   const active=useRef<AbortController|null>(null);
-  const pick=(row:AccountPathRow|null)=>{setSelected(row);setDraft(null);setAskUnlink(false);setNotice('');};
+  const pick=(row:DisplayAccountPathRow|null)=>{setSelected(row);setDraft(null);setAskUnlink(false);setNotice('');};
   useEffect(()=>()=>{active.current?.abort();},[]);
   async function load() {
     if (typeof window==='undefined'||process.env.EXPO_PUBLIC_APP_ENV!=='DEV') return;
     active.current?.abort();
     const request=new AbortController();
     active.current=request;
-    pick(null); setAtModeDetail(false); setRows([]); setPartial(false); setStatus('loading');
+    pick(null); setModeDetail(null); setRows([]); setPartial(false); setStatus('loading');
     const client=createBrowserAccountPathRehearsal({enabled:true,environment:process.env.EXPO_PUBLIC_APP_ENV,browser:window});
     const result=await client.list(request.signal);
     if (request.signal.aborted||active.current!==request) return;
-    if(result.status==='signed-in') { setRows(result.records); setPartial(result.partial===true); }
+    if(result.status==='signed-in') { setRows([...result.records,...(result.pendingRecords??[])]); setPartial(result.partial===true||result.pendingPartial===true); }
     setStatus(result.status);
   }
   async function save(which:'note'|'unlink') {
@@ -162,11 +163,12 @@ function AccountPathPanel({back}: {back: () => void}) {
       pick(revised);
       setNotice(result.status==='updated'?'已保存你的理解。':'已取消关联，原记录仍保留。');
     } else if(result.status==='login-required'||result.status==='not-available'||result.status==='not-permitted') {
-      pick(null);setAtModeDetail(false);setRows([]);setStatus(result.status);
+      pick(null);setModeDetail(null);setRows([]);setStatus(result.status);
     } else {
       setNotice(result.status==='not-current'?'记录有更新，未覆盖。请返回路径列表重新读取。':'操作未完成，没有自动重试。');
     }
   }
+  const isPending=(row:DisplayAccountPathRow):row is AccountPendingPathRow=>'state' in row&&row.state==='pending';
   if(selected) return <>
     <DemoTop id="account-qa-path-back" title="路径记录" backLabel="返回路径列表" back={()=>{if(!saving)pick(null);}} />
     <Card testID={`account-qa-record-${selected.id}`}>
@@ -181,21 +183,24 @@ function AccountPathPanel({back}: {back: () => void}) {
         <Button title="取消编辑" secondary disabled={saving} onPress={()=>setDraft(null)} />
       </>}
       {!selected.unlinked&&draft===null&&!askUnlink&&<Button testID="account-qa-unlink" title="取消关联" secondary disabled={saving} onPress={()=>setAskUnlink(true)} />}
-      {askUnlink&&<><Text>只取消这条记录与模式的关联，不删除记录。</Text>
+      {askUnlink&&<><Text>{isPending(selected)?'只把这条经历从待观察移开，不删除记录。':'只取消这条记录与模式的关联，不删除记录。'}</Text>
         <Button testID="account-qa-unlink-confirm" title="确认取消关联" disabled={saving} onPress={()=>void save('unlink')} />
         <Button title="返回" secondary disabled={saving} onPress={()=>setAskUnlink(false)} />
       </>}
       {notice!==''&&<Text accessibilityLiveRegion="polite">{notice}</Text>}
     </Card>
   </>;
-  const linkedRows=rows.filter(row=>!row.unlinked);
-  if(atModeDetail&&status==='signed-in') return <View testID="account-qa-mode-detail" className="gap-4">
-    <DemoTop id="account-qa-mode-back" title="模式详情" backLabel="返回模式列表" back={()=>setAtModeDetail(false)} />
-    <Card><Text className="font-semibold text-stone-900">回应没有到来时，先怀疑自己的表达</Text><Text>待观察 · 不是诊断</Text></Card>
+  const linkedRows=rows.filter(row=>!row.unlinked&&!isPending(row));
+  const pendingRows=rows.filter(row=>!row.unlinked&&isPending(row));
+  const displayed=modeDetail==='pending'?pendingRows:linkedRows;
+  const detailTitle=modeDetail==='pending'?'待观察':'回应没有到来时，先怀疑自己的表达';
+  if(modeDetail&&status==='signed-in') return <View testID="account-qa-mode-detail" className="gap-4">
+    <DemoTop id="account-qa-mode-back" title="模式详情" backLabel="返回模式列表" back={()=>setModeDetail(null)} />
+    <Card><Text className="font-semibold text-stone-900">{detailTitle}</Text><Text>{modeDetail==='pending'?'还没有归入模式':'待观察 · 不是诊断'}</Text></Card>
     <Card><Text className="font-semibold text-stone-900">路径记录</Text>
-      {linkedRows.length===0&&<Text>这个模式还没有关联的路径记录。</Text>}
+      {displayed.length===0&&<Text>这里还没有路径记录。</Text>}
       {partial&&<Text className="text-sm text-stone-600">这里先显示最近的记录，其他记录仍保留。</Text>}
-      {linkedRows.map(row=><Button key={row.id} testID="account-qa-path-entry" title={row.summary.event} secondary onPress={()=>pick(row)} />)}
+      {displayed.map(row=><Button key={row.id} testID="account-qa-path-entry" title={row.summary.event} secondary onPress={()=>pick(row)} />)}
     </Card>
   </View>;
   return <>
@@ -207,7 +212,9 @@ function AccountPathPanel({back}: {back: () => void}) {
     {(status==='not-available'||status==='not-permitted')&&<Text>当前未开启账号路径演练，或此账号不在测试范围内。</Text>}
     {status==='try-again'&&<Text>暂时无法读取。没有用演示数据替代，你可以重试。</Text>}
     {status==='signed-in'&&<Card>
-      {linkedRows.length===0?<Text>还没有关联的路径记录。</Text>:<Button testID="account-qa-mode-open" title="回应没有到来时，先怀疑自己的表达" secondary onPress={()=>setAtModeDetail(true)} />}
+      {linkedRows.length===0&&pendingRows.length===0&&<Text>还没有路径记录。</Text>}
+      {linkedRows.length>0&&<Button testID="account-qa-mode-open" title="回应没有到来时，先怀疑自己的表达" secondary onPress={()=>setModeDetail("pattern")} />}
+      {pendingRows.length>0&&<Button testID="account-qa-pending-open" title="待观察" secondary onPress={()=>setModeDetail("pending")} />}
       {partial&&<Text className="text-sm text-stone-600">这里先显示最近的记录，其他记录仍保留。</Text>}
       {rows.some(row=>row.unlinked)&&<><Text>已取消关联的记录</Text>{rows.filter(row=>row.unlinked).map(row=><Button key={row.id} testID="account-qa-unlinked-entry" title={row.summary.event} secondary onPress={()=>pick(row)} />)}</>}
     </Card>}
@@ -262,6 +269,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
     && process.env.EXPO_PUBLIC_APP_ENV === 'DEV' && process.env.EXPO_PUBLIC_EF399_FREEFORM_QA === '1';
   const accountFreeformClient = useMemo(() => createBrowserAccountFreeform({
     enabled: accountFreeformEnabled, environment: process.env.EXPO_PUBLIC_APP_ENV, threadAware:true,
+    previewsEnabled: accountFreeformEnabled,
     browser: typeof window === 'undefined' ? undefined : window,
   }), [accountFreeformEnabled]);
   const newAccountTurnId = useCallback(() => window.crypto.randomUUID(), []);
