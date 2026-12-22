@@ -123,13 +123,29 @@ function AccountPathPanel({back, freeform}: {back: () => void; freeform: boolean
   const [partial,setPartial]=useState(false);
   const [modeDetail,setModeDetail]=useState<"pattern"|"pending"|null>(null);
   const [selected,setSelected]=useState<DisplayAccountPathRow|null>(null);
-  const [status,setStatus]=useState('idle');
+  const [status,setStatus]=useState(freeform?'loading':'idle');
   const [draft,setDraft]=useState<string|null>(null);
   const [askUnlink,setAskUnlink]=useState(false);
   const [notice,setNotice]=useState('');
   const [saving,setSaving]=useState(false);
   const active=useRef<AbortController|null>(null);
   const pick=(row:DisplayAccountPathRow|null)=>{setSelected(row);setDraft(null);setAskUnlink(false);setNotice('');};
+  useEffect(()=>{
+    if (!freeform||typeof window==='undefined'||process.env.EXPO_PUBLIC_APP_ENV!=='DEV') return;
+    const request=new AbortController();
+    active.current=request;
+    const client=createBrowserAccountPathRehearsal({enabled:true,environment:process.env.EXPO_PUBLIC_APP_ENV,browser:window});
+    void client.list(request.signal).then(result=>{
+      if (request.signal.aborted||active.current!==request) return;
+      if(result.status==='signed-in') {
+        setRows([...result.records,...(result.pendingRecords??[])]);
+        setPartial(result.partial===true||result.pendingPartial===true);
+      }
+      setStatus(result.status);
+    },()=>{
+      if (!request.signal.aborted&&active.current===request) setStatus('try-again');
+    });
+  },[freeform]);
   useEffect(()=>()=>{active.current?.abort();},[]);
   async function load() {
     if (typeof window==='undefined'||process.env.EXPO_PUBLIC_APP_ENV!=='DEV') return;
@@ -207,7 +223,7 @@ function AccountPathPanel({back, freeform}: {back: () => void; freeform: boolean
   return <>
     <DemoTop id="account-qa-patterns-back" title="我的模式" backLabel="返回我的" back={back} />
     <Text className="text-sm text-stone-600">仅显示已授权 DEV 测试账号的记录，不会混入本地演示。</Text>
-    <Button testID="account-qa-load" title="读取测试账号路径" secondary disabled={status==='loading'} onPress={()=>void load()} />
+    <Button testID="account-qa-load" title={freeform?'重新读取路径':'读取测试账号路径'} secondary disabled={status==='loading'} onPress={()=>void load()} />
     {status==='loading'&&<Text>正在读取…</Text>}
     {status==='login-required'&&<Text>请先用现有的手机号登录入口登录 DEV 测试账号，再回来读取。</Text>}
     {(status==='not-available'||status==='not-permitted')&&<Text>当前未开启账号路径演练，或此账号不在测试范围内。</Text>}
@@ -215,7 +231,7 @@ function AccountPathPanel({back, freeform}: {back: () => void; freeform: boolean
     {status==='signed-in'&&<Card>
       {linkedRows.length===0&&pendingRows.length===0&&<Text testID="account-qa-empty">还没有路径记录。</Text>}
       {linkedRows.length>0&&<Button testID="account-qa-mode-open" title={linkedTitle} secondary onPress={()=>setModeDetail("pattern")} />}
-      {pendingRows.length>0&&<Button testID="account-qa-pending-open" title="待观察" secondary onPress={()=>setModeDetail("pending")} />}
+      {pendingRows.length>0&&<Button testID="account-qa-pending-open" title={freeform&&!partial?`待观察（${pendingRows.length} 条）`:'待观察'} secondary onPress={()=>setModeDetail("pending")} />}
       {partial&&<Text className="text-sm text-stone-600">这里先显示最近的记录，其他记录仍保留。</Text>}
       {rows.some(row=>row.unlinked)&&<><Text>已取消关联的记录</Text>{rows.filter(row=>row.unlinked).map(row=><Button key={row.id} testID="account-qa-unlinked-entry" title={row.summary.event} secondary onPress={()=>pick(row)} />)}</>}
     </Card>}
