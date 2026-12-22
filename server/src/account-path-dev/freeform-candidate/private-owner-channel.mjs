@@ -52,10 +52,10 @@ const deadline=outer=>{
 // The deployment adapter must supply verifyAccountPeer without using frame
 // content. Closing a connection cancels its provider request.
 export function createBudgetOwnerChannel({
- enabled=false,environment,verifyAccountPeer,resolveApproval,guardedDispatch,dispatchProvider,
+ enabled=false,environment,verifyAccountPeer,resolveApproval,guardedDispatch,dispatchProvider,verifyReady=async()=>false,
 }={}){
  if(enabled!==true||environment!=='DEV'||
-   ![verifyAccountPeer,resolveApproval,guardedDispatch,dispatchProvider].every(f=>typeof f==='function'))return undefined;
+   ![verifyAccountPeer,resolveApproval,guardedDispatch,dispatchProvider,verifyReady].every(f=>typeof f==='function'))return undefined;
  return async function(handle,outerSignal){
    const close=new AbortController();
    const signal=deadline(outerSignal?AbortSignal.any([outerSignal,close.signal]):close.signal);
@@ -71,6 +71,11 @@ export function createBudgetOwnerChannel({
    try{
     channel=attachFrames(socket,signal);
     const request=await channel.get();
+    if(exact(request,['op'])&&request.op==='probe'){
+      const ready=await verifyReady()===true;
+      if(!signal.aborted)await channel.put({op:'readiness',ready});
+      return;
+    }
     if(!exact(request,['op','requestId'])||request.op!=='request'||!id.test(request.requestId??''))return;
     let seq=0;
     const relay=createOwnerModelRelay({enabled:true,environment,
@@ -125,4 +130,24 @@ export function makeAccountBudgetHandoff({
   handoff=composePendingTurnHandoff({enabled:true,environment,resolveScope,requestFromBudgetOwner});
   return handoff?.sendWithSharedBudget;
  };
+}
+
+
+export async function probePrivateBudgetOwner({connectOwner,verifyOwnerPeer,signal}={}){
+ if(![connectOwner,verifyOwnerPeer].every(f=>typeof f==='function'))return false;
+ const cap=AbortSignal.timeout(1200);
+ const gate=signal?AbortSignal.any([cap,signal]):cap;
+ let channel,socket;
+ try{
+   const owner=await connectOwner(gate);
+   socket=owner?.socket;
+   if(!socket)return false;
+   socket.once('error',()=>{});
+   if(gate.aborted||await verifyOwnerPeer(owner)!==true||gate.aborted)return false;
+   channel=attachFrames(socket,gate);
+   await channel.put({op:'probe'});
+   const frame=await channel.get();
+   return exact(frame,['op','ready'])&&frame.op==='readiness'&&frame.ready===true&&!gate.aborted;
+ }catch{return false;}
+ finally{channel?.close();if(!channel)socket?.destroy();}
 }
