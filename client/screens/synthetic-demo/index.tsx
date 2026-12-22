@@ -118,7 +118,7 @@ export default function SyntheticDemoScreen({ visualOnly = false }: { visualOnly
 
 // In this explicit QA mode account rows never enter the browser demo repository.
 type DisplayAccountPathRow = AccountPathRow | AccountPendingPathRow;
-function AccountPathPanel({back}: {back: () => void}) {
+function AccountPathPanel({back, freeform}: {back: () => void; freeform: boolean}) {
   const [rows,setRows]=useState<readonly DisplayAccountPathRow[]>([]);
   const [partial,setPartial]=useState(false);
   const [modeDetail,setModeDetail]=useState<"pattern"|"pending"|null>(null);
@@ -193,10 +193,11 @@ function AccountPathPanel({back}: {back: () => void}) {
   const linkedRows=rows.filter(row=>!row.unlinked&&!isPending(row));
   const pendingRows=rows.filter(row=>!row.unlinked&&isPending(row));
   const displayed=modeDetail==='pending'?pendingRows:linkedRows;
-  const detailTitle=modeDetail==='pending'?'待观察':'回应没有到来时，先怀疑自己的表达';
+  const linkedTitle=freeform?'已关联的路径':'回应没有到来时，先怀疑自己的表达';
+  const detailTitle=modeDetail==='pending'?'待观察':linkedTitle;
   if(modeDetail&&status==='signed-in') return <View testID="account-qa-mode-detail" className="gap-4">
-    <DemoTop id="account-qa-mode-back" title="模式详情" backLabel="返回模式列表" back={()=>setModeDetail(null)} />
-    <Card><Text className="font-semibold text-stone-900">{detailTitle}</Text><Text>{modeDetail==='pending'?'还没有归入模式':'待观察 · 不是诊断'}</Text></Card>
+    <DemoTop id="account-qa-mode-back" title={freeform&&modeDetail==='pattern'?'路径记录':'模式详情'} backLabel="返回模式列表" back={()=>setModeDetail(null)} />
+    <Card><Text className="font-semibold text-stone-900">{detailTitle}</Text><Text>{modeDetail==='pending'?'还没有归入模式':freeform?'暂未提供对应的模式名称':'待观察 · 不是诊断'}</Text></Card>
     <Card><Text className="font-semibold text-stone-900">路径记录</Text>
       {displayed.length===0&&<Text>这里还没有路径记录。</Text>}
       {partial&&<Text className="text-sm text-stone-600">这里先显示最近的记录，其他记录仍保留。</Text>}
@@ -213,7 +214,7 @@ function AccountPathPanel({back}: {back: () => void}) {
     {status==='try-again'&&<Text>暂时无法读取。没有用演示数据替代，你可以重试。</Text>}
     {status==='signed-in'&&<Card>
       {linkedRows.length===0&&pendingRows.length===0&&<Text testID="account-qa-empty">还没有路径记录。</Text>}
-      {linkedRows.length>0&&<Button testID="account-qa-mode-open" title="回应没有到来时，先怀疑自己的表达" secondary onPress={()=>setModeDetail("pattern")} />}
+      {linkedRows.length>0&&<Button testID="account-qa-mode-open" title={linkedTitle} secondary onPress={()=>setModeDetail("pattern")} />}
       {pendingRows.length>0&&<Button testID="account-qa-pending-open" title="待观察" secondary onPress={()=>setModeDetail("pending")} />}
       {partial&&<Text className="text-sm text-stone-600">这里先显示最近的记录，其他记录仍保留。</Text>}
       {rows.some(row=>row.unlinked)&&<><Text>已取消关联的记录</Text>{rows.filter(row=>row.unlinked).map(row=><Button key={row.id} testID="account-qa-unlinked-entry" title={row.summary.event} secondary onPress={()=>pick(row)} />)}</>}
@@ -816,7 +817,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
           write(repo => repo.logout(), temporary ? '已退出。已保存内容仍保留在本页临时空间，刷新后不保留。' : '已退出。已保存内容仍保留在原浏览器空间。');
         }} /></Card>
     </>;
-    if (page === 'patterns' && accountPathRehearsal) return <AccountPathPanel back={()=>navigate('me')} />;
+    if (page === 'patterns' && accountPathRehearsal) return <AccountPathPanel back={()=>navigate('me')} freeform={accountFreeformEnabled} />;
     if (page === 'patterns') return <View testID="patterns-list" className="gap-4">
       {visual ? <><DemoTop id="patterns-back" title="我的模式" backLabel="返回我的" back={() => navigate('me')} /><Text className="text-sm text-stone-600">ⓘ 这些是待观察的线索，你可以随时修改。</Text></> : <>
       <Button testID="patterns-back" title="返回我的" secondary onPress={() => navigate('me')} />
