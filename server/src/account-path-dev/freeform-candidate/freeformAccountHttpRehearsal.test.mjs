@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import accountClient from '../../../../client/features/account-freeform-candidate/accountFreeformClient.js';
 import {composeVisibleFreeformAccount} from './composeVisibleFreeformAccount.mjs';
 import {createDevPathTransport} from './overlay/pathTransport.mjs';
 import {composeQuizAndPath} from './overlay/accountDispatch.mjs';
@@ -40,4 +41,37 @@ test('rollback flag closes both new routes and does not intercept legacy report'
  const report='/ceshi/api/auth/v1/result';
  assert.deepEqual((await x.dispatch({method:'GET',path:report},true)).body,{legacy:true,path:report,verified:true});
  assert.equal(x.payloads.length,0);
+});
+
+test('preview receipt can retry without resending chat or writing a path',async()=>{
+ const operations=[];
+ const thread=id(11),requestId=id(12),previewId=id(13);
+ const reply=(data,status=200)=>({ok:status===200,status,json:async()=>data});
+ let receiptAttempts=0;
+ const send=accountClient.createAccountFreeformClient({enabled:true,environment:'DEV',origin:'https://dev.douhaoyu.cn',
+  threadAware:true,previewsEnabled:true,request:async(path,{body})=>{
+   assert.equal(path,base+'/turn');
+   const data=JSON.parse(body);
+   operations.push(data.operation??'chat');
+   if(data.operation==='start')return reply({status:'ready',conversation:thread});
+   if(data.operation==='preview-shown'){
+    assert.deepEqual(data,{operation:'preview-shown',conversation:thread,replyId:requestId,previewId});
+    return ++receiptAttempts===1?reply({},503):reply({status:'preview-shown'});
+   }
+   if(data.operation==='accept-preview')return reply({status:'saved'});
+   return reply({status:'complete',requestId,reply:'我在',pathPreview:{
+    status:'unsaved',conversation:thread,replyId:requestId,previewId,event:'弄裂了借来的碟子',reaction:'想先道歉'
+   }});
+  }});
+ assert.equal(await send.startConversation(),true);
+ const result=await send({text:'我把借来的碟子弄裂了，想先道个歉。',requestId,consent:true});
+ assert.equal(result.reply,'我在');
+ assert.equal(result.pathPreview?.previewId,previewId);
+ assert.equal(await send.acknowledgePreview(previewId),false);
+ assert.equal(await send.confirmPreview(previewId),'not-current');
+ assert.equal(await send.acknowledgePreview(previewId),true);
+ assert.deepEqual(operations,['start','chat','preview-shown','preview-shown']);
+ assert.equal(await send.confirmPreview(previewId),'saved');
+ assert.equal(await send.confirmPreview(previewId),'not-current');
+ assert.deepEqual(operations,['start','chat','preview-shown','preview-shown','accept-preview']);
 });
