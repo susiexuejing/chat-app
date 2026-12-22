@@ -118,7 +118,7 @@ export default function SyntheticDemoScreen({ visualOnly = false }: { visualOnly
 
 // In this explicit QA mode account rows never enter the browser demo repository.
 type DisplayAccountPathRow = AccountPathRow | AccountPendingPathRow;
-function AccountPathPanel({back, freeform}: {back: () => void; freeform: boolean}) {
+function AccountPathPanel({back, freeform, backLabel='返回我的'}: {back: () => void; freeform: boolean; backLabel?: string}) {
   const [rows,setRows]=useState<readonly DisplayAccountPathRow[]>([]);
   const [partial,setPartial]=useState(false);
   const [modeDetail,setModeDetail]=useState<"pattern"|"pending"|null>(null);
@@ -221,7 +221,7 @@ function AccountPathPanel({back, freeform}: {back: () => void; freeform: boolean
     </Card>
   </View>;
   return <>
-    <DemoTop id="account-qa-patterns-back" title="我的模式" backLabel="返回我的" back={back} />
+    <DemoTop id="account-qa-patterns-back" title="我的模式" backLabel={backLabel} back={back} />
     <Text className="text-sm text-stone-600">仅显示已授权 DEV 测试账号的记录，不会混入本地演示。</Text>
     <Button testID="account-qa-load" title={freeform?'重新读取路径':'读取测试账号路径'} secondary disabled={status==='loading'} onPress={()=>void load()} />
     {status==='loading'&&<Text>正在读取…</Text>}
@@ -250,6 +250,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [initialError, setInitialError] = useState('');
   const [page, setPage] = useState<Page>('chat');
+  const [accountPathsFromChat, setAccountPathsFromChat] = useState(false);
   const [selectedPatternId, setSelectedPatternId] = useState<string | null>(null);
   const [pathEntryId, setPathEntryId] = useState<string | null>(null);
   const [list, setList] = useState<ReadState<PatternState[]>>({ status: 'idle', data: null });
@@ -432,6 +433,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
     changeDraft(null);
     invalidateView();
     setPage(next);
+    setAccountPathsFromChat(false);
     setPathEntryId(null);
     setSavedWorseRecord(null);
     setSelectedPatternId(patternId);
@@ -764,8 +766,13 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
       </>}
     </Card>;
     if (page === 'chat' && accountFreeformEnabled && typeof window.crypto?.randomUUID === 'function') return <>
-      <AccountFreeformPanel key={chatGeneration} send={accountFreeformClient}
-        newId={newAccountTurnId} onOpenOwnPaths={()=>navigate('patterns')} />
+      <View style={accountPathsFromChat?{display:'none'}:undefined}>
+        <AccountFreeformPanel key={chatGeneration} send={accountFreeformClient}
+          newId={newAccountTurnId} onOpenOwnPaths={()=>setAccountPathsFromChat(true)} />
+      </View>
+      {accountPathsFromChat&&<ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:16,gap:16}}>
+        <AccountPathPanel back={()=>setAccountPathsFromChat(false)} backLabel="返回聊天" freeform />
+      </ScrollView>}
     </>;
     if (page === 'chat') return <DevConversation devFreeformQa={devFreeformQa} liveResponseRehearsal={liveResponseRehearsal} accountPathTurn={accountPathRehearsal ? async signal => {
       if (typeof window==='undefined'||!window.crypto?.randomUUID) return null;
@@ -937,7 +944,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
       {signedIn && page === 'chat' && !initialError ? renderBody() : <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: visual ? 16 : 20, gap: visual ? 14 : 16, maxWidth: 720, width: '100%', alignSelf: 'center', paddingBottom: 32 }}>
         {renderBody()}
       </ScrollView>}
-      {visual ? (page === 'chat' || page === 'me') && <DemoTabs current={page} change={navigate} /> : (!compactJourney || page === 'chat' || page === 'me') && <View className={compactJourney ? 'mx-auto w-full max-w-lg flex-row gap-4 border-t border-stone-200 bg-white px-5 py-1' : 'flex-row border-t border-stone-200 bg-white px-5 py-3 gap-4'}>
+      {visual ? !accountPathsFromChat && (page === 'chat' || page === 'me') && <DemoTabs current={page} change={navigate} /> : (!compactJourney || page === 'chat' || page === 'me') && <View className={compactJourney ? 'mx-auto w-full max-w-lg flex-row gap-4 border-t border-stone-200 bg-white px-5 py-1' : 'flex-row border-t border-stone-200 bg-white px-5 py-3 gap-4'}>
         <View className="flex-1"><Button testID="nav-chat" title="聊天" green={!compactJourney} secondary={page !== 'chat'} onPress={() => navigate('chat')} /></View>
         <View className="flex-1"><Button testID="nav-me" title="我的" green={!compactJourney} secondary={page === 'chat'} onPress={() => navigate('me')} /></View>
       </View>}
