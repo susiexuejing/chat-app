@@ -32,6 +32,20 @@ const recordsFrom=value=>{
   }
   return out;
 };
+// Pending rows use the same editor but are not members of any pattern.
+const pendingFrom=value=>{
+  if(!Array.isArray(value)||value.length>25)return null;
+  const out=[];
+  for(const row of value) {
+    if(!isPlain(row)||row.state!=='pending'||!isUuid(row.id)||
+       !isPlain(row.summary)||!limit(row.summary.event,120)||!limit(row.summary.response,68)||
+       row.summary.followThrough!==null||(row.note!==null&&!limit(row.note,500))||
+       !Number.isInteger(row.revision)||row.revision<1||row.revision>=2147483647)return null;
+    out.push({id:row.id,state:'pending',note:row.note??'',revision:row.revision,unlinked:false,
+      summary:{event:row.summary.event,response:row.summary.response,followThrough:null}});
+  }
+  return out;
+};
 function createAccountPathRehearsalClient({enabled=false,environment,origin,request}={}) {
   const active=enabled===true&&environment==='DEV'&&origin===ORIGIN&&typeof request==='function';
   async function call(path,{body,signal}={}) {
@@ -65,7 +79,9 @@ function createAccountPathRehearsalClient({enabled=false,environment,origin,requ
       const {data,failure}=await call('',{signal});
       if (failure) return failure;
       const records=data?.status==='signed-in'?recordsFrom(data.records):null;
-      return records?{status:'signed-in',records,...(data.partial===true?{partial:true}:{})}:unavailable();
+      const pendingRecords=records&&data.pendingRecords!==undefined?pendingFrom(data.pendingRecords):undefined;
+      return records?{status:'signed-in',records,...(pendingRecords?{pendingRecords}:{}),
+        ...(data.pendingPartial===true&&pendingRecords?{pendingPartial:true}:{}),...(data.partial===true?{partial:true}:{})}:unavailable();
     },
     async sendFixture(key,requestId,signal) {
       if (!active) return closed();
