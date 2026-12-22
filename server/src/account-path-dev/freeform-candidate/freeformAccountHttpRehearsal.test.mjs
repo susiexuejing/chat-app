@@ -7,9 +7,8 @@ import {composeQuizAndPath} from './overlay/accountDispatch.mjs';
 
 const base='/ceshi/api/auth/v1/chat-path';
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
-function setup(enabled){
+function setup(enabled,reply='嗯，那就先记无糖牛奶。'){
  const payloads=[];
- const reply='嗯，那就先记无糖牛奶。';
  const session={A:{owner:'a',session:'a-session',thread:'a-thread'},B:{owner:'b',session:'b-session',thread:'b-thread'}};
  const account=composeVisibleFreeformAccount({enabled,environment:'DEV',resolveScope:async auth=>Object.values(session).find(s=>s===auth),
   reserve:async()=> 'admitted',onUsage:()=>{},transaction:async()=>assert.fail('mock rehearsal requests no path writes'),
@@ -33,6 +32,35 @@ test('existing account dispatch + authenticated turn + display receipt + next mo
  assert.equal(x.payloads.length,1);
  await x.post(base+'/turn','A',{requestId:id(2),text:'对，别买成有糖的。',consent:false});
  assert.deepEqual(x.payloads[1].history,[{role:'user',content:first},{role:'assistant',content:x.reply}]);
+});
+test('lost confirmation of a visible short reply can retry without duplicating history',async()=>{
+ const x=setup(true,'我在');
+ const first='我今天有点累，不想分析。';
+ const second='你还在就好。';
+ const reply='我在';
+ const body={requestId:id(4)};
+ const calls=[];
+ let firstReceipt=true;
+ const send=accountClient.createAccountFreeformClient({enabled:true,environment:'DEV',origin:'https://dev.douhaoyu.cn',
+  request:async(path,{body:json})=>{
+   const data=JSON.parse(json);
+   calls.push(path);
+   const result=await x.post(path,'A',data);
+   if(path===base+'/turn/shown'&&firstReceipt){
+    firstReceipt=false;
+    assert.equal(result.body.status,'shown');
+    throw Error('receipt response lost');
+   }
+   return {ok:result.http===200,status:result.http,json:async()=>result.body};
+  }});
+ const result=await send({...body,text:first,consent:false});
+ assert.equal(result.reply,reply);
+ assert.equal(await send.acknowledgeShown(body.requestId),false);
+ assert.equal(await send.acknowledgeShown(body.requestId),true);
+ assert.equal(x.payloads.length,1);
+ assert.deepEqual(calls,[base+'/turn',base+'/turn/shown',base+'/turn/shown']);
+ await send({requestId:id(5),text:second,consent:false});
+ assert.deepEqual(x.payloads[1].history,[{role:'user',content:first},{role:'assistant',content:reply}]);
 });
 test('rollback flag closes both new routes and does not intercept legacy report',async()=>{
  const x=setup(false);
