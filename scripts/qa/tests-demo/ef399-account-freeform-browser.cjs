@@ -16,7 +16,9 @@ const reaction = '想先道个歉';
   const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
   page.setDefaultTimeout(15000);
   let capture=false, writes=0, lists=0, conversations=0, turned=0, offered=null;
-  const failures=[];
+  const failures=[], browserErrors=[];
+  page.on('pageerror',error=>browserErrors.push(error.message));
+  page.on('requestfailed',req=>browserErrors.push(new URL(req.url()).pathname+': '+req.failure()?.errorText));
   await page.route('**/*',async route=>{
    const req=route.request(), url=new URL(req.url()), method=req.method();
    const send=(response,status=200)=>route.fulfill({status,json:response});
@@ -51,12 +53,20 @@ const reaction = '想先道个歉';
     return send({status:'unexpected'},400);
    }
    if(method!=='GET'||url.pathname.startsWith('/api')||url.pathname.startsWith('/ceshi/'))return route.abort();
-   const response=await route.fetch({url:'http://127.0.0.1:8421'+url.pathname+url.search,maxRedirects:0});
-   return route.fulfill({response});
+   const fixtureUrl=new URL('http://127.0.0.1:8421');
+   fixtureUrl.pathname=url.pathname; fixtureUrl.search=url.search;
+   const response=await fetch(fixtureUrl,{redirect:'error'});
+   const contentType=response.headers.get('content-type')??'application/octet-stream';
+   return route.fulfill({status:response.status,contentType,body:Buffer.from(await response.arrayBuffer())});
   });
   await page.goto(origin+'/demo?rehearsal=account-path');
   const panel=page.getByTestId('account-freeform-panel');
-  await panel.waitFor();
+  try { await panel.waitFor(); }
+  catch (error) {
+   const body=await page.locator('body').innerText({timeout:3000}).catch(()=>'(empty)');
+   console.error('Flag-on rehearsal state:',{page:new URL(page.url()).pathname,body:body.slice(0,450),browserErrors:browserErrors.slice(0,8),conversations});
+   throw error;
+  }
   const setting=page.getByTestId('account-freeform-capture');
   await setting.getByText('允许整理路径（可选）',{exact:true}).waitFor();
   const input=page.getByTestId('account-freeform-input');
