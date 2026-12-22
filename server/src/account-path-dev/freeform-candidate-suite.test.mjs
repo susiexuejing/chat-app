@@ -26,3 +26,4 @@ import './freeform-candidate/meetingNaturalPhrasing.test.mjs';
 import './freeform-candidate/accountCapturePreference.test.mjs';
 import './freeform-candidate/prepareStandingFreeformAccount.test.mjs';
 import './freeform-candidate/threadScopeIntegration.test.mjs';
+import './freeform-candidate/composeGenericAccountConversation.test.mjs';

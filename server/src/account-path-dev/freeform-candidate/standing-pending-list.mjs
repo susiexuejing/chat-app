@@ -18,7 +18,7 @@ export function withStandingPendingRead({
   if(old?.http!==200||old.body?.status!=='signed-in')return old;
   if(!same(first,await check())||req.signal?.aborted)return login();
   let rows;
-  try{rows=await listOwnedPending(first.owner,first.session,req.signal);}catch{
+  try{rows=await listOwnedPending(first.owner,first.session,req.signal,first.proof);}catch{
    // Existing entries are still usable when optional storage is offline.
    return same(first,await check())&&!req.signal?.aborted?old:login();
   }
