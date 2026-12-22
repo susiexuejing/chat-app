@@ -1,5 +1,5 @@
 import React, {useCallback,useEffect,useMemo,useRef,useState} from 'react';
-import {Pressable,Text,TextInput,View} from 'react-native';
+import {Modal,Pressable,ScrollView,Text,TextInput,View} from 'react-native';
 import {createAccountComposer} from './accountComposer';
 import {PendingExperienceCard} from './PendingExperienceCard';
 
@@ -19,10 +19,12 @@ export type AccountFreeformSend=((input:{text:string;requestId:string;consent:bo
     setCapturePreference?:(captureEnabled:boolean,signal:AbortSignal)=>Promise<boolean|null>;
   };
 const empty:ComposerState={draft:'',messages:[],status:'idle'};
-export function AccountFreeformPanel({send,newId,onOpenOwnPaths}:{
-  send:AccountFreeformSend;newId:()=>string;onOpenOwnPaths?:()=>void;
+export function AccountFreeformPanel({send,newId,renderOwnPaths}:{
+  send:AccountFreeformSend;newId:()=>string;renderOwnPaths?:(close:()=>void)=>React.ReactNode;
 }) {
   const [state,setState]=useState<ComposerState>(empty);
+  const [pathsOpen,setPathsOpen]=useState(false);
+  const closePaths=()=>setPathsOpen(false);
   const composer=useMemo(()=>createAccountComposer({send,newId,update:setState}),[send,newId]);
   useEffect(()=>()=>composer.dispose(),[composer]);
   const [startRetry,setStartRetry]=useState(0);
@@ -144,7 +146,7 @@ export function AccountFreeformPanel({send,newId,onOpenOwnPaths}:{
     {offer&&localPreview?.status!=='skip'&&<PendingExperienceCard key={offer.previewId}
       card={{id:offer.previewId,event:offer.event,reaction:offer.reaction}} currentId={previewId} allowed={true}
       status={localPreview?.status??'unsaved'} canConfirmPreview={replyDisplayReady&&localPreview?.shown===true}
-      onShown={onPreviewShown} onSave={confirmPreview} onSkip={skipPreview} onOpenOwnPaths={onOpenOwnPaths}/>}
+      onShown={onPreviewShown} onSave={confirmPreview} onSkip={skipPreview} onOpenOwnPaths={renderOwnPaths?()=>setPathsOpen(true):undefined}/>}
     <TextInput testID="account-freeform-input" accessibilityLabel="写下你想说的"
       editable={!busy} value={state.draft} onChangeText={composer.edit}
       placeholder="写下你想说的" multiline maxLength={1000} />
@@ -161,5 +163,11 @@ export function AccountFreeformPanel({send,newId,onOpenOwnPaths}:{
         <Text>重试接续对话</Text>
       </Pressable>
     </View>}
+    {pathsOpen&&renderOwnPaths&&<Modal animationType="none" onRequestClose={closePaths}>
+      <ScrollView className="flex-1 bg-stone-50" keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{padding:16,gap:16,width:'100%',maxWidth:430,alignSelf:'center'}}>
+        {renderOwnPaths(closePaths)}
+      </ScrollView>
+    </Modal>}
   </View>;
 }
