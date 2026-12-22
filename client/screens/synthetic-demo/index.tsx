@@ -765,7 +765,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
     </Card>;
     if (page === 'chat' && accountFreeformEnabled && typeof window.crypto?.randomUUID === 'function') return <>
       <AccountFreeformPanel key={chatGeneration} send={accountFreeformClient}
-        newId={newAccountTurnId} />
+        newId={newAccountTurnId} onOpenOwnPaths={()=>navigate('patterns')} />
     </>;
     if (page === 'chat') return <DevConversation devFreeformQa={devFreeformQa} liveResponseRehearsal={liveResponseRehearsal} accountPathTurn={accountPathRehearsal ? async signal => {
       if (typeof window==='undefined'||!window.crypto?.randomUUID) return null;
