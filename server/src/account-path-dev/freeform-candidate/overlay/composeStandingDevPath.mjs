@@ -10,7 +10,7 @@ import {verifyFreeformSchema} from '../freeformSchemaReady.mjs';
 import {createDevPathTransport} from './pathTransport.mjs';
 
 export async function composeStandingDevPath({
-  enabled=false, environment, db, dispatchQuiz, resolveExistingSession, sendSyntheticTurn, accountTurn, acknowledgeShown, accountConversation, freeformEnabled=false
+  enabled=false, environment, db, dispatchQuiz, resolveExistingSession, sendSyntheticTurn, accountTurn, acknowledgeShown, accountConversation, freeformEnabled=false, genericRequested=false, bindGenericStanding
 }={}) {
   const closed=()=>composeQuizAndPath({dispatchQuiz});
   if (enabled!==true||environment!=='DEV') return closed();
@@ -18,6 +18,23 @@ export async function composeStandingDevPath({
   const {status}=await preflightDevAccountPath({db,enabled,environment});
   if (status!=='ready') return closed();
   const authorizeFixtureAccount=createFixtureAdmission({db,enabled,environment});
+  if(genericRequested===true) {
+    // Explicit generic activation must never fall back to the paid fixed rehearsal.
+    if(freeformEnabled!==true||typeof accountConversation!=='function'||
+       typeof bindGenericStanding!=='function')return closed();
+    const baseStore=createDevPathStore(db);
+    const capturePreference=createAccountCapturePreference({enabled:true,environment,db});
+    const bindStore=store=>createDevPathTransport({enabled:true,resolveExistingSession,authorizeFixtureAccount,
+       store,enableAccountTurn:true,accountConversation,capturePreference});
+    try{
+      const prepared=await bindGenericStanding({baseStore,bindStore,
+        dispatchStanding:bindStore(baseStore),resolveExistingSession,authorizeFixtureAccount});
+      if(prepared?.ready!==true||typeof prepared.dispatch!=='function')return closed();
+      return composeQuizAndPath({dispatchQuiz,dispatchPath:prepared.dispatch,
+         enablePath:true,enableSyntheticTurn:false,enableAccountTurn:true});
+    }catch{return closed();}
+  }
+
   const scoped=typeof accountConversation==='function';
   const enableSyntheticTurn=freeformEnabled!==true&&typeof sendSyntheticTurn==='function';
   let enableAccountTurn=false;
