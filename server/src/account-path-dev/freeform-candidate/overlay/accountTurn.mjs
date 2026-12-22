@@ -22,7 +22,7 @@ const validUsage=(v)=>Number.isSafeInteger(v?.inputTokens)&&v.inputTokens>=0&&
  * resolveContinuation() is local only and must establish the episode from server-owned, account-scoped turn context.
  * Missing or ambiguous continuity never falls back to new entry. No caller-supplied classifier, owner ID, prompt history or reporting data.
  */
-export function createDevAccountTurn({enabled=false,reserve,generate,compare,resolveContinuation=async()=>null,store,onUsage=()=>{},enableExplicitCorrection=false,applyCorrection,saveDatedObservation,readPreviousOwnedTurn,now=Date.now}={}) {
+export function createDevAccountTurn({enabled=false,reserve,generate,compare,resolveContinuation=async()=>null,store,onUsage=()=>{},enableExplicitCorrection=false,requirePreviewConsent=false,applyCorrection,saveDatedObservation,readPreviousOwnedTurn,now=Date.now}={}) {
   if (enabled!==true) return async()=>({status:'not-found'});
   if (![reserve,generate,compare,resolveContinuation,store?.recordObservation,onUsage].every(f=>typeof f==='function')) {
     throw new TypeError('missing turn dependencies');
@@ -32,7 +32,7 @@ export function createDevAccountTurn({enabled=false,reserve,generate,compare,res
   if (readPreviousOwnedTurn!==undefined && typeof readPreviousOwnedTurn!=='function') throw new TypeError('invalid turn context reader');
   return async function send(verifiedSession,input,signal) {
     if (!verifiedSession) return {status:'login-required'};
-    if (input?.consent!==true && !(enableExplicitCorrection===true&&input?.consent===false)) return {status:'consent-required'};
+    if (input?.consent!==true && !((enableExplicitCorrection===true||requirePreviewConsent===true)&&input?.consent===false)) return {status:'consent-required'};
     if (!input || Object.keys(input).length!==3 || !['requestId','text','consent'].every(k=>Object.hasOwn(input,k))) return {status:'invalid-request'};
     const text=normalized(input?.text,1200), requestId=input?.requestId;
     if (!text||!isUuid(requestId)) return {status:'invalid-request'};
@@ -48,11 +48,14 @@ export function createDevAccountTurn({enabled=false,reserve,generate,compare,res
       try {await onUsage({inputTokens,outputTokens});} catch {/* An accounting error must not retry generation. */}
     }
     if (signal?.aborted) return {status:'cancelled'};
-    if (enableExplicitCorrection===true && response?.accountSendStatus==='limited') return {status:'limited'};
-    if (enableExplicitCorrection===true && response?.verdict!=='complete-visible') return {status:'try-again'};
+    if ((enableExplicitCorrection===true||requirePreviewConsent===true) && response?.accountSendStatus==='limited') return {status:'limited'};
+    if ((enableExplicitCorrection===true||requirePreviewConsent===true) && response?.verdict!=='complete-visible') return {status:'try-again'};
     const reply=normalized(response?.reply,1800);
     if (!reply) return {status:'try-again'};
     const done={status:'complete',requestId,reply,hint:null};
+    // The explicit preview flow owns all writes. A paid chat reply by itself
+    // never writes a legacy dated observation or changes a record.
+    if (requirePreviewConsent===true) return done;
     if (enableExplicitCorrection===true && input.consent===false) return done;
     if (enableExplicitCorrection===true) {
       try {

@@ -41,6 +41,10 @@ export function createAccountVisibleTurnBook({now=Date.now}={}) {
    read(scope) {
      return use(scope)?.value.rows.filter(r=>r.visibility==='shown').map(r=>({...r}))??[];
    },
+   latestCompleted(scope) {
+     const row=use(scope)?.value.rows.at(-1);
+     return row?.verdict==='complete-visible'?row.requestId:null;
+   },
    previous(scope) {
      const row=use(scope)?.value.rows.at(-1);
      return row?.visibility==='shown'?{...row}:null;
