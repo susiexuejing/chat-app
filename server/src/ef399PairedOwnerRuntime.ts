@@ -1,0 +1,34 @@
+import type { Server } from 'node:net';
+import { guardedDispatch } from './ef399GuardedDispatch';
+import { loadDevFreeformRuntime } from './ef399DevRuntime';
+import { readyExistingBook } from './ef399RuntimeLedger';
+
+const privateSocket='/run/ef399-dev-owner/owner.sock';
+const naturalId=(v:string|undefined)=>v&&/^[0-9]{1,9}$/.test(v)?Number(v):undefined;
+const chinaDay=(ms:number)=>new Date(ms+8*60*60_000).toISOString().slice(0,10);
+
+// The caller adopts the operator's already-bound private Unix listener and the
+// existing daily budget owner environment. This does not create a socket,
+// initialize a ledger, read a reply, call a provider or discover keys at import.
+export async function attachEf399OwnerRuntime(server:Server,{
+ env=process.env, now=Date.now, dispatchProvider=fetch, ordinaryCredential,
+}:{env?:NodeJS.ProcessEnv;now?:()=>number;dispatchProvider?:typeof fetch;ordinaryCredential:string|undefined;}) {
+ if(env.NODE_ENV!=='development'||env.EF399_DEV_OWNER_PRIVATE!=='1'||
+     !server.listening||server.address()!==privateSocket)return undefined;
+ const ownerUid=process.getuid?.(),accountUid=naturalId(env.EF399_DEV_PRIVATE_ACCOUNT_UID);
+ const accountGid=naturalId(env.EF399_DEV_PRIVATE_ACCOUNT_GID),owner=env.EF399_DEV_FREEFORM_OWNER;
+ const getConfig=(id:string)=>loadDevFreeformRuntime(id,ordinaryCredential,env,now,ownerUid,false);
+ if(ownerUid===undefined||accountUid===undefined||accountGid===undefined||!owner)return undefined;
+ const verifyBudgetReadiness=()=>{
+   const config=getConfig(owner), file=env.EF399_DEV_FREEFORM_LEDGER, t=now();
+   if(!config||!file||!Number.isSafeInteger(t))return false;
+   const worst=config.verifiedWorstMicroYuan(8192,160);
+   return typeof worst==='number'&&readyExistingBook(file,chinaDay(t),worst,ownerUid);
+ };
+ if(!verifyBudgetReadiness())return undefined;
+ try{
+   const {bindStandingBudgetOwner}=await import('./account-path-dev/freeform-candidate/paired-owner-bindings.mjs');
+   return bindStandingBudgetOwner({enabled:true,environment:'DEV',ownerUid,accountUid,accountGid,server,
+      verifyBudgetReadiness,getApprovedConfig:getConfig,guardedDispatch,dispatchProvider});
+ }catch{return undefined;}
+}

@@ -6,7 +6,7 @@ import {join} from 'node:path';
 const {guardedDispatch}=Number(process.versions.node.split('.')[0])>=24
   ? await import('../../ef399GuardedDispatch.ts')
   : await (await import('tsx/esm/api')).tsImport('../../ef399GuardedDispatch.ts',import.meta.url);
-const {reserveOnExistingBook}=Number(process.versions.node.split('.')[0])>=24
+const {reserveOnExistingBook,readyExistingBook}=Number(process.versions.node.split('.')[0])>=24
   ? await import('../../ef399RuntimeLedger.ts')
   : await (await import('tsx/esm/api')).tsImport('../../ef399RuntimeLedger.ts',import.meta.url);
 import {createStandingGuardedBailian} from './standingGuardedBailian.mjs';
@@ -20,6 +20,10 @@ test('main and account route share one cumulative budget for both action orders'
    try{
      const book=join(dir,'day.jsonl');
      await writeFile(book,'{"day":"2026-12-20","baseline":9400000,"cap":10000000}\n',{mode:0o600});
+     const initial=await readFile(book,'utf8');
+     assert.equal(readyExistingBook(book,'2026-12-20',400000,process.getuid()),true);
+     assert.equal(readyExistingBook(book,'2026-12-21',400000,process.getuid()),false);
+     assert.equal(await readFile(book,'utf8'),initial);
      const sent=[];
      const configuration=owner=>({enabled:true,environment:'development',owner,now:()=>now,approvedUntil:now+30000,
        dedicatedCredential:'dedicated-fixture',ordinaryCredential:'ordinary-fixture',
@@ -36,6 +40,7 @@ test('main and account route share one cumulative budget for both action orders'
      assert.deepEqual(sent,[order[0]]);
      const records=(await readFile(book,'utf8')).trim().split('\n').map(x=>JSON.parse(x));
      assert.equal(records.length,2);
+     assert.equal(readyExistingBook(book,'2026-12-20',400000,process.getuid()),false);
      assert.equal(records[0].baseline+records[1].worst,9800000);
    }finally{await rm(dir,{recursive:true,force:true});}
  }
