@@ -2,6 +2,8 @@
 // CI only: the browser's DEV origin is fulfilled from the localhost build
 // and an in-memory account fixture. No request is passed to real DEV.
 const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const { createServer } = require('./serve-build.cjs');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE);
 const origin = 'https://dev.douhaoyu.cn';
 const base = '/ceshi/api/auth/v1/chat-path';
@@ -11,8 +13,13 @@ const record = '10000000-0000-4000-8000-000000000003';
 const event = '弄裂了借来的碟子';
 const reaction = '想先道个歉';
 (async()=>{
- const browser=await chromium.launch();
+ const server=createServer('client/dist-account-freeform-qa');
+ server.listen(0,'127.0.0.1');
+ await once(server,'listening');
+ const port=server.address().port;
+ let browser;
  try {
+  browser=await chromium.launch();
   const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
   page.setDefaultTimeout(15000);
   let capture=false, writes=0, lists=0, conversations=0, turned=0, offered=null;
@@ -53,7 +60,7 @@ const reaction = '想先道个歉';
     return send({status:'unexpected'},400);
    }
    if(method!=='GET'||url.pathname.startsWith('/api')||url.pathname.startsWith('/ceshi/'))return route.abort();
-   const fixtureUrl=new URL('http://127.0.0.1:8421');
+   const fixtureUrl=new URL('http://127.0.0.1:'+port);
    fixtureUrl.pathname=url.pathname; fixtureUrl.search=url.search;
    const response=await fetch(fixtureUrl,{redirect:'error'});
    const contentType=response.headers.get('content-type')??'application/octet-stream';
@@ -64,7 +71,8 @@ const reaction = '想先道个歉';
   try { await panel.waitFor(); }
   catch (error) {
    const body=await page.locator('body').innerText({timeout:3000}).catch(()=>'(empty)');
-   console.error('Flag-on rehearsal state:',{page:new URL(page.url()).pathname,body:body.slice(0,450),browserErrors:browserErrors.slice(0,8),conversations});
+   const browserSupport=await page.evaluate(()=>({secure:window.isSecureContext,generatedIds:typeof window.crypto?.randomUUID,origin:location.origin}));
+   console.error('Flag-on rehearsal state:',{page:new URL(page.url()).pathname,browserSupport,body:body.slice(0,450),browserErrors:browserErrors.slice(0,8),conversations});
    throw error;
   }
   const setting=page.getByTestId('account-freeform-capture');
@@ -90,5 +98,9 @@ const reaction = '想先道个歉';
   await page.getByTestId('account-qa-record-'+record).getByText(reaction,{exact:true}).waitFor();
   assert.deepEqual({writes,lists,conversations,turned,failures},{writes:1,lists:1,conversations:1,turned:2,failures:[]});
   console.log('EF399_FREEFORM_BROWSER_PASS local fixture; capture off, explicit save, direct readback');
- } finally {await browser.close();}
+ } finally {
+  await browser?.close();
+  server.closeAllConnections();
+  server.close();
+ }
 })().catch(error=>{console.error(error);process.exitCode=1;});
