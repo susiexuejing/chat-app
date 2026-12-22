@@ -114,7 +114,15 @@ const reaction = '想先道个歉';
   await page.getByTestId('account-qa-path-back').click();
   await page.getByTestId('account-qa-mode-back').click();
   await page.getByRole('button',{name:'返回聊天',exact:true}).click();
-  await page.getByTestId('account-freeform-user').getByText('我把借来的杯子弄裂了，想先道个歉。',{exact:true}).waitFor();
+  try {
+   await panel.waitFor();
+   await panel.getByTestId('account-freeform-user').filter({hasText:'我把借来的杯子弄裂了，想先道个歉。'}).waitFor();
+  } catch(error) {
+   const view=await page.locator('body').innerText({timeout:3000}).catch(()=>'(empty)');
+   const transcript=await panel.getByTestId('account-freeform-user').allTextContents();
+   console.error('Return to chat rehearsal state:',{view:view.slice(0,450),transcript,conversations,turned,browserErrors:browserErrors.slice(0,8)});
+   throw error;
+  }
   await input.fill('刚说错了，不是杯子，是碟子。');
   await send.click();
   await page.getByTestId('account-freeform-reply').getByText('明白，是碟子。',{exact:true}).waitFor();
