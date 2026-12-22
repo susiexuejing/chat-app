@@ -118,7 +118,7 @@ export default function SyntheticDemoScreen({ visualOnly = false }: { visualOnly
 
 // In this explicit QA mode account rows never enter the browser demo repository.
 type DisplayAccountPathRow = AccountPathRow | AccountPendingPathRow;
-function AccountPathPanel({back, freeform}: {back: () => void; freeform: boolean}) {
+function AccountPathPanel({back, freeform, backLabel='返回我的'}: {back: () => void; freeform: boolean; backLabel?: string}) {
   const [rows,setRows]=useState<readonly DisplayAccountPathRow[]>([]);
   const [partial,setPartial]=useState(false);
   const [modeDetail,setModeDetail]=useState<"pattern"|"pending"|null>(null);
@@ -221,7 +221,7 @@ function AccountPathPanel({back, freeform}: {back: () => void; freeform: boolean
     </Card>
   </View>;
   return <>
-    <DemoTop id="account-qa-patterns-back" title="我的模式" backLabel="返回我的" back={back} />
+    <DemoTop id="account-qa-patterns-back" title="我的模式" backLabel={backLabel} back={back} />
     <Text className="text-sm text-stone-600">仅显示已授权 DEV 测试账号的记录，不会混入本地演示。</Text>
     <Button testID="account-qa-load" title={freeform?'重新读取路径':'读取测试账号路径'} secondary disabled={status==='loading'} onPress={()=>void load()} />
     {status==='loading'&&<Text>正在读取…</Text>}
@@ -764,8 +764,8 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
       </>}
     </Card>;
     if (page === 'chat' && accountFreeformEnabled && typeof window.crypto?.randomUUID === 'function') return <>
-      <AccountFreeformPanel key={chatGeneration} send={accountFreeformClient}
-        newId={newAccountTurnId} />
+      <AccountFreeformPanel key={chatGeneration} send={accountFreeformClient} newId={newAccountTurnId}
+        renderOwnPaths={close=><AccountPathPanel back={close} backLabel="返回聊天" freeform />} />
     </>;
     if (page === 'chat') return <DevConversation devFreeformQa={devFreeformQa} liveResponseRehearsal={liveResponseRehearsal} accountPathTurn={accountPathRehearsal ? async signal => {
       if (typeof window==='undefined'||!window.crypto?.randomUUID) return null;
