@@ -165,3 +165,27 @@ test('casual factual correction keeps the original record, and a stale anchor ca
  assert.equal((await hook.afterShown({},scope,{...shown,userText:'刚说错了，不是杯子，是碟子。'})).status,'not-current');
  assert.equal(writes,1);
 });
+
+test('chat start distinguishes login from deliberately indistinguishable availability results',async()=>{
+ const fakeAuth={test:true};
+ const dataStub={listPaths:async()=>({status:'signed-in',records:[]}),editNote:async()=>({status:'updated'}),unlinkObservation:async()=>({status:'unlinked'})};
+ async function tryStart({enabled=true,loggedIn=true,allowed=true,origin='https://dev.douhaoyu.cn'}={}){
+  const transport=createDevPathTransport({enabled:true,enableAccountTurn:enabled,store:dataStub,
+   resolveExistingSession:async()=>loggedIn?fakeAuth:null,authorizeFixtureAccount:async()=>allowed,
+   accountConversation:async(_auth,mode)=>{
+    assert.equal(mode,'start');
+    return {status:'ready',conversation:id(71)};
+   }});
+  const send=accountClient.createAccountFreeformClient({enabled:true,environment:'DEV',origin:'https://dev.douhaoyu.cn',
+   threadAware:true,request:async(path,{method,body})=>{
+    const res=await transport({method,url:path,rawBody:body,headers:{host:'dev.douhaoyu.cn',origin,cookie:'fixture','content-type':'application/json'}},true);
+    return {ok:res.http===200,status:res.http,json:async()=>res.body};
+   }});
+  return send.startConversationStatus();
+ }
+ assert.equal(await tryStart({enabled:false}),'not-available');
+ assert.equal(await tryStart({allowed:false}),'not-available');
+ assert.equal(await tryStart({loggedIn:false}),'login-required');
+ assert.equal(await tryStart({origin:'https://example.invalid'}),'not-permitted');
+ assert.equal(await tryStart(),'ready');
+});
