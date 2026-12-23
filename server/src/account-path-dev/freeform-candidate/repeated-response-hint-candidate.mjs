@@ -2,6 +2,11 @@
 // Dates and episode IDs must come from existing verified experiences, not
 // from the current model reply, labels supplied by the browser, or save dates.
 const day=/^\d{4}-\d{2}-\d{2}$/;
+function validDay(value){
+ if(typeof value!=='string'||!day.test(value))return false;
+ const date=new Date(value+'T00:00:00.000Z');
+ return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value;
+}
 const uncertainty=/如果|假如|设想|也许会|可能会|只是引用|不是我的|没有怀疑|不再怀疑|换个话题/u;
 const deniesSelfBlame=/(?:(?<!是)不是|并非|没觉得|不觉得|不认为)(?:是)?(?:我|自己)[^。！？]{0,12}(?:说错|表达.{0,5}问题|说得不对)/u;
 const noResponse=/(?:没(?:有)?回(?:复|应|消息)|没人接|没有人接|没(?:接|搭)话|迟迟没(?:有)?回)/u;
@@ -26,19 +31,19 @@ const daypart=event=>{
  return detected.filter(Boolean).length===1?detected.indexOf(true):null;
 };
 function precedes(a,b){
- if(!day.test(a.eventDay??'')||a.eventDay>b.eventDay)return false;
+ if(!validDay(a.eventDay)||a.eventDay>b.eventDay)return false;
  if(a.eventDay<b.eventDay)return true;
  const one=daypart(a.event),two=daypart(b.event);
  return one!==null&&two!==null&&one<two;
 }
 export function suggestRepeatedResponse({owner,consent,current,stored=[],replyId}={}){
  if(typeof owner!=='string'||!owner||consent!==true||typeof replyId!=='string'||!replyId||
-    !Array.isArray(stored)||current?.owner!==owner||!current.episodeId||!day.test(current.eventDay??'')||
+    !Array.isArray(stored)||current?.owner!==owner||typeof current.episodeId!=='string'||!current.episodeId.trim()||!validDay(current.eventDay)||
     current.unlinked===true)return null;
  const recent=cue(current);
  if(!recent)return null;
  const corroborated=stored.slice(0,25).some(row=>row?.owner===owner&&row.saved===true&&row.unlinked===false&&
-    typeof row.episodeId==='string'&&row.episodeId&&row.episodeId!==current.episodeId&&
+    typeof row.episodeId==='string'&&row.episodeId.trim()&&row.episodeId!==current.episodeId&&
     cue(row)!==null&&cue(row)!==recent&&precedes(row,current));
  return corroborated?{anchor:replyId}:null;
 }
