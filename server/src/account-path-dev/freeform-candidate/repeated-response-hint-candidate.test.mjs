@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {suggestRepeatedResponse} from './repeated-response-hint-candidate.mjs';
+
+const previous={owner:'fixture-owner',episodeId:'meeting-01',eventDay:'2026-11-13',event:'昨天开会时我最后一句没人接',reaction:'我先怀疑是不是自己说错了',saved:true,unlinked:false};
+const current={owner:'fixture-owner',episodeId:'friend-02',eventDay:'2026-11-16',event:'朋友迟迟没回复我的消息',reaction:'我第一反应是想是不是我说错了',unlinked:false};
+const input=(rest={})=>({owner:'fixture-owner',consent:true,current,stored:[previous],replyId:'only-this-reply',...rest});
+test('grounded repeated-response hint is attached only to this reply',()=>{
+ assert.deepEqual(suggestRepeatedResponse(input()),{anchor:'only-this-reply'});
+});
+test('no hint for the same episode, uncertain dates, or a different reaction',()=>{
+ for(const changed of [
+  {episodeId:previous.episodeId},
+  {eventDay:undefined},
+  {eventDay:previous.eventDay},
+  {reaction:'我先出去走了走，还是有些焦虑'},
+  {reaction:'我没有怀疑是不是自己说错了'},
+  {reaction:'如果下次我先怀疑是不是自己说错了'},
+ ])assert.equal(suggestRepeatedResponse(input({current:{...current,...changed}})),null);
+});
+test('requires the same owner, a saved linked example, and consent',()=>{
+ for(const changed of [{owner:'different-fixture'},{unlinked:true},{saved:false}])
+  assert.equal(suggestRepeatedResponse(input({stored:[{...previous,...changed}]})),null);
+ assert.equal(suggestRepeatedResponse(input({consent:false})),null);
+});
