@@ -8,9 +8,18 @@ type PreviewWrite='saved'|'check-saved'|'not-current';
 type PreviewStatus='unsaved'|'saving'|PreviewWrite;
 type Message={requestId:string;text:string;reply:string;relatedHint?:true;pathPreview?:PathPreview};
 type ComposerState={draft:string;messages:Message[];status:string};
+type ChatOpenResult='ready'|'login-required'|'not-permitted'|'not-available'|'not-current'|'try-again'|'cancelled';
+const openingNotices: Partial<Record<ChatOpenResult,string>>={
+  'login-required':'请先登录 DEV 测试账号，再回来重试。',
+  'not-permitted':'这个账号暂不能使用 DEV 自由聊天。',
+  'not-available':'DEV 自由聊天暂未开放。',
+  'not-current':'这段对话已失效，可以重试开启。',
+  'try-again':'暂时没能开启对话，可以稍后重试。',
+};
 export type AccountFreeformSend=((input:{text:string;requestId:string;consent:boolean},signal:AbortSignal)=>
   Promise<{status:string;requestId?:string;reply?:string;pathStatus?:string;hint?:{anchor:string}|null;pathPreview?:PathPreview}>)
   & {startConversation?:(signal:AbortSignal)=>Promise<boolean>;
+    startConversationStatus?:(signal:AbortSignal)=>Promise<ChatOpenResult>;
     acknowledgeShown?:(requestId:string,signal:AbortSignal)=>Promise<boolean>;
     acknowledgePreview?:(previewId:string,signal:AbortSignal)=>Promise<boolean>;
     confirmPreview?:(previewId:string,signal:AbortSignal)=>Promise<PreviewWrite>;
@@ -28,16 +37,18 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths}:{
   const composer=useMemo(()=>createAccountComposer({send,newId,update:setState}),[send,newId]);
   useEffect(()=>()=>composer.dispose(),[composer]);
   const [startRetry,setStartRetry]=useState(0);
-  const [openingResult,setOpeningResult]=useState<{client:AccountFreeformSend;attempt:number;ok:boolean}|null>(null);
-  const opening=!send.startConversation?'ready':
-    openingResult?.client===send&&openingResult?.attempt===startRetry?(openingResult.ok?'ready':'failed'):'starting';
+  const [openingResult,setOpeningResult]=useState<{client:AccountFreeformSend;attempt:number;result:ChatOpenResult}|null>(null);
+  const opening=!send.startConversationStatus&&!send.startConversation?'ready':
+    openingResult?.client===send&&openingResult?.attempt===startRetry?openingResult.result:'starting';
   useEffect(()=>{
-    if(!send.startConversation)return;
+    if(!send.startConversationStatus&&!send.startConversation)return;
     const controller=new AbortController();
-    const finish=(ok:boolean)=>{
-      if(!controller.signal.aborted)setOpeningResult({client:send,attempt:startRetry,ok});
+    const finish=(result:ChatOpenResult)=>{
+      if(!controller.signal.aborted)setOpeningResult({client:send,attempt:startRetry,result});
     };
-    void send.startConversation(controller.signal).then(finish,()=>finish(false));
+    const started=send.startConversationStatus?.(controller.signal)??send.startConversation?.(controller.signal)
+      .then((ok):ChatOpenResult=>ok?'ready':'try-again');
+    void started?.then(finish,()=>finish('try-again'));
     return ()=>controller.abort();
   },[send,startRetry]);
   type Preference = {client:AccountFreeformSend;value:boolean|null;retry:boolean|null;pending:boolean};
@@ -134,8 +145,11 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths}:{
       {capture===null&&!syncing&&<Text className="text-xs text-stone-600">未确认整理设置。你仍可以聊天，这次不会保存路径。</Text>}
     </View>}
     {opening==='starting'&&<Text accessibilityLiveRegion="polite">正在开启对话…</Text>}
-    {opening==='failed'&&<Pressable testID="account-freeform-start-retry" accessibilityRole="button"
-      onPress={()=>setStartRetry(i=>i+1)}><Text>重试开启对话</Text></Pressable>}
+    {opening!=='starting'&&opening!=='ready'&&<View className="gap-1">
+      <Text accessibilityLiveRegion="polite">{openingNotices[opening]??'暂时没能开启对话。'}</Text>
+      <Pressable testID="account-freeform-start-retry" accessibilityRole="button"
+        onPress={()=>setStartRetry(i=>i+1)}><Text>重试开启对话</Text></Pressable>
+    </View>}
     {state.messages.map(item=><View key={item.requestId} className="gap-2">
       <Text testID="account-freeform-user">{item.text}</Text>
       <Text testID="account-freeform-reply">{item.reply}</Text>
