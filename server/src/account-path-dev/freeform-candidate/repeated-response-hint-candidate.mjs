@@ -14,6 +14,23 @@ function cue(row){
  const friend=/(朋友|闺蜜|同学)/u.test(row.event);
  return work===friend?null:work?'meeting':'friend';
 }
+// Distinct accounts or IDs alone do not establish distinct events. Two
+// events on one day can count only with separate, ordered literal time cues.
+const daypart=event=>{
+ const detected=[
+  /清晨|早上|上午/u.test(event),
+  /中午|午休/u.test(event),
+  /下午/u.test(event),
+  /晚饭后|晚上|下班后/u.test(event),
+ ];
+ return detected.filter(Boolean).length===1?detected.indexOf(true):null;
+};
+function precedes(a,b){
+ if(!day.test(a.eventDay??'')||a.eventDay>b.eventDay)return false;
+ if(a.eventDay<b.eventDay)return true;
+ const one=daypart(a.event),two=daypart(b.event);
+ return one!==null&&two!==null&&one<two;
+}
 export function suggestRepeatedResponse({owner,consent,current,stored=[],replyId}={}){
  if(typeof owner!=='string'||!owner||consent!==true||typeof replyId!=='string'||!replyId||
     !Array.isArray(stored)||current?.owner!==owner||!current.episodeId||!day.test(current.eventDay??'')||
@@ -22,6 +39,6 @@ export function suggestRepeatedResponse({owner,consent,current,stored=[],replyId
  if(!recent)return null;
  const corroborated=stored.slice(0,25).some(row=>row?.owner===owner&&row.saved===true&&row.unlinked===false&&
     typeof row.episodeId==='string'&&row.episodeId&&row.episodeId!==current.episodeId&&
-    day.test(row.eventDay??'')&&row.eventDay<current.eventDay&&cue(row)!==null&&cue(row)!==recent);
+    cue(row)!==null&&cue(row)!==recent&&precedes(row,current));
  return corroborated?{anchor:replyId}:null;
 }
