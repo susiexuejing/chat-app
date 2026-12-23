@@ -7,13 +7,14 @@ export function combinePendingView({enabled=false,owner,legacy,pending=[]}={}){
     !Array.isArray(legacy.records)||!Array.isArray(pending))return legacy;
  const taken=new Set(legacy.records.map(r=>r?.id)); const observations=[];
  for(const r of pending.slice(0,25)){
-   if(r?.owner!==owner||r.state!=='pending'||r.unlinked===true||
+   if(r?.owner!==owner||r.state!=='pending'||
      typeof r.id!=='string'||!r.id||taken.has(r.id)||!Number.isSafeInteger(r.revision)||r.revision<1||
      !valid(r.event,120)||!valid(r.reaction,68))continue;
    taken.add(r.id);
    observations.push(Object.freeze({id:r.id,state:'pending',
      summary:Object.freeze({event:r.event.trim(),response:r.reaction.trim(),followThrough:null}),
-     note:typeof r.note==='string'&&Array.from(r.note).length<=500?r.note:null,revision:r.revision}));
+     note:typeof r.note==='string'&&Array.from(r.note).length<=500?r.note:null,revision:r.revision,
+     ...(r.unlinked===true?{unlinked:true}:{})}));
  }
  // New clients show this group on existing path page; old readers of records
  // keep their exact legacy rows and do not mistake observations for a pattern.

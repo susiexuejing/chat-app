@@ -162,7 +162,7 @@ function AccountPathPanel({back, freeform, backLabel='返回我的'}: {back: () 
   async function save(which:'note'|'unlink') {
     const row=selected;
     if (saving||!row||typeof window==='undefined'||process.env.EXPO_PUBLIC_APP_ENV!=='DEV'
-      ||(which==='note'&&draft===null)||(which==='unlink'&&(row.unlinked||!askUnlink))) return;
+      ||(which==='note'&&(draft===null||(row.unlinked&&!('createdAt' in row))))||(which==='unlink'&&(row.unlinked||!askUnlink))) return;
     active.current?.abort();
     const request=new AbortController();
     active.current=request;
@@ -193,7 +193,7 @@ function AccountPathPanel({back, freeform, backLabel='返回我的'}: {back: () 
       {selected.summary.followThrough!==null&&<><Text className="font-semibold text-stone-900">后来我试了什么</Text><Text>{selected.summary.followThrough}</Text></>}
       {!!selected.note&&<><Text className="font-semibold text-stone-900">我的理解</Text><Text>{selected.note}</Text></>}
       {selected.unlinked&&<Text>已取消关联，记录仍保留。</Text>}
-      {draft===null?<Button testID="account-qa-edit" title="编辑我的理解" secondary disabled={saving||askUnlink} onPress={()=>setDraft(selected.note)} />:<>
+      {isPending(selected)&&selected.unlinked?null:draft===null?<Button testID="account-qa-edit" title="编辑我的理解" secondary disabled={saving||askUnlink} onPress={()=>setDraft(selected.note)} />:<>
         <Field testID="account-qa-note" label="我的理解" value={draft} onChange={value=>{if(!saving)setDraft(value);}} multiline maxLength={500} />
         <Button testID="account-qa-note-save" title="保存" disabled={saving} onPress={()=>void save('note')} />
         <Button title="取消编辑" secondary disabled={saving} onPress={()=>setDraft(null)} />

@@ -38,10 +38,11 @@ const pendingFrom=value=>{
   const out=[];
   for(const row of value) {
     if(!isPlain(row)||row.state!=='pending'||!isUuid(row.id)||
+       (row.unlinked!==undefined&&typeof row.unlinked!=='boolean')||
        !isPlain(row.summary)||!limit(row.summary.event,120)||!limit(row.summary.response,68)||
        row.summary.followThrough!==null||(row.note!==null&&!limit(row.note,500))||
        !Number.isInteger(row.revision)||row.revision<1||row.revision>=2147483647)return null;
-    out.push({id:row.id,state:'pending',note:row.note??'',revision:row.revision,unlinked:false,
+    out.push({id:row.id,state:'pending',note:row.note??'',revision:row.revision,unlinked:row.unlinked===true,
       summary:{event:row.summary.event,response:row.summary.response,followThrough:null}});
   }
   return out;

@@ -25,7 +25,7 @@ const reaction = '想先道个歉';
   const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
   page.setDefaultTimeout(15000);
   let capture=false, writes=0, lists=0, conversations=0, turned=0, offered=null;
-  let thread=null, savedThread=null, event=firstEvent, note=null, revision=1;
+  let thread=null, savedThread=null, event=firstEvent, note=null, revision=1, unlinked=false;
   const failures=[], browserErrors=[];
   page.on('pageerror',error=>browserErrors.push(error.message));
   page.on('requestfailed',req=>browserErrors.push(new URL(req.url()).pathname+': '+req.failure()?.errorText));
@@ -38,11 +38,14 @@ const reaction = '想先道个歉';
     if(url.pathname===base&&method==='GET'){
      lists++;
      return send({status:'signed-in',records:[],pendingRecords:writes?[{
-      id:record,state:'pending',note,revision,summary:{event,response:reaction,followThrough:null}
+      id:record,state:'pending',note,revision,...(unlinked?{unlinked:true}:{}),summary:{event,response:reaction,followThrough:null}
      }]:[]});
     }
     if(url.pathname===base+'/note'&&data?.id===record&&data.revision===revision){
      note=data.note;revision++;return send({status:'updated',revision});
+    }
+    if(url.pathname===base+'/unlink'&&data?.id===record&&data.revision===revision&&!unlinked){
+     unlinked=true;revision++;return send({status:'unlinked',revision});
     }
     if(url.pathname===base+'/preference'){
      if(method==='POST')capture=data.captureEnabled;
@@ -129,7 +132,30 @@ const reaction = '想先道个歉';
   assert.equal(event,correctedEvent);
   assert.equal(note,userNote);
   assert.deepEqual({writes,lists,conversations,turned,failures},{writes:1,lists:1,conversations:1,turned:3,failures:[]});
-  console.log('EF399_FREEFORM_BROWSER_PASS local fixture; capture off, explicit save, readback and return to original chat');
+  const openOwnPaths=async()=>{
+   await page.getByTestId('nav-me').click();
+   await page.getByTestId('mode-open').click();
+  };
+  await openOwnPaths();
+  await page.getByTestId('account-qa-pending-open').click();
+  await page.getByTestId('account-qa-path-entry').getByText(correctedEvent,{exact:true}).click();
+  await page.getByTestId('account-qa-record-'+record).getByText(userNote,{exact:true}).waitFor();
+  await page.getByTestId('account-qa-unlink').click();
+  await page.getByTestId('account-qa-unlink-confirm').click();
+  await page.getByText('已取消关联，原记录仍保留。',{exact:true}).waitFor();
+  await page.reload();
+  await openOwnPaths();
+  await page.getByTestId('account-qa-unlinked-entry').click();
+  const after=page.getByTestId('account-qa-record-'+record);
+  await after.getByText(correctedEvent,{exact:true}).waitFor();
+  await after.getByText(userNote,{exact:true}).waitFor();
+  assert.equal(await after.getByTestId('account-qa-edit').count(),0);
+  await page.getByTestId('account-qa-path-back').click();
+  assert.equal(await page.getByTestId('account-qa-pending-open').count(),0);
+  assert.equal(await page.getByTestId('account-qa-mode-open').count(),0);
+  assert.equal(lists,3);
+  assert.deepEqual(failures,[]);
+  console.log('EF399_FREEFORM_BROWSER_PASS local fixture; capture off, explicit save, correction and retained unlinked path');
  } finally {
   await browser?.close();
   server.closeAllConnections();

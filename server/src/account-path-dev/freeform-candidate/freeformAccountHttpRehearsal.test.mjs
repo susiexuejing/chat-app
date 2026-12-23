@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {pendingPathsPg} from './pending-pg.mjs';
+import {combinePendingView} from './pending-view.mjs';
+import pathClient from '../../../../client/features/account-path-dev/accountPathRehearsalClient.js';
 import accountClient from '../../../../client/features/account-freeform-candidate/accountFreeformClient.js';
 import {composeVisibleFreeformAccount} from './composeVisibleFreeformAccount.mjs';
 import {createDevPathTransport} from './overlay/pathTransport.mjs';
@@ -102,4 +105,34 @@ test('preview receipt can retry without resending chat or writing a path',async(
  assert.equal(await send.confirmPreview(previewId),'saved');
  assert.equal(await send.confirmPreview(previewId),'not-current');
  assert.deepEqual(operations,['start','chat','preview-shown','preview-shown','accept-preview']);
+});
+
+test('unlinked owned path is readable without becoming a correction anchor',async()=>{
+ const owner=id(21),record=id(22),origin=id(23),note='下次先道歉。';
+ const proof={browserDigest:'a'.repeat(64),sessionDigest:'b'.repeat(64)};
+ const db=pendingPathsPg({async query(sql,args){
+  assert.equal(args[0],proof.browserDigest);
+  assert.equal(args[1],proof.sessionDigest);
+  if(args.length===3){
+   assert.equal(args[2],origin);
+   assert.match(sql,/o\.unlinked_at IS NULL/);
+   return {rows:[]};
+  }
+  assert.match(sql,/WHERE account_id=s\.account_id ORDER BY unlinked_at IS NOT NULL/);
+  return {rows:[{owner,id:record,event:'弄裂了借来的碟子',reaction:'想先道歉',note,revision:3,unlinked:true}]};
+ }});
+ const loaded=await db.list(proof);
+ assert.equal(loaded.status,'signed-in');
+ const raw=combinePendingView({enabled:true,owner,legacy:{status:'signed-in',records:[]},pending:loaded.pending});
+ const read=pathClient.createAccountPathRehearsalClient({enabled:true,environment:'DEV',origin:'https://dev.douhaoyu.cn',
+  request:async(path,o)=>{
+   assert.equal(path,base);assert.equal(o.method,'GET');
+   return {ok:true,json:async()=>raw};
+  }});
+ const decoded=await read.list();
+ assert.equal(decoded.pendingRecords[0].id,record);
+ assert.equal(decoded.pendingRecords[0].note,note);
+ assert.equal(decoded.pendingRecords[0].unlinked,true);
+ assert.deepEqual(decoded.records,[]);
+ assert.equal(await db.anchor(proof,origin),null);
 });
