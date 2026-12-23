@@ -15,6 +15,9 @@ test('no hint for the same episode, uncertain dates, or a different reaction',()
   {eventDay:previous.eventDay},
   {reaction:'我先出去走了走，还是有些焦虑'},
   {reaction:'我没有怀疑是不是自己说错了'},
+  {reaction:'我先想，不是我说错了，她可能忙着呢'},
+  {reaction:'我先想，不觉得我说错了'},
+  {reaction:'我只是在想要不要问问，没有责怪自己'} ,
   {reaction:'如果下次我先怀疑是不是自己说错了'},
  ])assert.equal(suggestRepeatedResponse(input({current:{...current,...changed}})),null);
 });
