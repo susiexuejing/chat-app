@@ -196,7 +196,8 @@ test('a clear recent event cannot cause a path offer when the user only wants to
  const event='今天路上淋雨了。',reaction='我先把湿外套拿去晾。';
  const user=text=>({...scope,source:'user',id:id(81),text});
  assert.ok(selectLatestGroundedExperience({scope,current:user(event+reaction)}));
- for(const boundary of ['我就想聊聊。','先别急着帮我记。','我不想分析。','别替我记下。']){
+ assert.ok(selectLatestGroundedExperience({scope,current:user(event+reaction+'朋友说「别把这段记下来」，那是她的想法。')}));
+ for(const boundary of ['我就想聊聊。','先别急着帮我记。','我不想分析。','别替我记下。','这个不要放到我的路径里。','别把这段记下来。']){
   assert.equal(selectLatestGroundedExperience({scope,current:user(event+reaction+boundary)}),null);
   assert.equal(selectLatestGroundedExperience({scope,current:user(reaction),
    previous:{...user(event+boundary),id:id(82),shown:true}}),null);
