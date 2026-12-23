@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createStandingFactCorrectionHook} from './standing-fact-correction-hook.mjs';
 import {pendingPathsPg} from './pending-pg.mjs';
 import {combinePendingView} from './pending-view.mjs';
 import pathClient from '../../../../client/features/account-path-dev/accountPathRehearsalClient.js';
@@ -135,4 +136,32 @@ test('unlinked owned path is readable without becoming a correction anchor',asyn
  assert.equal(decoded.pendingRecords[0].unlinked,true);
  assert.deepEqual(decoded.records,[]);
  assert.equal(await db.anchor(proof,origin),null);
+});
+
+test('casual factual correction keeps the original record, and a stale anchor cannot write',async()=>{
+ const owner=id(51),thread=id(52),source=id(53),record=id(54),reply=id(55);
+ const scope={owner,thread,session:'fixture-session',capture:true,active:true};
+ const shown={requestId:reply,owner,thread,visibility:'shown',verdict:'complete-visible',captureConfirmed:true};
+ let clock=1000,writes=0;
+ const hook=createStandingFactCorrectionHook({enabled:true,environment:'DEV',now:()=>clock,
+  resolveScope:async()=>scope,currentShown:async()=>reply,transaction:fn=>fn({}),
+  pathAdapter:()=>({
+   anchor:async(_proof,origin)=>{
+    assert.equal(origin,source);
+    return {id:record,account:owner,event:'弄裂了借来的杯子',revision:4,linked:true};
+   },
+   correct:async(_proof,origin,patch)=>{
+    writes++;
+    assert.equal(origin,source);
+    assert.deepEqual(patch,{kind:'update-original',id:record,expectedRevision:4,patch:{event:'弄裂了借来的碟子'}});
+    return {status:'updated',id:record};
+   }
+  })});
+ assert.equal(hook.remember(scope,source,{status:'saved',id:record}),true);
+ clock+=119999;
+ assert.equal((await hook.afterShown({},scope,{...shown,userText:'可能不是杯子，是碟子。'})).status,'not-current');
+ assert.equal((await hook.afterShown({},scope,{...shown,userText:'刚说错了，不是杯子，是碟子。'})).id,record);
+ clock++;
+ assert.equal((await hook.afterShown({},scope,{...shown,userText:'刚说错了，不是杯子，是碟子。'})).status,'not-current');
+ assert.equal(writes,1);
 });
