@@ -27,6 +27,7 @@ const reaction = '想先道个歉';
   let capture=false, writes=0, lists=0, conversations=0, turned=0, offered=null;
   let thread=null, savedThread=null, event=firstEvent, note=null, revision=1, unlinked=false;
   const failures=[], browserErrors=[];
+  const openingCodes=[401,403,404,503];
   page.on('pageerror',error=>browserErrors.push(error.message));
   page.on('requestfailed',req=>browserErrors.push(new URL(req.url()).pathname+': '+req.failure()?.errorText));
   await page.route('**/*',async route=>{
@@ -53,7 +54,11 @@ const reaction = '想先道个歉';
     }
     if(url.pathname===base+'/turn/shown'&&data?.conversation===thread)return send({status:'shown'});
     if(url.pathname===base+'/turn'){
-     if(data?.operation==='start'){thread=threadId(++conversations);return send({status:'ready',conversation:thread});}
+     if(data?.operation==='start'){
+      const nextCode=openingCodes.shift();
+      if(nextCode)return send({status:'fixture-block'},nextCode);
+      thread=threadId(++conversations);return send({status:'ready',conversation:thread});
+     }
      if(data?.operation==='preview-shown'&&data.previewId===preview&&data.replyId===offered)return send({status:'preview-shown'});
      if(data?.operation==='accept-preview'&&data.previewId===preview&&data.replyId===offered){writes++;savedThread=thread;return send({status:'saved'});}
      if(data?.conversation===thread&&data?.requestId&&data?.text){
@@ -94,6 +99,14 @@ const reaction = '想先道个歉';
   const input=page.getByTestId('account-freeform-input');
   const send=page.getByTestId('account-freeform-send');
   await input.fill('今天有点累，先聊聊，不用记。');
+  for(const notice of ['请先登录 DEV 测试账号，再回来重试。','这个账号暂不能使用 DEV 自由聊天。','DEV 自由聊天暂未开放。','暂时没能开启对话，可以稍后重试。']){
+   await page.getByText(notice,{exact:true}).waitFor();
+   assert.equal(await send.isDisabled(),true);
+   assert.equal(turned,0);
+   assert.equal(writes,0);
+   assert.equal(await input.inputValue(),'今天有点累，先聊聊，不用记。');
+   await page.getByTestId('account-freeform-start-retry').click();
+  }
   await send.click();
   await page.getByTestId('account-freeform-reply').getByText('我在',{exact:true}).waitFor();
   assert.equal(await page.getByTestId('account-path-preview').count(),0);
