@@ -3,7 +3,7 @@
 // from the current model reply, labels supplied by the browser, or save dates.
 const day=/^\d{4}-\d{2}-\d{2}$/;
 const uncertainty=/如果|假如|设想|也许会|可能会|只是引用|不是我的|没有怀疑|不再怀疑|换个话题/u;
-const deniesSelfBlame=/(?:不是|并非|没觉得|不觉得|不认为)(?:我|自己)[^。！？]{0,12}(?:说错|表达.{0,5}问题|说得不对)/u;
+const deniesSelfBlame=/(?:(?<!是)不是|并非|没觉得|不觉得|不认为)(?:是)?(?:我|自己)[^。！？]{0,12}(?:说错|表达.{0,5}问题|说得不对)/u;
 const noResponse=/(?:没(?:有)?回(?:复|应|消息)|没人接|没有人接|没(?:接|搭)话|迟迟没(?:有)?回)/u;
 const selfQuestion=/(?:我(?:当时|本来|先|就|第一反应|立刻)|第一反应)[^。！？]{0,18}(?:怀疑|想|觉得)[^。！？]{0,12}(?:我|自己)[^。！？]{0,10}(?:说错|表达.{0,5}问题|说得不对)/u;
 function cue(row){
