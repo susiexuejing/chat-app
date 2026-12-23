@@ -11,8 +11,8 @@ type ComposerState={draft:string;messages:Message[];status:string};
 type ChatOpenResult='ready'|'login-required'|'not-permitted'|'not-available'|'not-current'|'try-again'|'cancelled';
 const openingNotices: Partial<Record<ChatOpenResult,string>>={
   'login-required':'请先登录 DEV 测试账号，再回来重试。',
-  'not-permitted':'这个账号暂不能使用 DEV 自由聊天。',
-  'not-available':'DEV 自由聊天暂未开放。',
+  'not-permitted':'这次请求未获允许，暂时无法开启聊天。',
+  'not-available':'当前无法开启 DEV 自由聊天。',
   'not-current':'这段对话已失效，可以重试开启。',
   'try-again':'暂时没能开启对话，可以稍后重试。',
 };
