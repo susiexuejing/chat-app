@@ -99,7 +99,7 @@ const reaction = '想先道个歉';
   const input=page.getByTestId('account-freeform-input');
   const send=page.getByTestId('account-freeform-send');
   await input.fill('今天有点累，先聊聊，不用记。');
-  for(const notice of ['请先登录 DEV 测试账号，再回来重试。','这个账号暂不能使用 DEV 自由聊天。','DEV 自由聊天暂未开放。','暂时没能开启对话，可以稍后重试。']){
+  for(const notice of ['请先登录 DEV 测试账号，再回来重试。','这次请求未获允许，暂时无法开启聊天。','当前无法开启 DEV 自由聊天。','暂时没能开启对话，可以稍后重试。']){
    await page.getByText(notice,{exact:true}).waitFor();
    assert.equal(await send.isDisabled(),true);
    assert.equal(turned,0);
