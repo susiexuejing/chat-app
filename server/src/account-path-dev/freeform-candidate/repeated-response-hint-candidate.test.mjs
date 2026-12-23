@@ -26,3 +26,12 @@ test('requires the same owner, a saved linked example, and consent',()=>{
   assert.equal(suggestRepeatedResponse(input({stored:[{...previous,...changed}]})),null);
  assert.equal(suggestRepeatedResponse(input({consent:false})),null);
 });
+
+test('two independently grounded events can share an event day',()=>{
+ const morning={...previous,eventDay:current.eventDay,event:'早上开会时我最后一句没人接'};
+ const later={...current,event:'晚上朋友迟迟没回复我的消息'};
+ assert.deepEqual(suggestRepeatedResponse(input({stored:[morning],current:later})),{anchor:'only-this-reply'});
+ assert.equal(suggestRepeatedResponse(input({stored:[morning],current:{...later,event:current.event}})),null);
+ assert.equal(suggestRepeatedResponse(input({stored:[morning],current:{...later,episodeId:morning.episodeId}})),null);
+ assert.equal(suggestRepeatedResponse(input({stored:[morning],current:{...later,event:'早上朋友迟迟没回复我的消息'}})),null);
+});
