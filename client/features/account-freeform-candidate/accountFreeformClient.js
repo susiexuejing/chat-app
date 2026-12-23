@@ -15,8 +15,9 @@ const failure=new Map([[401,'login-required'],[403,'not-permitted'],[404,'not-av
 function createAccountFreeformClient({enabled=false,environment,origin,request,threadAware=false,previewsEnabled=false}={}) {
  const active=enabled===true&&environment==='DEV'&&origin===ORIGIN&&typeof request==='function';
  let conversation=null,generation=0,opening=false,activePreview=null,sendSequence=0;
- async function startConversation(signal) {
-   if(!active||threadAware!==true||signal?.aborted)return false;
+ async function startConversationStatus(signal) {
+   if(!active||threadAware!==true)return 'not-available';
+   if(signal?.aborted)return 'cancelled';
    const opened=conversation, openingRevision=++generation;
    opening=true;activePreview=null;
    try {
@@ -25,13 +26,15 @@ function createAccountFreeformClient({enabled=false,environment,origin,request,t
        body:JSON.stringify({operation:'start',previous:opened})});
      if(signal?.aborted||openingRevision!==generation||!res?.ok) {
        if(!signal?.aborted&&openingRevision===generation&&res?.status===409)conversation=null;
-       return false;
+       return signal?.aborted||openingRevision!==generation?'cancelled':failure.get(res?.status)??'try-again';
      }
      const data=await res.json();
-     if(signal?.aborted||openingRevision!==generation||data?.status!=='ready'||typeof data.conversation!=='string'||!UUID.test(data.conversation))return false;
-     conversation=data.conversation;return true;
-   }catch{return false;}finally{if(openingRevision===generation)opening=false;}
+     if(signal?.aborted||openingRevision!==generation)return 'cancelled';
+     if(data?.status!=='ready'||typeof data.conversation!=='string'||!UUID.test(data.conversation))return 'try-again';
+     conversation=data.conversation;return 'ready';
+   }catch{return signal?.aborted||openingRevision!==generation?'cancelled':'try-again';}finally{if(openingRevision===generation)opening=false;}
  }
+ const startConversation=async signal=>await startConversationStatus(signal)==='ready';
  const send=async function send({text,requestId,consent}={},signal) {
    if(!active)return {status:'not-available'};
    if(!clean(text,1200)||typeof requestId!=='string'||!UUID.test(requestId)||typeof consent!=='boolean')
@@ -111,7 +114,7 @@ function createAccountFreeformClient({enabled=false,environment,origin,request,t
        (!write||data.captureEnabled===captureEnabled)?data.captureEnabled:null;
    }catch{return null;}
  }
- return Object.assign(send,{...(threadAware===true?{startConversation}:{}),acknowledgeShown,
+ return Object.assign(send,{...(threadAware===true?{startConversation,startConversationStatus}:{}),acknowledgeShown,
    ...(previewsEnabled===true&&threadAware===true?{acknowledgePreview:async(id,signal)=>await previewOperation('preview-shown',id,signal)==='preview-shown',
      confirmPreview:(id,signal)=>previewOperation('accept-preview',id,signal),skipPreview}:{}),
    readCapturePreference:signal=>readOrChangePreference('GET',signal),
