@@ -1,6 +1,7 @@
 import type {ComposerInput,ComposerResult} from './accountComposer';
 export type AccountFreeformClient = ((input:ComposerInput,signal?:AbortSignal)=>Promise<ComposerResult>) & {
   startConversation?:(signal?:AbortSignal)=>Promise<boolean>;
+  startConversationStatus?:(signal?:AbortSignal)=>Promise<'ready'|'login-required'|'not-permitted'|'not-available'|'not-current'|'try-again'|'cancelled'>;
   readCapturePreference:(signal?:AbortSignal)=>Promise<boolean|null>;
   setCapturePreference:(captureEnabled:boolean,signal?:AbortSignal)=>Promise<boolean|null>;
   acknowledgeShown:(requestId:string,signal?:AbortSignal)=>Promise<boolean>;
