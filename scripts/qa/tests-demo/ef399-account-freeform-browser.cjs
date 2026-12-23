@@ -145,6 +145,19 @@ const reaction = '想先道个歉';
   assert.equal(event,correctedEvent);
   assert.equal(note,userNote);
   assert.deepEqual({writes,lists,conversations,turned,failures},{writes:1,lists:1,conversations:1,turned:3,failures:[]});
+  const afterCorrection=page.getByTestId('account-freeform-new-chat');
+  await afterCorrection.click();
+  await page.waitForFunction(()=>document.querySelectorAll('[data-testid="account-freeform-user"]').length===0);
+  await page.getByText('整理路径：已开启',{exact:true}).waitFor();
+  await page.getByTestId('account-freeform-input').fill('这是一段新的对话。');
+  await page.waitForFunction(()=>{
+   const b=document.querySelector('[data-testid="account-freeform-send"]');
+   return b&&b.getAttribute('aria-disabled')!=='true'&&!b.disabled;
+  });
+  assert.equal(conversations,2);
+  assert.equal(turned,3,'opening a new chat must not send a turn');
+  assert.equal(writes,1);
+  assert.equal(note,userNote);
   const openOwnPaths=async()=>{
    await page.getByTestId('nav-me').click();
    await page.getByTestId('mode-open').click();
