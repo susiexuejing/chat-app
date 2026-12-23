@@ -1,7 +1,7 @@
 // Candidate text selection for opt-in exact previews. All excerpts are literal
 // user spans. This intentionally abstains outside a conservative candidate shape;
 // it does not claim comprehensive Chinese parsing or PII anonymization.
-const stop=/(?:别|不要|不用|先不)(?:再)?(?:分析|整理|记)|只想(?:说说|吐槽)|换个话题/u;
+const stop=/(?:别|不要|不用|先不|不想)(?:(?:急着|再|帮我|给我|替我)\s*){0,2}(?:分析|整理|记录|记下|记)|(?:只想|就想)(?:聊聊|说说|吐槽)|换个话题/u;
 const hypothetical=/如果|假如|要是以后|万一|可能会|还没发生/u;
 const correction=/刚才(?:说错|记错)|我说错了|并不是|不是[^，。！？]+[，,]\s*是/u;
 const sensitive=/(?:手机号|身份证|验证码|我叫|他的全名|她叫|联系人|详细地址|密码)|[<>@\p{Cc}\p{Cf}]|https?:|[0-9]{5,}/iu;
