@@ -136,9 +136,9 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths}:{
     state.status==='login-required'?'请重新登录，草稿还在。':
     state.status==='complete-path-not-saved'?'回复已收到，这条路径没有保存。':
     state.status==='pending'?'正在回复…':'';
-  const canRestart=opening==='ready'&&!busy&&!previewRequest.current&&Boolean(send.startConversationStatus||send.startConversation);
+  const canRestart=opening==='ready'&&!busy&&localPreview?.status!=='saving'&&Boolean(send.startConversationStatus||send.startConversation);
   function restartChat(){
-    if(!canRestart)return;
+    if(!canRestart||previewRequest.current)return;
     composer.reset();
     setConfirmation(null);
     setPreviewState(null);
