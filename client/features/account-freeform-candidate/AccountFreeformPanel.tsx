@@ -136,7 +136,22 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths}:{
     state.status==='login-required'?'请重新登录，草稿还在。':
     state.status==='complete-path-not-saved'?'回复已收到，这条路径没有保存。':
     state.status==='pending'?'正在回复…':'';
+  const canRestart=opening==='ready'&&!busy&&localPreview?.status!=='saving'&&Boolean(send.startConversationStatus||send.startConversation);
+  function restartChat(){
+    if(!canRestart||previewRequest.current)return;
+    composer.reset();
+    setConfirmation(null);
+    setPreviewState(null);
+    setStartRetry(attempt=>attempt+1);
+  }
   return <View testID="account-freeform-panel" className="gap-3">
+    <View className="flex-row items-center justify-between">
+      <Text accessibilityRole="header" className="font-semibold text-stone-900">聊天</Text>
+      {canRestart&&(state.messages.length>0||state.draft.length>0)&&
+        <Pressable testID="account-freeform-new-chat" accessibilityRole="button" onPress={restartChat}>
+          <Text>新对话</Text>
+        </Pressable>}
+    </View>
     {send.setCapturePreference&&<View className="gap-1">
       <Pressable testID="account-freeform-capture" accessibilityRole="checkbox"
         accessibilityState={{checked:capture===true&&!syncing,disabled:syncing}} disabled={syncing} onPress={updateCapture}>
