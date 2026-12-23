@@ -35,3 +35,13 @@ test('two independently grounded events can share an event day',()=>{
  assert.equal(suggestRepeatedResponse(input({stored:[morning],current:{...later,episodeId:morning.episodeId}})),null);
  assert.equal(suggestRepeatedResponse(input({stored:[morning],current:{...later,event:'早上朋友迟迟没回复我的消息'}})),null);
 });
+
+test('rejects malformed event dates and episode identifiers without hiding valid leap days',()=>{
+ for(const changed of [
+  {eventDay:'2026-13-23'},{eventDay:'2026-02-29'},{eventDay:'2026-11-31'},
+  {eventDay:['2026-11-16']},{episodeId:42},{episodeId:'  '},
+ ])assert.equal(suggestRepeatedResponse(input({current:{...current,...changed}})),null);
+ for(const changed of [{eventDay:'2026-10-32'},{episodeId:' '}])
+  assert.equal(suggestRepeatedResponse(input({stored:[{...previous,...changed}]})),null);
+ assert.deepEqual(suggestRepeatedResponse(input({current:{...current,eventDay:'2028-03-01'},stored:[{...previous,eventDay:'2028-02-29'}]})),{anchor:'only-this-reply'});
+});
