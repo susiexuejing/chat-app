@@ -15,13 +15,13 @@ export function pendingPathsPg(db) {
   async list(proof) {
    const args=current(proof);
    if(!args)return {status:'login-required'};
-   const query=`SELECT s.account_id AS owner,p.id,p.event_text AS event,p.reaction_text AS reaction,p.note,p.revision
-    ${active} LEFT JOIN LATERAL (SELECT id,event_text,reaction_text,note,revision FROM ${T}
-      WHERE account_id=s.account_id AND unlinked_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 25) p ON true
-    WHERE ${valid}`;
+   const query=`SELECT s.account_id AS owner,p.id,p.event_text AS event,p.reaction_text AS reaction,p.note,p.revision,p.unlinked
+    ${active} LEFT JOIN LATERAL (SELECT id,event_text,reaction_text,note,revision,created_at,unlinked_at IS NOT NULL AS unlinked FROM ${T}
+      WHERE account_id=s.account_id ORDER BY unlinked_at IS NOT NULL,created_at DESC,id DESC LIMIT 25) p ON true
+    WHERE ${valid} ORDER BY p.unlinked,p.created_at DESC,p.id DESC`;
    const {rows}=await db.query(query,args);
    return !rows.length?{status:'login-required'}:{status:'signed-in',owner:rows[0].owner,
-     pending:rows.filter(r=>r.id).map(r=>({...r,state:'pending',unlinked:false}))};
+     pending:rows.filter(r=>r.id).map(r=>({...r,state:'pending',unlinked:r.unlinked===true}))};
   },
   async anchor(proof,origin) {
    const args=current(proof);
