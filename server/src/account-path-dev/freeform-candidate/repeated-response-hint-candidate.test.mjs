@@ -45,3 +45,14 @@ test('rejects malformed event dates and episode identifiers without hiding valid
   assert.equal(suggestRepeatedResponse(input({stored:[{...previous,...changed}]})),null);
  assert.deepEqual(suggestRepeatedResponse(input({current:{...current,eventDay:'2028-03-01'},stored:[{...previous,eventDay:'2028-02-29'}]})),{anchor:'only-this-reply'});
 });
+
+test('quoted or reported first-person reactions are not evidence about this user',()=>{
+ const quoted='她说：“我当时先怀疑是不是自己说错了。”';
+ const spoken='她说我当时先怀疑是不是自己说错了';
+ const genuine='我先想是不是我说错了，她还没回。';
+ for(const reaction of [quoted,spoken]){
+  assert.equal(suggestRepeatedResponse(input({current:{...current,reaction}})),null);
+  assert.equal(suggestRepeatedResponse(input({stored:[{...previous,reaction}]})),null);
+ }
+ assert.deepEqual(suggestRepeatedResponse(input({current:{...current,reaction:genuine}})),{anchor:'only-this-reply'});
+});
