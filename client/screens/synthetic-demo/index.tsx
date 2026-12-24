@@ -208,6 +208,7 @@ function AccountPathPanel({back, freeform, backLabel='返回我的'}: {back: () 
   </>;
   const linkedRows=rows.filter(row=>!row.unlinked&&!isPending(row));
   const pendingRows=rows.filter(row=>!row.unlinked&&isPending(row));
+  const unlinkedRows=rows.filter(row=>row.unlinked);
   const displayed=modeDetail==='pending'?pendingRows:linkedRows;
   const linkedTitle=freeform?'已关联的路径':'回应没有到来时，先怀疑自己的表达';
   const detailTitle=modeDetail==='pending'?'待观察':linkedTitle;
@@ -229,11 +230,14 @@ function AccountPathPanel({back, freeform, backLabel='返回我的'}: {back: () 
     {(status==='not-available'||status==='not-permitted')&&<Text>当前未开启账号路径演练，或此账号不在测试范围内。</Text>}
     {status==='try-again'&&<Text>暂时无法读取。没有用演示数据替代，你可以重试。</Text>}
     {status==='signed-in'&&<Card>
-      {linkedRows.length===0&&pendingRows.length===0&&<Text testID="account-qa-empty">还没有路径记录。</Text>}
+      {linkedRows.length===0&&pendingRows.length===0&&<Text testID="account-qa-empty">{
+        partial?'当前显示的记录里没有待观察或已关联的路径。':
+        unlinkedRows.length>0?'目前没有待观察或已关联的路径，取消关联的记录仍保留。':'还没有路径记录。'
+      }</Text>}
       {linkedRows.length>0&&<Button testID="account-qa-mode-open" title={linkedTitle} secondary onPress={()=>setModeDetail("pattern")} />}
       {pendingRows.length>0&&<Button testID="account-qa-pending-open" title={freeform&&!partial?`待观察（${pendingRows.length} 条）`:'待观察'} secondary onPress={()=>setModeDetail("pending")} />}
       {partial&&<Text className="text-sm text-stone-600">这里先显示最近的记录，其他记录仍保留。</Text>}
-      {rows.some(row=>row.unlinked)&&<><Text>已取消关联的记录</Text>{rows.filter(row=>row.unlinked).map(row=><Button key={row.id} testID="account-qa-unlinked-entry" title={row.summary.event} secondary onPress={()=>pick(row)} />)}</>}
+      {unlinkedRows.length>0&&<><Text>已取消关联的记录</Text>{unlinkedRows.map(row=><Button key={row.id} testID="account-qa-unlinked-entry" title={row.summary.event} secondary onPress={()=>pick(row)} />)}</>}
     </Card>}
   </>;
 }
