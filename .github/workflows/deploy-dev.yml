@@ -69,6 +69,8 @@ jobs:
         run: pnpm --dir client exec expo export --platform web --output-dir dist
 
       - name: Build dev backend
+        env:
+          EF400_STAGE_DEV_ACCOUNT_MODULE: '1'
         run: pnpm --dir server run build
 
       - name: Record deployed commit

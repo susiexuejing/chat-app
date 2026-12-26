@@ -5,8 +5,9 @@ import { isAbsolute } from 'node:path';
 // Ask the Linux kernel about the exact descriptor adopted by this process.
 const checkListener = `import socket,sys
 try:
-  with socket.socket(fileno=3) as s:
-    ok = (s.family == socket.AF_UNIX and
+  with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM, fileno=3) as s:
+    domain = s.getsockopt(socket.SOL_SOCKET, getattr(socket, 'SO_DOMAIN', 39))
+    ok = (domain == socket.AF_UNIX and
           s.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN) == 1 and
           s.getsockname() == sys.argv[1])
     sys.exit(0 if ok else 1)
