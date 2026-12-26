@@ -2,8 +2,19 @@ import type { Server } from 'node:net';
 import { guardedDispatch } from './ef399GuardedDispatch';
 import { loadDevFreeformRuntime } from './ef399DevRuntime';
 import { readyExistingBook } from './ef399RuntimeLedger';
+import { verifyInheritedUnixListener } from './ef399InheritedUnixListener';
 
 const privateSocket='/run/ef399-dev-owner/owner.sock';
+function isPrivateOwnerListener(server: Server, env: NodeJS.ProcessEnv): boolean {
+  if (!server.listening) return false;
+  const address = server.address();
+  if (address === privateSocket) return true;
+  if (address !== null || env.LISTEN_PID !== String(process.pid) || env.LISTEN_FDS !== '1') return false;
+  // Verify the handle actually adopted by Node. Neither a path string in the
+  // environment nor the existence of a filesystem socket proves its identity.
+  const fd = (server as Server & { _handle?: { fd?: number } })._handle?.fd;
+  return verifyInheritedUnixListener(fd, privateSocket);
+}
 const naturalId=(v:string|undefined)=>v&&/^[0-9]{1,9}$/.test(v)?Number(v):undefined;
 const chinaDay=(ms:number)=>new Date(ms+8*60*60_000).toISOString().slice(0,10);
 
@@ -14,7 +25,7 @@ export async function attachEf399OwnerRuntime(server:Server,{
  env=process.env, now=Date.now, dispatchProvider=fetch, ordinaryCredential,
 }:{env?:NodeJS.ProcessEnv;now?:()=>number;dispatchProvider?:typeof fetch;ordinaryCredential:string|undefined;}) {
  if(env.NODE_ENV!=='development'||env.EF399_DEV_OWNER_PRIVATE!=='1'||
-     !server.listening||server.address()!==privateSocket)return undefined;
+     !isPrivateOwnerListener(server,env))return undefined;
  const ownerUid=process.getuid?.(),accountUid=naturalId(env.EF399_DEV_PRIVATE_ACCOUNT_UID);
  const accountGid=naturalId(env.EF399_DEV_PRIVATE_ACCOUNT_GID),owner=env.EF399_DEV_FREEFORM_OWNER;
  const getConfig=(id:string)=>loadDevFreeformRuntime(id,ordinaryCredential,env,now,ownerUid,false);
