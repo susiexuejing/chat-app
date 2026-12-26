@@ -5,13 +5,12 @@ import LiveChatLayout from '../LiveChatLayout';
 
 const mockLiveProvider = jest.fn(({ children }: { children: React.ReactNode }) => React.createElement('LiveProvider', null, children));
 const mockDemoScreen = jest.fn((_props: {visualOnly?: boolean; productChat?: boolean}) => React.createElement('SyntheticDemo'));
-const mockPlatform: {OS: string} = {OS:'ios'};
 jest.mock('@/screens/chat/contexts/ChatContext', () => ({
   ChatProvider: (props: { children: React.ReactNode }) => mockLiveProvider(props),
 }));
 jest.mock('@/screens/synthetic-demo', () => ({ __esModule: true, default: (props: {visualOnly?: boolean; productChat?: boolean}) => mockDemoScreen(props) }));
 jest.mock('@/components/Screen', () => ({ Screen: ({ children }: any) => require('react').createElement('Screen', null, children) }));
-jest.mock('react-native', () => ({ Platform: mockPlatform, Text: ({ children }: any) => require('react').createElement('Text', null, children) }));
+jest.mock('react-native', () => ({ Platform: {OS:'ios'}, Text: ({ children }: any) => require('react').createElement('Text', null, children) }));
 jest.mock('expo-router', () => {
   const React = require('react');
   const Stack = ({ children, ...props }: any) => React.createElement('Stack', props, children);
@@ -19,6 +18,7 @@ jest.mock('expo-router', () => {
   return { Stack };
 });
 
+const mockPlatform = jest.requireMock('react-native').Platform as {OS:string};
 const originalEnvironment = process.env.EXPO_PUBLIC_APP_ENV;
 let tree: TestRenderer.ReactTestRenderer | undefined;
 let oldAct: unknown;
