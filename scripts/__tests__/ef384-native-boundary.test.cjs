@@ -18,7 +18,7 @@ test('root retains global Provider and sibling live/demo routes, with no root Ch
   assert.equal(fs.existsSync(path.join(root, 'client/app/chat.tsx')), false);
 });
 
-test('original / and /chat remain original chat routes under a shared live provider', () => {
+test('original route modules and shared provider stay intact except for the DEV web layout', () => {
   for (const route of ['index', 'chat']) {
     assert.match(read(`client/app/(live)/${route}.tsx`), /export\s*\{\s*default\s*\}\s*from\s*['"]@\/screens\/chat['"]/);
   }
@@ -27,7 +27,12 @@ test('original / and /chat remain original chat routes under a shared live provi
   assert.match(live, /<ChatProvider><Stack/);
   assert.match(live, /<Stack.Screen name="index"/);
   assert.match(live, /<Stack.Screen name="chat"/);
-  assert.doesNotMatch(live, /EXPO_PUBLIC_APP_ENV|SyntheticDemoScreen/);
+  // Keep the production/native guard narrow: require BOTH DEV and web,
+  // and return before mounting the legacy provider only in that case.
+  const devWebOverride = /if \(Platform\.OS === 'web' && process\.env\.EXPO_PUBLIC_APP_ENV === 'DEV'\) \{\s*return <SyntheticDemoScreen visualOnly productChat \/>;\s*\}/;
+  assert.match(live, devWebOverride);
+  assert.ok(live.search(devWebOverride) < live.indexOf('return <ChatProvider>'));
+  assert.doesNotMatch(live.replace(devWebOverride,''), /process\.env\.EXPO_PUBLIC_APP_ENV|<SyntheticDemoScreen/);
 });
 
 test('/demo is DEV-only and imports no live provider or chat fallback', () => {
