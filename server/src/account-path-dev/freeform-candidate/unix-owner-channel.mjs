@@ -21,10 +21,11 @@ async function socketPresent(ownerUid,accountGid){
 // connected-handle FD is feature-detected; unsupported runtimes fail closed.
 const checkPeerProgram=`import socket,struct,sys
 try:
- s=socket.socket(fileno=3)
+ s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM,fileno=3)
+ domain=s.getsockopt(socket.SOL_SOCKET,getattr(socket,'SO_DOMAIN',39))
  raw=s.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,struct.calcsize("3i"))
  peer=struct.unpack("3i",raw)[1]
- sys.exit(0 if s.family==socket.AF_UNIX and peer==int(sys.argv[1]) else 1)
+ sys.exit(0 if domain==socket.AF_UNIX and peer==int(sys.argv[1]) else 1)
 except (OSError,ValueError,AttributeError,struct.error):
  sys.exit(1)`;
 export async function checkConnectedUnixPeer(socket,uid){
