@@ -88,7 +88,7 @@ function createTemporaryStorage(): SyncStorage {
   return { getItem: key => values.get(key) ?? null, setItem: (key, value) => { values.set(key, value); } };
 }
 
-export default function SyntheticDemoScreen({ visualOnly = false }: { visualOnly?: boolean } = {}) {
+export default function SyntheticDemoScreen({ visualOnly = false, productChat = false }: { visualOnly?: boolean; productChat?: boolean } = {}) {
   const [temporary, setTemporary] = useState(false);
   const [temporaryStorage] = useState<SyncStorage>(createTemporaryStorage);
   // This URL selects a preview screen only. It does not authenticate or import data.
@@ -112,7 +112,7 @@ export default function SyntheticDemoScreen({ visualOnly = false }: { visualOnly
   }, []);
   // Changing the key destroys every old draft, request controller and repository handle.
   return <DemoWorkspace key={visualStorage ? 'visual' : temporary ? 'temporary' : 'browser'} temporary={Boolean(visualStorage) || temporary}
-    temporaryStorage={visualStorage ?? temporaryStorage} onChangeSpace={setTemporary} visual={Boolean(visualStorage)} devFreeformQa={devFreeformQa} pathRehearsal={pathRehearsal} consentRehearsal={consentRehearsal} liveResponseRehearsal={liveResponseRehearsal} accountPathRehearsal={accountPathRehearsal}
+    temporaryStorage={visualStorage ?? temporaryStorage} onChangeSpace={setTemporary} visual={Boolean(visualStorage)} productChat={productChat} devFreeformQa={devFreeformQa} pathRehearsal={pathRehearsal} consentRehearsal={consentRehearsal} liveResponseRehearsal={liveResponseRehearsal} accountPathRehearsal={accountPathRehearsal}
     openVisual={() => setVisualStorage(createTemporaryStorage())} closeVisual={visualOnly ? undefined : () => setVisualStorage(null)} />;
 }
 
@@ -239,8 +239,8 @@ function AccountPathPanel({back, freeform, backLabel='返回我的'}: {back: () 
 }
 
 /** DEV only. Local journey state stays separate from explicit real chat transport. */
-function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, openVisual, closeVisual, pathRehearsal, consentRehearsal, liveResponseRehearsal, accountPathRehearsal, devFreeformQa }: {
-  temporary: boolean; temporaryStorage: SyncStorage; onChangeSpace: (temporary: boolean) => void; visual: boolean; openVisual: () => void; closeVisual?: () => void; pathRehearsal: boolean; consentRehearsal: boolean; liveResponseRehearsal: boolean; accountPathRehearsal: boolean; devFreeformQa: boolean;
+function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, productChat, openVisual, closeVisual, pathRehearsal, consentRehearsal, liveResponseRehearsal, accountPathRehearsal, devFreeformQa }: {
+  temporary: boolean; temporaryStorage: SyncStorage; onChangeSpace: (temporary: boolean) => void; visual: boolean; productChat: boolean; openVisual: () => void; closeVisual?: () => void; pathRehearsal: boolean; consentRehearsal: boolean; liveResponseRehearsal: boolean; accountPathRehearsal: boolean; devFreeformQa: boolean;
 }) {
   const router = useRouter();
   const repository = useRef<DemoRepository | null>(null);
@@ -282,8 +282,9 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
     const id = previewNextId.current++;
     setPreview(current => ({ activeId: id, rows: [{ id, example: { kind, followups: [] } }, ...current.rows] }));
   }
-  const accountFreeformEnabled = accountPathRehearsal && Platform.OS === 'web'
-    && process.env.EXPO_PUBLIC_APP_ENV === 'DEV' && process.env.EXPO_PUBLIC_EF399_FREEFORM_QA === '1';
+  // The server still enforces a real account session, test window and budget.
+  const accountFreeformEnabled = Platform.OS === 'web' && process.env.EXPO_PUBLIC_APP_ENV === 'DEV'
+    && (productChat || (accountPathRehearsal && process.env.EXPO_PUBLIC_EF399_FREEFORM_QA === '1'));
   const accountFreeformClient = useMemo(() => createBrowserAccountFreeform({
     enabled: accountFreeformEnabled, environment: process.env.EXPO_PUBLIC_APP_ENV, threadAware:true,
     previewsEnabled: accountFreeformEnabled,
@@ -319,7 +320,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
       }
       const repo = temporary ? createDemoRepository(temporaryStorage, { allowPathExamples: true, allowPathRehearsal: pathRehearsal }) : createDemoRepository(window.localStorage);
       let next = repo.snapshot();
-      if (visual && !next.session) {
+      if (visual && !productChat && !next.session) {
         repo.login(repo.requestCode(DEMO_NUMBER));
         next = repo.snapshot();
         if (next.session && !pathRehearsal) repo.loadPathExamples(next.session, 'visual');
@@ -332,7 +333,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
       setSnapshot(null);
       setInitialError(errorText(error, '本地演示无法初始化。'));
     }
-  }, [invalidatePractice, temporary, temporaryStorage, visual, pathRehearsal]);
+  }, [invalidatePractice, temporary, temporaryStorage, visual, productChat, pathRehearsal]);
   useEffect(() => {
     let active = true;
     mounted.current = true;
@@ -737,7 +738,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
   function renderBody() {
     if (initialError) return <Card><Text className="text-red-800">{initialError}</Text><Text className="text-stone-600">请检查浏览器本地存储后重试。不会覆盖原数据或回退到真实服务。</Text><Button testID="demo-retry" title="重试加载演示" secondary onPress={() => { if (currentView()) initialize(); }} /></Card>;
     if (!snapshot) return <Text className="text-stone-700">正在准备本地演示…</Text>;
-    if (!signedIn) return <Card>
+    if (!signedIn && !productChat) return <Card>
       <Text className="text-2xl font-semibold text-stone-900">进入虚构演示账号</Text>
       <Text className="text-stone-600">临时测试空间只使用本页内存，不读取或写入原浏览器空间。刷新后临时内容消失；在本页退出或切换空间不会清空临时内容。不是独立账号或浏览器 profile；发送仍调用 DEV 服务，费用与服务端日志规则不变。仅使用虚构内容。</Text>
       <Button testID="switch-space" title={temporary ? '返回原浏览器空间' : '进入本页临时测试空间'} secondary onPress={() => {
@@ -763,8 +764,11 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
         <Button testID="login" title="登录演示账号" onPress={() => write(repo => repo.login(enteredCode), '已进入虚构演示账号。')} />
       </>}
     </Card>;
+    if (page === 'chat' && productChat && (!accountFreeformEnabled || typeof window.crypto?.randomUUID !== 'function')) {
+      return <Text accessibilityLiveRegion="polite">当前浏览器无法安全开启对话，消息未发送。</Text>;
+    }
     if (page === 'chat' && accountFreeformEnabled && typeof window.crypto?.randomUUID === 'function') return <>
-      <AccountFreeformPanel key={chatGeneration} send={accountFreeformClient} newId={newAccountTurnId}
+      <AccountFreeformPanel key={chatGeneration} foxLayout={productChat} send={accountFreeformClient} newId={newAccountTurnId}
         renderOwnPaths={close=><AccountPathPanel back={close} backLabel="返回聊天" freeform />} />
     </>;
     if (page === 'chat') return <DevConversation devFreeformQa={devFreeformQa} liveResponseRehearsal={liveResponseRehearsal} accountPathTurn={accountPathRehearsal ? async signal => {
@@ -833,7 +837,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
           write(repo => repo.logout(), temporary ? '已退出。已保存内容仍保留在本页临时空间，刷新后不保留。' : '已退出。已保存内容仍保留在原浏览器空间。');
         }} /></Card>
     </>;
-    if (page === 'patterns' && accountPathRehearsal) return <AccountPathPanel back={()=>navigate('me')} freeform={accountFreeformEnabled} />;
+    if (page === 'patterns' && (productChat || accountPathRehearsal)) return <AccountPathPanel back={()=>navigate('me')} freeform={accountFreeformEnabled} />;
     if (page === 'patterns') return <View testID="patterns-list" className="gap-4">
       {visual ? <><DemoTop id="patterns-back" title="我的模式" backLabel="返回我的" back={() => navigate('me')} /><Text className="text-sm text-stone-600">ⓘ 这些是待观察的线索，你可以随时修改。</Text></> : <>
       <Button testID="patterns-back" title="返回我的" secondary onPress={() => navigate('me')} />
@@ -934,7 +938,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, ope
         <Button testID="return-live-chat" title="返回原聊天与历史" secondary onPress={() => { if (currentView()) { navigate('chat'); router.replace('/'); } }} />
       </View>}
       {notice && <View accessibilityLiveRegion="polite" className={`rounded-xl p-4 ${notice.kind === 'error' ? 'bg-red-50' : 'bg-green-50'}`}><Text className={notice.kind === 'error' ? 'text-red-800' : 'text-green-800'}>{notice.text}</Text></View>}
-      {signedIn && page === 'chat' && !initialError ? renderBody() : <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: visual ? 16 : 20, gap: visual ? 14 : 16, maxWidth: 720, width: '100%', alignSelf: 'center', paddingBottom: 32 }}>
+      {(signedIn || productChat) && page === 'chat' && !initialError ? renderBody() : <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: visual ? 16 : 20, gap: visual ? 14 : 16, maxWidth: 720, width: '100%', alignSelf: 'center', paddingBottom: 32 }}>
         {renderBody()}
       </ScrollView>}
       {visual ? (page === 'chat' || page === 'me') && <DemoTabs current={page} change={navigate} /> : (!compactJourney || page === 'chat' || page === 'me') && <View className={compactJourney ? 'mx-auto w-full max-w-lg flex-row gap-4 border-t border-stone-200 bg-white px-5 py-1' : 'flex-row border-t border-stone-200 bg-white px-5 py-3 gap-4'}>
