@@ -81,6 +81,11 @@ jobs:
             sleep 1
           done
           node scripts/qa/tests-demo/ef399-browser-rehearsal.cjs
+      - name: Verify default DEV fox chat and legacy URL alias in isolated Chromium
+        if: matrix.base-path == ''
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/browserqa/node_modules/playwright
+        run: node scripts/qa/tests-demo/ef400-dev-entry-browser.cjs
       - name: Build isolated freeform chat with DEV flag enabled
         if: matrix.base-path == ''
         env:
