@@ -1,0 +1,22 @@
+name: DEV Inherited Sender Regression
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'server/src/ef399*'
+      - 'scripts/__tests__/ef400-inherited-owner-socket.test.mjs'
+      - '.github/workflows/ef400-dev-owner-preflight.yml'
+permissions:
+  contents: read
+jobs:
+  listener:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --experimental-strip-types --test scripts/__tests__/ef400-inherited-owner-socket.test.mjs
