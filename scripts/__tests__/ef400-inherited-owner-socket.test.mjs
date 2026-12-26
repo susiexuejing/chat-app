@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
@@ -31,4 +32,15 @@ test('Linux inherited descriptor must be the exact listening Unix socket', {skip
   const result = spawnSync('/usr/bin/python3',['-I','-c',makeSocket,process.execPath,child,helper],
     {encoding:'utf8',timeout:10000});
   assert.equal(result.status,0,result.stderr||result.error?.message);
+});
+
+test('both Python probes work without inferring a socket family on Python 3.6', () => {
+  const listener = readFileSync(new URL(helper), 'utf8');
+  const peer = readFileSync(new URL('../../server/src/account-path-dev/freeform-candidate/unix-owner-channel.mjs', import.meta.url), 'utf8');
+  for (const source of [listener, peer]) {
+    assert.match(source, /socket\.socket\(socket\.AF_UNIX,\s*socket\.SOCK_STREAM,\s*fileno=3\)/);
+    assert.match(source, /getsockopt\(socket\.SOL_SOCKET,\s*getattr\(socket,\s*['"]SO_DOMAIN['"],\s*39\)\)/);
+    assert.doesNotMatch(source, /socket\.socket\(fileno=3\)/);
+  }
+  assert.match(peer, /SO_PEERCRED/);
 });
