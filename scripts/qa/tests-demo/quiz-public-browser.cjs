@@ -59,7 +59,7 @@ async function main() {
     const handleRoute = async route => {
       const req = route.request(), url = new URL(req.url());
       const reply = (status, json) => route.fulfill({ status, json });
-      if (url.origin === origin && url.pathname === '/demo' && url.search === '?preview=chat' && req.method() === 'GET' && req.resourceType() === 'document') {
+      if (url.origin === origin && url.pathname === '/' && url.search === '' && req.method() === 'GET' && req.resourceType() === 'document') {
         return route.fulfill({ status: 200, contentType: 'text/html', body: '<main>Chat return target (fixture only)</main>' });
       }
       if (url.origin !== origin || !url.pathname.startsWith(prefix)) {
@@ -367,7 +367,7 @@ async function main() {
     await chatPage.getByTestId('chat-entry-login').waitFor();
     phase = 'chat-entry-cancel';
     await chatPage.getByRole('button',{name:'返回聊天',exact:true}).click();
-    await chatPage.waitForURL(origin+'/demo?preview=chat');
+    await chatPage.waitForURL(origin+'/');
     assert.deepEqual(requests,[]);
     phase = 'chat-entry-reopen';
     await chatPage.goto(chatLogin);
@@ -385,7 +385,7 @@ async function main() {
     phase = 'chat-entry-verify';
     await chatField('verify').click({timeout:6000});
     phase = 'chat-entry-landing';
-    await chatPage.waitForURL(origin+'/demo?preview=chat',{timeout:8000});
+    await chatPage.waitForURL(origin+'/',{timeout:8000});
     assert.deepEqual(requests,['POST challenge','POST verify']);
     assert.equal(reports.size,reportCount);
     await chatCtx.close();

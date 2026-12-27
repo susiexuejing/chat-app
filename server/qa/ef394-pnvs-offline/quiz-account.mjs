@@ -147,6 +147,15 @@ export function createOfflineQuizAccount({ sessionKey, accountKey, score, sessio
         return row.id == null ? {status: 'submission-conflict'} : {status:'saved', report:report(row)};
       } catch { return unavailable; }
     },
+    async sessionStatus(req) {
+      const args = credentials(req);
+      if (!args) return anonymous;
+      try {
+        const {rows} = await db.query(`SELECT EXISTS (SELECT 1 FROM ${NS}.session WHERE ${ACTIVE}) AS active`, args);
+        if (rows?.length !== 1 || typeof rows[0]?.active !== 'boolean') return unavailable;
+        return rows[0].active ? {status:'signed-in'} : anonymous;
+      } catch { return unavailable; }
+    },
     async read(req) {
       const args = credentials(req);
       if (!args) return anonymous;
