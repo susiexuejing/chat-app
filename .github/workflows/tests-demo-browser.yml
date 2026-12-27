@@ -38,7 +38,7 @@ jobs:
         env:
           npm_config_registry: https://registry.npmjs.org
       - name: Check static server contracts
-        run: node --test scripts/qa/tests-demo/serve-build.test.cjs
+        run: node --test scripts/qa/tests-demo/serve-build.test.cjs scripts/qa/tests-demo/ef400-product-session.test.cjs
       - name: Build isolated frontend only
         env:
           EXPO_PUBLIC_TESTS_DEMO: '1'

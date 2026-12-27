@@ -3,6 +3,7 @@ import {Modal,Pressable,ScrollView,Text,TextInput,View} from 'react-native';
 import {DevVisualFox,DevVisualIcon} from '@/features/dev-journey/DevConversation';
 import {createAccountComposer} from './accountComposer';
 import {PendingExperienceCard} from './PendingExperienceCard';
+import type {ProductSession} from './productSession';
 
 type PathPreview={previewId:string;replyId:string;conversation:string;event:string;reaction:string;status:'unsaved'};
 type PreviewWrite='saved'|'check-saved'|'not-current';
@@ -29,8 +30,9 @@ export type AccountFreeformSend=((input:{text:string;requestId:string;consent:bo
     setCapturePreference?:(captureEnabled:boolean,signal:AbortSignal)=>Promise<boolean|null>;
   };
 const empty:ComposerState={draft:'',messages:[],status:'idle'};
-export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false}:{
+export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,onOpenLogin,productSession,onRetrySession}:{
   send:AccountFreeformSend;newId:()=>string;foxLayout?:boolean;renderOwnPaths?:(close:()=>void)=>React.ReactNode;
+  onOpenLogin?:()=>void;productSession?:ProductSession;onRetrySession?:()=>void;
 }) {
   const [state,setState]=useState<ComposerState>(empty);
   const [pathsOpen,setPathsOpen]=useState(false);
@@ -41,10 +43,11 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false}
   useEffect(()=>()=>composer.dispose(),[composer]);
   const [startRetry,setStartRetry]=useState(0);
   const [openingResult,setOpeningResult]=useState<{client:AccountFreeformSend;attempt:number;result:ChatOpenResult}|null>(null);
-  const opening=!send.startConversationStatus&&!send.startConversation?'ready':
+  const allowStart=productSession===undefined||productSession==='signed-in';
+  const opening=productSession==='signed-out'?'login-required':productSession==='checking'?'starting':productSession==='unavailable'?'not-available':!send.startConversationStatus&&!send.startConversation?'ready':
     openingResult?.client===send&&openingResult?.attempt===startRetry?openingResult.result:'starting';
   useEffect(()=>{
-    if(!send.startConversationStatus&&!send.startConversation)return;
+    if(!allowStart||(!send.startConversationStatus&&!send.startConversation))return;
     const controller=new AbortController();
     const finish=(result:ChatOpenResult)=>{
       if(!controller.signal.aborted)setOpeningResult({client:send,attempt:startRetry,result});
@@ -53,7 +56,8 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false}
       .then((ok):ChatOpenResult=>ok?'ready':'try-again');
     void started?.then(finish,()=>finish('try-again'));
     return ()=>controller.abort();
-  },[send,startRetry]);
+  },[send,startRetry,allowStart]);
+  const showCapture = !foxLayout || opening==='ready';
   type Preference = {client:AccountFreeformSend;value:boolean|null;retry:boolean|null;pending:boolean};
   const [preference,setPreference]=useState<Preference|null>(null);
   const verified=preference?.client===send?preference:null;
@@ -62,7 +66,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false}
   const retryCapture=verified?.retry??null;
   const preferenceRequest=useRef<AbortController|null>(null);
   useEffect(()=>{
-    if(!send.readCapturePreference)return;
+    if(!showCapture||!send.readCapturePreference)return;
     const controller=new AbortController();
     preferenceRequest.current=controller;
     const finish=(value:boolean|null)=>{
@@ -72,7 +76,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false}
     };
     void send.readCapturePreference(controller.signal).then(finish,()=>finish(null));
     return ()=>{preferenceRequest.current?.abort();preferenceRequest.current=null;};
-  },[send]);
+  },[send,showCapture]);
   function updateCapture() {
     if(preferenceRequest.current||!send.setCapturePreference)return;
     const wanted=retryCapture??(capture!==true);
@@ -155,18 +159,22 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false}
           <Text>新对话</Text>
         </Pressable>}
     </View>
-    {send.setCapturePreference&&<View className="gap-1">
+    {showCapture&&send.setCapturePreference&&<View className="gap-1">
       <Pressable testID="account-freeform-capture" accessibilityRole="checkbox"
         accessibilityState={{checked:capture===true&&!syncing,disabled:syncing}} disabled={syncing} onPress={updateCapture}>
         <Text>{syncing?'正在核对整理设置…':retryCapture===false?'重试关闭整理路径':retryCapture===true?'重试开启整理路径':capture===true?'整理路径：已开启':'允许整理路径（可选）'}</Text>
       </Pressable>
-      {capture===null&&!syncing&&<Text className="text-xs text-stone-600">未确认整理设置。你仍可以聊天，这次不会保存路径。</Text>}
+      {capture===null&&!syncing&&<Text className="text-xs text-stone-600">未确认整理设置，这次不会保存路径。</Text>}
     </View>}
-    {opening==='starting'&&<Text accessibilityLiveRegion="polite">正在开启对话…</Text>}
+    {opening==='starting'&&<Text accessibilityLiveRegion="polite">{productSession==='checking'?'正在确认登录状态…':'正在开启对话…'}</Text>}
     {opening!=='starting'&&opening!=='ready'&&<View className="gap-1">
-      <Text accessibilityLiveRegion="polite">{openingNotices[opening]??'暂时没能开启对话。'}</Text>
-      <Pressable testID="account-freeform-start-retry" accessibilityRole="button"
-        onPress={()=>setStartRetry(i=>i+1)}><Text>重试开启对话</Text></Pressable>
+      <Text accessibilityLiveRegion="polite">{foxLayout&&opening==='not-available'?'聊天暂时不可用，消息未发送。':openingNotices[opening]??'暂时没能开启对话。'}</Text>
+      {opening==='login-required'&&onOpenLogin
+        ? <Pressable testID="account-freeform-open-login" accessibilityRole="link" onPress={onOpenLogin}>
+          <Text>登录 / 注册</Text>
+        </Pressable>
+        : <Pressable testID="account-freeform-start-retry" accessibilityRole="button"
+          onPress={productSession==='unavailable'?onRetrySession:()=>setStartRetry(i=>i+1)}><Text>{productSession==='unavailable'?'重试确认登录状态':'重试开启对话'}</Text></Pressable>}
     </View>}
     {foxLayout&&state.messages.length===0&&opening==='ready'&&<Text className="py-7 text-center text-stone-600">这是一个新对话。想说什么，都可以从这里开始。</Text>}
     {state.messages.map(item=><View key={item.requestId} className="gap-2">
