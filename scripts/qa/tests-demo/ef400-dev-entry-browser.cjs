@@ -18,11 +18,13 @@ const turns = [
   let browser;
   try {
     browser = await chromium.launch();
-    for (const [entry, signedIn] of [['/', true], ['/chat', false]]) {
+    for (const [entry, signedIn, available] of [['/', true, true], ['/chat', false, false], ['/', true, false]]) {
       const page = await browser.newPage({ viewport: {width:390,height:844}, serviceWorkers:'block' });
       page.setDefaultTimeout(15000);
       let started = 0;
       let count = 0;
+      let pathReads = 0;
+      let preferenceReads = 0;
       const shown = [];
       const errors = [];
       const thread = '20000000-0000-4000-8000-000000000001';
@@ -32,8 +34,16 @@ const turns = [
         const url = new URL(req.url());
         const reply = (json, status = 200) => route.fulfill({status,json});
         if (url.origin !== origin) return route.abort();
+        if (url.pathname === '/ceshi/api/auth/v1/session' && req.method()==='GET') {
+          return signedIn ? reply({status:'signed-in'}) : reply({status:'login-required'},401);
+        }
+        if (url.pathname === base && req.method()==='GET') {
+          pathReads++;
+          return available ? reply({status:'signed-in',records:[]}) : reply({status:'not-found'},404);
+        }
         if (url.pathname === base+'/preference' && req.method()==='GET') {
-          return signedIn ? reply({status:'ready',captureEnabled:false}) : reply({status:'login-required'},401);
+          preferenceReads++;
+          return available ? reply({status:'ready',captureEnabled:false}) : reply({status:'not-found'},404);
         }
         if (url.pathname === base+'/turn/shown' && req.method()==='POST') {
           const data = req.postDataJSON();
@@ -45,7 +55,7 @@ const turns = [
           const data = req.postDataJSON();
           if (data.operation==='start') {
             started++;
-            return signedIn ? reply({status:'ready',conversation:thread}) : reply({status:'login-required'},401);
+            return available ? reply({status:'ready',conversation:thread}) : reply({status:'not-found'},404);
           }
           const next = turns[count++];
           if (!signedIn || !next || data.conversation!==thread || data.text!==next[0] || data.consent!==false || shown.length!==count-1) {
@@ -78,6 +88,12 @@ const turns = [
         assert.equal(await send.isDisabled(), true);
         assert.equal(await input.inputValue(),'先留一句，不发送。');
         assert.equal(count,0);
+        await panel.getByTestId('account-freeform-open-login').waitFor();
+      } else if (!available) {
+        await panel.getByText('聊天暂时不可用，消息未发送。').waitFor();
+        await input.fill('先留一句，不发送。');
+        assert.equal(await send.isDisabled(),true);
+        assert.equal(count,0);
       } else {
         for (const [sent,received] of turns) {
           await input.fill(sent);
@@ -89,7 +105,28 @@ const turns = [
         assert.equal(count,2);
         assert.equal(shown.length,2);
       }
-      assert.equal(started,1);
+      if (!available) {
+        assert.equal(await panel.getByTestId('account-freeform-capture').count(),0);
+        assert.equal(preferenceReads,0, 'unavailable chat never probes optional capture settings');
+      }
+      assert.equal(started, signedIn ? 1 : 0);
+      await page.getByRole('button',{name:'我的',exact:true}).click();
+      if (signedIn) {
+        await page.getByTestId('product-account-info').getByText('逗号鱼朋友').waitFor();
+        assert.equal(await page.getByTestId('visual-open-existing-login').count(),0);
+      } else {
+        await page.getByTestId('visual-open-existing-login').waitFor();
+        assert.equal(await page.getByTestId('product-account-info').count(),0);
+      }
+      await page.getByRole('button',{name:'我的模式',exact:true}).click();
+      await page.getByTestId('account-qa-patterns-back').waitFor();
+      if (signedIn) {
+        await page.getByTestId('account-qa-load').waitFor();
+      } else {
+        assert.equal(await page.getByTestId('account-qa-load').count(),0);
+        assert.equal(pathReads,0, 'signed-out mode page never reads account paths');
+        assert.equal(await page.getByText('仅显示已授权 DEV 测试账号的记录，不会混入本地演示。').count(),0);
+      }
       assert.deepEqual(errors,[]);
       console.log(entry+': fox chat, no legacy or fictional history, '+count+' isolated replies');
       await page.close();
