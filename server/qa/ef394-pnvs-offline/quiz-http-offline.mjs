@@ -7,7 +7,7 @@ const routes = Object.freeze({
   devAccount: Object.freeze({base:prefix+'api/auth/v1/',bindName:'__Secure-ef_ceshi_real_bind',sessionName:'__Secure-ef_ceshi_real_session',sendAssent:true,cookieTtl:900}),
 });
 const abc = /^[0-9a-f]{64}$/;
-const verbs = new Map([['POST challenge','send'],['POST verify','verify'],['POST result','save'],['GET result','read'],['POST logout','logout'],['GET kindness-result','readKindness'],['POST kindness-result','saveKindness']]);
+const verbs = new Map([['POST challenge','send'],['POST verify','verify'],['POST result','save'],['GET result','read'],['GET session','sessionStatus'],['POST logout','logout'],['GET kindness-result','readKindness'],['POST kindness-result','saveKindness']]);
 const cookie = (n,v,maxAge) => `${n}=${v}; Max-Age=${maxAge}; Path=${prefix}; Secure; HttpOnly; SameSite=Strict`;
 const reply = (http,body,setCookies=[]) => ({http,headers:{
   'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff',
@@ -44,7 +44,7 @@ function createTransport({ service, enabled = false }, {base,bindName,sessionNam
   return async function dispatch(request, verifiedIngress = false) {
     const { method, path, headers = {}, rawBody = '' } = request;
     const operation = typeof path === 'string' && path.startsWith(base) ? verbs.get(`${method} ${path.slice(base.length)}`) : null;
-    if (enabled !== true || verifiedIngress !== true || !operation || ((operation==='readKindness'||operation==='saveKindness')&&!sendAssent) || headers.host !== 'dev.douhaoyu.cn') {
+    if (enabled !== true || verifiedIngress !== true || !operation || ((operation==='readKindness'||operation==='saveKindness'||operation==='sessionStatus')&&!sendAssent) || headers.host !== 'dev.douhaoyu.cn') {
       return reply(404,{status:'not-found'});
     }
     if ((headers.origin !== undefined && headers.origin !== origin) ||
@@ -62,7 +62,7 @@ function createTransport({ service, enabled = false }, {base,bindName,sessionNam
       if (!body || typeof body !== 'object' || Array.isArray(body)) return reply(400,{status:'invalid-request'});
     }
     if (operation === 'send' && sendAssent && body.consent !== true) return reply(400,{status:'consent-required'});
-    const fields = {send:sendAssent?['phone','requestId','consent']:['phone','requestId'],verify:['phone','code','challengeId','consent'],save:['submissionId','choices'],read:[],logout:[],readKindness:[],saveKindness:['submissionId','answers']}[operation];
+    const fields = {send:sendAssent?['phone','requestId','consent']:['phone','requestId'],verify:['phone','code','challengeId','consent'],save:['submissionId','choices'],read:[],sessionStatus:[],logout:[],readKindness:[],saveKindness:['submissionId','answers']}[operation];
     if (Object.keys(body).length !== fields.length || fields.some(k=>!Object.hasOwn(body,k))) return reply(400,{status:'invalid-request'});
     try {
       if (operation === 'send') {
@@ -85,6 +85,11 @@ function createTransport({ service, enabled = false }, {base,bindName,sessionNam
         r = await service.save({...creds,submissionId:body.submissionId,answers});
       } else if(operation==='saveKindness') r=await service.saveKindness({...creds,submissionId:body.submissionId,answers:body.answers});
       else r = await service[operation](creds);
+      if (operation==='sessionStatus') {
+        if (r?.status==='signed-in') return reply(200,{status:'signed-in'});
+        if (r?.status==='login-required') return reply(401,{status:'login-required'});
+        return reply(503,{status:'try-again'});
+      }
       if (r.status === 'login-required') return reply(401,r);
       if (r.status === 'try-again') return reply(503,r);
       if (r.status === 'submission-conflict') return reply(409,r);

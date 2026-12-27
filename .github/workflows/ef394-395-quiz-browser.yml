@@ -2,7 +2,7 @@ name: EF-394/395 Synthetic Quiz Browser Acceptance
 
 on:
   pull_request:
-    branches: [dev]
+    branches: [dev, qa/ef398-ceshi-chat-login-return]
     paths:
       - 'client/**'
       - 'server/qa/ef394-pnvs-offline/**'
@@ -106,7 +106,7 @@ jobs:
           }
           NODE
       - name: Check real account server composition with local doubles
-        run: node --test server/src/quiz-public/runtime.test.mjs
+        run: node --test server/src/quiz-public/runtime.test.mjs server/src/quiz-public/session-status.test.mjs
       - name: Check private Unix quiz ingress without DEV or SMS
         run: EF_QUIZ_REQUIRE_UNIX_SMOKE=1 node --test server/src/quiz-public/unix-http.test.mjs
       - name: Check pinned PNVS SDK with all requests intercepted
