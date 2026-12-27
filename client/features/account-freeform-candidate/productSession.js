@@ -1,4 +1,5 @@
 'use strict';
+/* global exports */
 const DEV_ORIGIN = 'https://dev.douhaoyu.cn';
 const SESSION_PATH = '/ceshi/api/auth/v1/session';
 
