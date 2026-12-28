@@ -40,7 +40,8 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
   const scroll=useRef<ScrollView>(null);
   const closePaths=()=>setPathsOpen(false);
   const [startRetry,setStartRetry]=useState(0);
-  const composer=useMemo(()=>createAccountComposer({send,newId,update:setState}),[send,newId,startRetry]);
+  const [conversationGeneration,setConversationGeneration]=useState(0);
+  const composer=useMemo(()=>createAccountComposer({send,newId,update:setState}),[send,newId,conversationGeneration]);
   const parked=useRef(new Map<typeof composer,string>());
   useEffect(()=>()=>{if(!parked.current.has(composer))composer.dispose();},[composer]);
   // Parked work belongs to this authenticated account/session only.
@@ -233,6 +234,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
     setCurrent(null);
     setChosen(id);
     setMenuOpen(false);
+    setConversationGeneration(generation=>generation+1);
     setStartRetry(attempt=>attempt+1);
   }
   const restartChat=()=>changeChat(null);

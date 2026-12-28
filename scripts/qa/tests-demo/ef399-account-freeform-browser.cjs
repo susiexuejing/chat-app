@@ -109,6 +109,7 @@ const reaction = '想先道个歉';
   }
   await send.click();
   await page.getByTestId('account-freeform-reply').getByText('我在',{exact:true}).waitFor();
+  assert.equal(turned,1,'opening retries must preserve the draft and send it once');
   assert.equal(await page.getByTestId('account-path-preview').count(),0);
   assert.equal(writes,0);
   await setting.click();

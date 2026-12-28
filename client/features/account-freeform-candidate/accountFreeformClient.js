@@ -10,7 +10,7 @@ const clean=(s,max)=>typeof s==='string'&&s.trim()&&Array.from(s).length<=max&&
     const code=char.charCodeAt(0);
     return code!==127 && (code>=32 || code===9 || code===10 || code===13);
   });
-const cursor=v=>typeof v==='string'&&/^[1-9][0-9]{0,18}$/.test(v);
+const cursor=v=>typeof v==='string'&&/^[1-9]\d{0,18}$/.test(v);
 const dateTime=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(v);
 const titleRow=r=>UUID.test(r?.conversation??'')&&clean(r?.title,80)&&dateTime(r.updatedAt);
 const listCursor=r=>UUID.test(r?.id??'')&&dateTime(r?.updatedAt);
