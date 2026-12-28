@@ -8,5 +8,5 @@ export function readVisibleBailianReply(body) {
       || message.tool_calls?.length || message.function_call
       || typeof raw!=='string' || !raw.trim() || Array.from(raw).length>900
       || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(raw)) return null;
-  return Object.freeze({verdict:'complete-visible',reply:raw.trim()});
+  return Object.freeze({verdict:'complete-visible',reply:raw});
 }

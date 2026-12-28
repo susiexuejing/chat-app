@@ -9,18 +9,21 @@ import {createAccountReplyAdapter} from './accountReplyAdapter.mjs';
 import {createDevAccountTurn} from './overlay/accountTurn.mjs';
 import {createStandingGenericPathService} from './standing-generic-path-service.mjs';
 import {pendingPathsPg} from './pending-pg.mjs';
+import {bindAccountHistoryBoundary} from './accountHistoryBoundary.mjs';
 
 const same=(a,b)=> Boolean(a&&b&&a.owner===b.owner&&a.thread===b.thread&&a.session===b.session);
 
 // DEV composition only. The existing app must supply the sole budget-owning
 // sender; there is intentionally no fallback sender, key, listener or ledger.
 export function composeGenericAccountConversation({
- enabled=false,environment,db,transaction,verifyStorage,sendWithSharedBudget,connectBudgetHandoff,onUsage=()=>{},now=Date.now,
+ enabled=false,environment,db,transaction,verifyStorage,sendWithSharedBudget,connectBudgetHandoff,history,onUsage=()=>{},now=Date.now,
 }={}){
  if(enabled!==true||environment!=='DEV'||typeof db?.query!=='function'||
     ![transaction,verifyStorage,onUsage,now].every(f=>typeof f==='function')||
     (typeof sendWithSharedBudget==='function')===(typeof connectBudgetHandoff==='function'))return undefined;
- const registry=createDevThreadRegistry({newId:randomUUID,now});
+ const inFlight=new Set();
+ const flightKey=(owner,thread)=>JSON.stringify([owner,thread]);
+ const registry=createDevThreadRegistry({newId:randomUUID,now,retainPreviousMs:history?30000:0});
  const admission=(target=db)=>resolveAdmittedAccount({enabled:true,environment,db:target});
  const resolveAccount=async (proof,target=db)=>{
    const admitted=await admission(target)(proof);
@@ -44,7 +47,8 @@ export function composeGenericAccountConversation({
    browserDigest:proof.browserDigest,sessionDigest:proof.sessionDigest,conversation,
  });
  let generic=null;
- const context=bindVisibleAccountContext({resolveScope:resolveRegistry,book:createAccountVisibleTurnBook({now}),previewHooks:{
+ const book=createAccountVisibleTurnBook({now});
+ const context=bindVisibleAccountContext({resolveScope:resolveRegistry,book,previewHooks:{
    async onCompleted(proof,scope,result,input,previous,signal){
      const live=await resolveThread(proof);
      return generic?.ready&&same(live,scope)&&!signal?.aborted?
@@ -66,9 +70,57 @@ export function composeGenericAccountConversation({
    reserve:async proof=>generic?.ready&&(await resolveRegistry(proof))?'admitted':'login-required',
    compare:async()=>null,store:{recordObservation:async()=>({status:'path-disabled'})},
  }));
- const accountConversation=createAccountConversationBoundary({enabled:true,registry,resolveAccount,
-   turn:(p,input,signal)=>turn(flatten(p.verified,p.conversation),input,signal),
+ const conversationTurn=createAccountConversationBoundary({enabled:true,registry,resolveAccount,
+   async turn(p,input,signal){
+     const proof=flatten(p.verified,p.conversation);
+     if(!history)return turn(proof,input,signal);
+     const original=await resolveRegistry(proof);
+     if(!original||signal?.aborted)return {status:'cancelled'};
+     const key=flightKey(original.owner,original.thread);
+     if(inFlight.has(key))return {status:'not-current'};
+     inFlight.add(key);
+     try{
+       const result=await turn(proof,input,signal);
+       if(result.status!=='complete')return result;
+       const scope=await resolveRegistry(proof);
+       if(!same(scope,original)||signal?.aborted)return {status:'cancelled'};
+       try{
+         const defaultTitle=registry.draftTitle(original,original.thread);
+         const stored=await history.append(original.owner,original.thread,{
+           requestId:result.requestId,userText:input.text,assistantText:result.reply,...(defaultTitle?{defaultTitle}:{}),
+         });
+         if(stored.status==='stored')return result;
+       }catch{/* no repeat provider call when storage fails */}
+       return {...result,historyStatus:'not-saved'};
+     }finally{inFlight.delete(key);}
+   },
    acknowledge:(p,id,signal)=>context.acknowledgeShown(flatten(p.verified,p.conversation),id,signal),
+ });
+ const accountConversation=bindAccountHistoryBoundary({delegate:conversationTurn,history,resolveAccount,
+   async renameDraft(verified,account,thread,title,signal){
+     if(signal?.aborted)return {status:'cancelled'};
+     const live=await resolveAccount(verified);
+     if(signal?.aborted)return {status:'cancelled'};
+     if(live?.owner!==account.owner||live?.session!==account.session)return {status:'login-required'};
+     if(inFlight.has(flightKey(live.owner,thread)))return {status:'not-current'};
+     const name=registry.renameDraft(live,thread,title);
+     return name?{status:'renamed',conversation:thread,title:name}:{status:'not-current'};
+   },
+   async resume(verified,account,thread,through,signal){
+     if(typeof history?.recent!=='function')return {status:'not-found'};
+     const prior=await history.recent(account.owner,thread);
+     if(signal?.aborted)return {status:'cancelled'};
+     if(prior.status!=='ready')return {status:prior.status};
+     if(prior.rows.at(-1)?.requestId!==through)return {status:'not-current'};
+     const live=await resolveAccount(verified);
+     if(signal?.aborted)return {status:'cancelled'};
+     if(live?.owner!==account.owner||live?.session!==account.session)return {status:'login-required'};
+     if(inFlight.has(flightKey(live.owner,thread)))return {status:'not-current'};
+     if(!registry.resume(live,thread))return {status:'try-again'};
+     const scope=registry.resolve(live,thread);
+     if(!scope||!book.restore(scope,prior.rows))return {status:'try-again'};
+     return {status:'ready',conversation:thread};
+   },
  });
  const bindGenericStanding=async({baseStore,bindStore,dispatchStanding,resolveExistingSession}={})=>{
    if(typeof resolveExistingSession!=='function')return {ready:false};

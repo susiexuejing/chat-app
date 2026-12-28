@@ -40,6 +40,7 @@ export async function attachEf399OwnerRuntime(server:Server,{
  try{
    const {bindStandingBudgetOwner}=await import('./account-path-dev/freeform-candidate/paired-owner-bindings.mjs');
    return bindStandingBudgetOwner({enabled:true,environment:'DEV',ownerUid,accountUid,accountGid,server,
-      verifyBudgetReadiness,getApprovedConfig:getConfig,guardedDispatch,dispatchProvider});
+      verifyBudgetReadiness,getApprovedConfig:getConfig,guardedDispatch,dispatchProvider,
+      onProviderTiming:receipt=>console.info(JSON.stringify(receipt))});
  }catch{return undefined;}
 }

@@ -25,7 +25,7 @@ const injection=`    if (standing && env.EF399_STANDING_GENERIC==='1' && typeof 
           };
           const candidate=await preparePairedStandingDispatcher({enabled:true,environment:'DEV',db,transaction,
             dispatchQuiz:dispatch,resolveExistingSession:raw=>resolvePathCredentials(readDevAccountCredentials(raw)??{}),now,
-            connectBudgetHandoff:owner.connectBudgetHandoff,verifyBudgetChannel:owner.verifyBudgetChannel});
+            connectBudgetHandoff:owner.connectBudgetHandoff,verifyBudgetChannel:owner.verifyBudgetChannel,historyEnabled:env.EF403_CHAT_HISTORY==='1'});
           if(candidate.ready===true)accountDispatch=candidate.dispatch;
         }
       } catch { /* Keep the current signed dispatcher and leave generic chat inactive. */ }

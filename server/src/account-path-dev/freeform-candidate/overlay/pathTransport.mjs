@@ -5,6 +5,7 @@ const HOST = 'dev.douhaoyu.cn';
 const ORIGIN = 'https://' + HOST;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const BASE = '/ceshi/api/auth/v1/chat-path';
+const historyOperations=Object.freeze({latest:[],list:['before'],read:['conversation','after'],rename:['conversation','title'],resume:['conversation','through']});
 const result = (http, body) => ({http,headers:{'Cache-Control':'no-store','Content-Type':'application/json; charset=utf-8'},body});
 const bad = () => result(400,{status:'invalid-request'});
 const unauth = () => result(401,{status:'login-required'});
@@ -55,7 +56,8 @@ export function createDevPathTransport({enabled=false, resolveExistingSession, a
         || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(headers['content-type'])) return bad();
       try { input=JSON.parse(rawBody); } catch {return bad();}
       const start=scoped&&freeform&&input?.operation==='start';
-      const keys=preference?['captureEnabled']:acknowledging?(scoped?['conversation','requestId']:['requestId']):start?['operation','previous']:freeform&&scoped?['conversation','requestId','text','consent']:(sending||freeform)?['requestId','text','consent']:unlinking?['id','revision']:['id','revision','note'];
+      const history=scoped&&freeform&&Object.hasOwn(historyOperations,input?.operation)?['operation',...historyOperations[input.operation]]:null;
+      const keys=history??(preference?['captureEnabled']:acknowledging?(scoped?['conversation','requestId']:['requestId']):start?['operation','previous']:freeform&&scoped?['conversation','requestId','text','consent']:(sending||freeform)?['requestId','text','consent']:unlinking?['id','revision']:['id','revision','note']);
       if (!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==keys.length
         || !keys.every(k=>Object.hasOwn(input,k))) return bad();
     } else if (rawBody!==undefined&&rawBody!=='') return bad();
@@ -81,9 +83,9 @@ export function createDevPathTransport({enabled=false, resolveExistingSession, a
       }
       if (scoped&&(freeform||acknowledging)) {
         const {operation,...data}=input;
-        const mode=acknowledging?'shown':operation==='start'?'start':'send';
+        const mode=acknowledging?'shown':operation==='start'||Object.hasOwn(historyOperations,operation)?operation:'send';
         const r=await accountConversation(auth,mode,data,signal);
-        if(['ready','shown','complete'].includes(r?.status))return result(200,r);
+        if(['ready','shown','complete','latest','history','transcript','renamed'].includes(r?.status))return result(200,r);
         if(r?.status==='login-required')return unauth();
         if(r?.status==='not-found')return hidden();
         if(r?.status==='invalid-request')return bad();

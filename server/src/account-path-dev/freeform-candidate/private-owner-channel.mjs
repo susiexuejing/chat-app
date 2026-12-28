@@ -52,7 +52,7 @@ const deadline=outer=>{
 // The deployment adapter must supply verifyAccountPeer without using frame
 // content. Closing a connection cancels its provider request.
 export function createBudgetOwnerChannel({
- enabled=false,environment,verifyAccountPeer,resolveApproval,guardedDispatch,dispatchProvider,verifyReady=async()=>false,
+ enabled=false,environment,verifyAccountPeer,resolveApproval,guardedDispatch,dispatchProvider,onProviderTiming,verifyReady=async()=>false,
 }={}){
  if(enabled!==true||environment!=='DEV'||
    ![verifyAccountPeer,resolveApproval,guardedDispatch,dispatchProvider,verifyReady].every(f=>typeof f==='function'))return undefined;
@@ -87,7 +87,7 @@ export function createBudgetOwnerChannel({
          const reply=await channel.get();
          return exact(reply,['op','n','pending'])&&reply.op==='proof'&&reply.n===n?reply.pending:null;
        },
-       resolveApproval,guardedDispatch,dispatchProvider});
+       resolveApproval,guardedDispatch,dispatchProvider,onProviderTiming});
     const response=await relay(handle,{requestId:request.requestId},signal);
     if(!signal.aborted)await channel.put({op:'result',response:response?.choices?response:unavailable()},maxResult);
    }catch{/* Closed channel does not retry provider or refund. */}

@@ -1,0 +1,118 @@
+'use strict';
+// Actual exported app; browser sees a fully intercepted DEV origin with fictional data.
+const assert=require('node:assert/strict');
+const {once}=require('node:events');
+const {createServer}=require('./serve-build.cjs');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE);
+const origin='https://dev.douhaoyu.cn';
+const base='/ceshi/api/auth/v1/chat-path';
+const old='10000000-0000-4000-8000-000000000001',fresh='10000000-0000-4000-8000-000000000002';
+const oldReq='20000000-0000-4000-8000-000000000001';
+const lateText='后来回家了。',lateReply='哦。';
+const oldText='昨晚下楼散了会儿步。',oldReply='回来啦。';
+(async()=>{
+ const server=createServer('client/dist-path-rehearsal');
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ let browser,completePending,storedLate=null,draftTitle=null,title='下班路上',started=0,errors=[],sends=[];
+ const heldReply=new Promise(resolve=>{completePending=resolve;});
+ const summary=()=>({conversation:old,title,updatedAt:'2026-12-28T01:12:00.000000Z'});
+ try{
+  browser=await chromium.launch();
+  const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
+  page.setDefaultTimeout(12000);
+  page.on('pageerror',err=>errors.push(err.message));
+  await page.route('**/*',async route=>{
+   const req=route.request(),url=new URL(req.url());
+   const reply=(json,status=200)=>route.fulfill({status,json});
+   if(url.origin!==origin)return route.abort();
+   if(url.pathname==='/ceshi/api/auth/v1/session')return reply({status:'signed-in'});
+   if(url.pathname===base+'/preference')return reply({status:'ready',captureEnabled:false});
+   if(url.pathname===base+'/turn/shown')return reply({status:'shown'});
+   if(url.pathname===base+'/turn'){
+    const data=req.postDataJSON();
+    switch(data.operation){
+     case 'latest': return reply({status:'latest',thread:summary()});
+     case 'list': return reply({status:'history',items:[summary()],next:null});
+     case 'read':
+      if(data.conversation!==old)break;
+      return reply({status:'transcript',conversation:old,title,items:data.after===null?
+        [{role:'user',requestId:oldReq,position:'2',content:oldText}]:
+        [{role:'assistant',requestId:oldReq,position:'3',content:oldReply},...(storedLate?[
+          {role:'user',requestId:storedLate,position:'4',content:lateText},
+          {role:'assistant',requestId:storedLate,position:'5',content:lateReply},
+        ]:[])],next:data.after===null?'2':null});
+     case 'resume':
+      if(data.conversation!==old||data.through!==(storedLate??oldReq))break;
+      return reply({status:'ready',conversation:old});
+     case 'rename':
+      if(data.conversation===fresh){
+        draftTitle=data.title;
+        return reply({status:'renamed',conversation:fresh,title:draftTitle});
+      }
+      if(data.conversation!==old)break;
+      title=data.title;return reply({status:'renamed',conversation:old,title});
+     case 'start': started+=1;draftTitle=null;return reply({status:'ready',conversation:fresh});
+     case undefined: sends.push(data);await heldReply;storedLate=data.requestId;return reply({status:'complete',requestId:data.requestId,reply:lateReply});
+    }
+    errors.push('unexpected history routing');return reply({status:'invalid-request'},400);
+   }
+   if(req.method()!=='GET'||url.pathname.startsWith('/api')||url.pathname.startsWith('/ceshi/')){
+    errors.push('unexpected request '+url.pathname);return route.abort();
+   }
+   const local=new URL('http://127.0.0.1:'+server.address().port);local.pathname=url.pathname;
+   const res=await fetch(local,{redirect:'error'});
+   return route.fulfill({status:res.status,contentType:res.headers.get('content-type')||'application/octet-stream',body:Buffer.from(await res.arrayBuffer())});
+  });
+  await page.goto(origin);
+  const panel=page.getByTestId('account-freeform-panel');
+  const heading=panel.getByTestId('account-freeform-title');
+  await heading.getByText(title).or(panel.getByText(title,{exact:true})).first().waitFor();
+  assert.deepEqual(await panel.getByTestId('account-freeform-user').allTextContents(),[oldText]);
+  assert.deepEqual(await panel.getByTestId('account-freeform-reply').allTextContents(),[oldReply]);
+  assert.equal(started,0);assert.equal(sends.length,0);
+  const menu=panel.getByTestId('dev-chat-history');
+  await menu.click();
+  await panel.getByRole('button',{name:'重命名 下班路上'}).click();
+  await panel.getByTestId('account-freeform-rename-input').fill('散步以后');
+  await panel.getByRole('button',{name:'保存',exact:true}).click();
+  await panel.getByRole('button',{name:'散步以后',exact:true}).waitFor();
+  assert.equal(await heading.textContent(),'散步以后');
+  await panel.getByRole('button',{name:'＋ 新对话',exact:true}).click();
+  await panel.getByText('新对话',{exact:true}).waitFor();
+  assert.equal(await panel.getByTestId('account-freeform-user').count(),0);
+  assert.equal(await panel.getByTestId('account-freeform-reply').count(),0);
+  assert.equal(sends.length,0);
+  await menu.click();
+  await panel.getByRole('button',{name:'命名当前新对话',exact:true}).click();
+  await panel.getByTestId('account-freeform-rename-input').fill('只是草稿');
+  await panel.getByRole('button',{name:'保存',exact:true}).click();
+  await panel.getByText('只是草稿',{exact:true}).waitFor();
+  assert.equal(draftTitle,'只是草稿');
+  assert.equal(await panel.getByRole('button',{name:'只是草稿',exact:true}).count(),0);
+  await panel.getByRole('button',{name:'散步以后',exact:true}).click();
+  await panel.getByTestId('account-freeform-reply').waitFor();
+  assert.equal(await heading.textContent(),'散步以后');
+  await page.reload();
+  await panel.getByTestId('account-freeform-reply').waitFor();
+  assert.equal(await heading.textContent(),'散步以后');
+  assert.equal(started,1);assert.deepEqual(errors,[]);
+  await panel.getByTestId('account-freeform-input').fill(lateText);
+  await panel.getByTestId('account-freeform-send').click();
+  await panel.getByText('正在回复…',{exact:true}).waitFor();
+  await menu.click();
+  await panel.getByRole('button',{name:'＋ 新对话',exact:true}).click();
+  await panel.getByText('新对话',{exact:true}).waitFor();
+  assert.equal(await panel.getByTestId('account-freeform-reply').count(),0);
+  await menu.click();
+  const original=panel.getByRole('button',{name:'散步以后',exact:true});
+  await original.waitFor();
+  assert.equal(await original.isDisabled(),true);
+  completePending();
+  await original.click();
+  await panel.getByTestId('account-freeform-reply').filter({hasText:lateReply}).waitFor();
+  assert.deepEqual(await panel.getByTestId('account-freeform-user').allTextContents(),[oldText,lateText]);
+  assert.equal(sends[0].conversation,old);
+  assert.deepEqual(errors,[]);
+  console.log('DEV root (local bundle): owner’s latest restored, rename/draft naming/empty exclusion, fresh start and late reply isolation, reopen and refresh preserve the original history');
+ }finally{completePending?.();await browser?.close();await new Promise(resolve=>server.close(resolve));}
+})().catch(err=>{console.error(err);process.exitCode=1;});

@@ -6,6 +6,8 @@ const { createServer } = require('./serve-build.cjs');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE);
 const origin = 'https://dev.douhaoyu.cn';
 const base = '/ceshi/api/auth/v1/chat-path';
+const ownerA = '逗号鱼 · F-A1B2C3D4';
+const ownerB = '逗号鱼 · F-BA987654';
 const turns = [
   ['刚从外面回来，走了好一会儿。', '回来啦。'],
   ['其实就走到便利店。先随便聊聊，不用记。', '好，就随便聊聊。'],
@@ -13,18 +15,27 @@ const turns = [
 
 (async () => {
   const server = createServer('client/dist-path-rehearsal');
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
+  const accountBuild = process.env.EF401_ACCOUNT_FIXTURE_BUILD;
+  const accountServer = accountBuild ? createServer(accountBuild, '/ceshi') : null;
+  const listen = async service => {
+    service.listen(0, '127.0.0.1');
+    await once(service, 'listening');
+  };
+  await listen(server);
+  if (accountServer) await listen(accountServer);
   let browser;
   try {
     browser = await chromium.launch();
-    for (const [entry, signedIn, available] of [['/', true, true], ['/chat', false, false], ['/', true, false]]) {
+    for (const [entry, initialSignedIn, chatAvailable] of [['/', true, true], ['/chat', false, false], ['/', true, false]]) {
       const page = await browser.newPage({ viewport: {width:390,height:844}, serviceWorkers:'block' });
       page.setDefaultTimeout(15000);
+      let signedIn = initialSignedIn;
+      let displayName = ownerA;
       let started = 0;
-      let count = 0;
-      let pathReads = 0;
       let preferenceReads = 0;
+      let pathReads = 0;
+      const loginHits = [];
+      let count = 0;
       const shown = [];
       const errors = [];
       const thread = '20000000-0000-4000-8000-000000000001';
@@ -34,16 +45,29 @@ const turns = [
         const url = new URL(req.url());
         const reply = (json, status = 200) => route.fulfill({status,json});
         if (url.origin !== origin) return route.abort();
-        if (url.pathname === '/ceshi/api/auth/v1/session' && req.method()==='GET') {
-          return signedIn ? reply({status:'signed-in'}) : reply({status:'login-required'},401);
+        if (url.pathname === '/ceshi/api/auth/v1/session' && req.method() === 'GET') {
+          return signedIn ? reply({status:'signed-in',displayName}) : reply({status:'login-required'},401);
+        }
+        if (url.pathname === '/ceshi/api/auth/v1/logout' && req.method() === 'POST') {
+          signedIn = false;
+          return reply({status:'signed-out'});
+        }
+        if (url.pathname === '/ceshi/login/' && req.method() === 'GET') {
+          loginHits.push(url.search);
+          if (!accountServer) return reply({stub:'existing login surface'});
+        }
+        if (accountServer && req.method() === 'GET' && url.pathname.startsWith('/ceshi/') && !url.pathname.startsWith('/ceshi/api/')) {
+          const asset = url.pathname === '/ceshi/login/' ? '/ceshi/' : url.pathname;
+          const resp = await fetch('http://127.0.0.1:'+accountServer.address().port+asset, {redirect:'error'});
+          return route.fulfill({status:resp.status,contentType:resp.headers.get('content-type') || 'application/octet-stream',body:Buffer.from(await resp.arrayBuffer())});
         }
         if (url.pathname === base && req.method()==='GET') {
           pathReads++;
-          return available ? reply({status:'signed-in',records:[]}) : reply({status:'not-found'},404);
+          return signedIn ? reply({status:'signed-in',records:[]}) : reply({status:'login-required'},401);
         }
         if (url.pathname === base+'/preference' && req.method()==='GET') {
           preferenceReads++;
-          return available ? reply({status:'ready',captureEnabled:false}) : reply({status:'not-found'},404);
+          return signedIn ? reply({status:'ready',captureEnabled:false}) : reply({status:'login-required'},401);
         }
         if (url.pathname === base+'/turn/shown' && req.method()==='POST') {
           const data = req.postDataJSON();
@@ -53,9 +77,12 @@ const turns = [
         }
         if (url.pathname === base+'/turn' && req.method()==='POST') {
           const data = req.postDataJSON();
+          if (data.operation==='latest') {
+            return signedIn ? reply({status:'latest',thread:null}) : reply({status:'login-required'},401);
+          }
           if (data.operation==='start') {
             started++;
-            return available ? reply({status:'ready',conversation:thread}) : reply({status:'not-found'},404);
+            return signedIn ? (chatAvailable ? reply({status:'ready',conversation:thread}) : reply({status:'not-found'},404)) : reply({status:'login-required'},401);
           }
           const next = turns[count++];
           if (!signedIn || !next || data.conversation!==thread || data.text!==next[0] || data.consent!==false || shown.length!==count-1) {
@@ -74,27 +101,57 @@ const turns = [
         return route.fulfill({status:resp.status,contentType:resp.headers.get('content-type') || 'application/octet-stream',body:Buffer.from(await resp.arrayBuffer())});
       });
       await page.goto(origin+entry);
+      await page.getByRole('heading',{name:'DOUHAOYUY'}).waitFor();
       const panel = page.getByTestId('account-freeform-panel');
-      await panel.getByRole('heading',{name:'EmotionFlow'}).waitFor();
-      await panel.getByRole('button',{name:'对话列表'}).waitFor();
       assert.equal(await page.getByText('DEV 体验流程（真实 API）').count(),0);
       assert.equal(await page.getByText('开完会，最后那句话没人接。',{exact:false}).count(),0);
       assert.equal(await panel.getByTestId('account-freeform-reply').count(),0);
       const input = panel.getByTestId('account-freeform-input');
       const send = panel.getByTestId('account-freeform-send');
       if (!signedIn) {
-        await panel.getByText('请先登录 DEV 测试账号，再回来重试。').waitFor();
-        await input.fill('先留一句，不发送。');
-        assert.equal(await send.isDisabled(), true);
-        assert.equal(await input.inputValue(),'先留一句，不发送。');
+        await page.getByRole('button',{name:'登录开始聊天'}).waitFor();
+        assert.equal(await input.count(), 0);
+        assert.equal(await page.getByTestId('dev-chat-history').count(), 0);
+        await page.getByTestId('nav-me').click();
+        await page.getByTestId('mode-open').click();
+        await page.getByText('先去登录／注册，然后才能看到你的模式。').waitFor();
+        await page.getByTestId('account-qa-patterns-back').click();
+        await page.getByTestId('visual-open-existing-login').click();
+        await page.waitForURL(origin+'/ceshi/login/?entry=me');
+        assert.deepEqual(loginHits,['?entry=me']);
+        if (accountServer) await page.getByRole('button',{name:'返回我的',exact:true}).click();
+        else await page.goto(origin+'/?view=me');
+        await page.getByRole('heading',{name:'我的',exact:true}).waitFor();
+        await page.getByTestId('nav-chat').click();
+        await page.getByTestId('product-login').click();
+        await page.waitForURL(origin+'/ceshi/login/?entry=chat');
+        assert.deepEqual(loginHits,['?entry=me','?entry=chat']);
+        if (accountServer) {
+          await page.getByRole('button',{name:'返回聊天',exact:true}).click();
+          await page.waitForURL(origin+'/');
+          await page.getByRole('button',{name:'登录开始聊天'}).waitFor();
+          assert.equal(await page.getByRole('heading',{name:'我的',exact:true}).count(),0);
+        }
         assert.equal(count,0);
-        await panel.getByTestId('account-freeform-open-login').waitFor();
-      } else if (!available) {
-        await panel.getByText('聊天暂时不可用，消息未发送。').waitFor();
-        await input.fill('先留一句，不发送。');
+        assert.equal(pathReads,0,'guest mode must not query own paths');
+      } else if (!chatAvailable) {
+        await page.getByRole('button',{name:'开始聊天',exact:true}).click();
+        await panel.getByText('聊天暂时不可用，消息未发送。',{exact:true}).waitFor();
+        await input.fill('只输入，不发送。');
         assert.equal(await send.isDisabled(),true);
+        assert.equal(await panel.getByTestId('account-freeform-capture').count(),0);
+        assert.equal(preferenceReads,0,'unavailable chat must not probe optional capture settings');
         assert.equal(count,0);
       } else {
+        await page.getByRole('button',{name:'开始聊天',exact:true}).waitFor();
+        assert.equal(await input.count(), 0);
+        assert.equal(started,0);
+        await page.getByTestId('nav-me').click();
+        await page.getByTestId('product-account-info').getByText(ownerA,{exact:true}).waitFor();
+        assert.equal(await page.getByTestId('visual-open-existing-login').count(),0);
+        await page.getByTestId('nav-chat').click();
+        await page.getByRole('button',{name:'开始聊天',exact:true}).click();
+        await panel.getByRole('button',{name:'对话列表'}).waitFor();
         for (const [sent,received] of turns) {
           await input.fill(sent);
           await send.click();
@@ -104,35 +161,31 @@ const turns = [
         await panel.getByText('正在确认上一条回复…').waitFor({state:'hidden'});
         assert.equal(count,2);
         assert.equal(shown.length,2);
-      }
-      if (!available) {
-        assert.equal(await panel.getByTestId('account-freeform-capture').count(),0);
-        assert.equal(preferenceReads,0, 'unavailable chat never probes optional capture settings');
-      }
-      assert.equal(started, signedIn ? 1 : 0);
-      await page.getByRole('button',{name:'我的',exact:true}).click();
-      if (signedIn) {
-        await page.getByTestId('product-account-info').getByText('逗号鱼朋友').waitFor();
-        assert.equal(await page.getByTestId('visual-open-existing-login').count(),0);
-      } else {
-        await page.getByTestId('visual-open-existing-login').waitFor();
+        await page.getByTestId('nav-me').click();
+        await page.getByTestId('product-logout').click();
+        await page.getByRole('button',{name:'登录开始聊天'}).waitFor();
+        assert.equal(await input.count(), 0);
+        assert.equal(await panel.count(),0);
+        await page.getByTestId('nav-me').click();
+        assert.equal(await page.getByText(ownerA,{exact:true}).count(),0);
         assert.equal(await page.getByTestId('product-account-info').count(),0);
+        // Same browser context, simulated later sign-in as a different account.
+        displayName = ownerB;
+        signedIn = true;
+        await page.reload();
+        await page.getByRole('button',{name:'开始聊天',exact:true}).waitFor();
+        await page.getByTestId('nav-me').click();
+        await page.getByTestId('product-account-info').getByText(ownerB,{exact:true}).waitFor();
+        assert.equal(await page.getByText(ownerA,{exact:true}).count(),0);
       }
-      await page.getByRole('button',{name:'我的模式',exact:true}).click();
-      await page.getByTestId('account-qa-patterns-back').waitFor();
-      if (signedIn) {
-        await page.getByTestId('account-qa-load').waitFor();
-      } else {
-        assert.equal(await page.getByTestId('account-qa-load').count(),0);
-        assert.equal(pathReads,0, 'signed-out mode page never reads account paths');
-        assert.equal(await page.getByText('仅显示已授权 DEV 测试账号的记录，不会混入本地演示。').count(),0);
-      }
+      assert.equal(started,initialSignedIn?1:0);
       assert.deepEqual(errors,[]);
-      console.log(entry+': fox chat, no legacy or fictional history, '+count+' isolated replies');
+      console.log(entry+': DOUHAOYUY entry state, no legacy or fictional history, '+count+' isolated replies');
       await page.close();
     }
   } finally {
     await browser?.close();
     await new Promise(resolve=>server.close(resolve));
+    if (accountServer) await new Promise(resolve=>accountServer.close(resolve));
   }
 })().catch(err=>{console.error(err);process.exitCode=1;});

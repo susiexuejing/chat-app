@@ -1,6 +1,7 @@
+import { ProductBrandMark, PRODUCT_BRAND } from '@/features/product-entry/ProductBrandMark';
+import { readProductSession, signOutProductSession, type ProductSession } from '@/features/product-entry/productSession';
 import { AccountFreeformPanel } from '@/features/account-freeform-candidate/AccountFreeformPanel';
-import { createBrowserAccountFreeform } from '@/features/account-freeform-candidate/accountFreeformClient';
-import { readProductSession, type ProductSession } from '@/features/account-freeform-candidate/productSession';
+import { type ChatHistorySummary, createBrowserAccountFreeform } from '@/features/account-freeform-candidate/accountFreeformClient';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Screen } from '@/components/Screen';
@@ -24,6 +25,8 @@ type Draft =
   | (Scope & { kind: 'record'; payload: RecordPayload; version: number; operationId: string; occurredChosen: boolean })
   | (Scope & { kind: 'path'; entry: PathEntry; explanation: string; feeling: string })
   | (Scope & { kind: 'unlink'; entry: PathEntry });
+type ProductLatestChat = { status: 'loading' | 'empty' | 'not-available' | 'retry' }
+  | { status: 'ready'; thread: ChatHistorySummary };
 type Notice = { kind: 'success' | 'error'; text: string } | null;
 const CHAT_STORAGE_RESET_NOTICE = '检测到本地演示数据或登录状态变化，当前对话已重置。此 Demo 请只保留一个聊天标签页；需要继续时，请重新输入并明确发送。重置不会自动改写已保存的模式和历史。';
 type ReadState<T> = { status: 'idle' | 'loading'; data: null } | { status: 'error'; data: null; error: string } | { status: 'ready'; data: T };
@@ -223,20 +226,19 @@ function AccountPathPanel({back, freeform, backLabel='返回我的', product=fal
   </View>;
   return <>
     <DemoTop id="account-qa-patterns-back" title="我的模式" backLabel={backLabel} back={back} />
-    {product&&status==='login-required'?null:<><Text className="text-sm text-stone-600">{product?'这里会显示你选择保存的路径。':'仅显示已授权 DEV 测试账号的记录，不会混入本地演示。'}</Text>
-    <Button testID="account-qa-load" title={product?'刷新路径':freeform?'重新读取路径':'读取测试账号路径'} secondary disabled={status==='loading'} onPress={()=>void load()} />
+    {!product && <Text className="text-sm text-stone-600">仅显示已授权 DEV 测试账号的记录，不会混入本地演示。</Text>}
+    <Button testID="account-qa-load" title={product?'重新读取模式':freeform?'重新读取路径':'读取测试账号路径'} secondary disabled={status==='loading'} onPress={()=>void load()} />
     {status==='loading'&&<Text>正在读取…</Text>}
     {status==='login-required'&&<Text>请先用现有的手机号登录入口登录 DEV 测试账号，再回来读取。</Text>}
-    {(status==='not-available'||status==='not-permitted')&&<Text>{product?'暂时无法查看路径。':'当前未开启账号路径演练，或此账号不在测试范围内。'}</Text>}
+    {(status==='not-available'||status==='not-permitted')&&<Text>{product?'暂时无法读取模式。':'当前未开启账号路径演练，或此账号不在测试范围内。'}</Text>}
     {status==='try-again'&&<Text>暂时无法读取。没有用演示数据替代，你可以重试。</Text>}
     {status==='signed-in'&&<Card>
-      {linkedRows.length===0&&pendingRows.length===0&&<Text testID="account-qa-empty">还没有路径记录。</Text>}
+      {linkedRows.length===0&&pendingRows.length===0&&<Text testID="account-qa-empty">{product?'你现在还没有产生任何模式哦，尝试去聊天，看看你的模式吧。':'还没有路径记录。'}</Text>}
       {linkedRows.length>0&&<Button testID="account-qa-mode-open" title={linkedTitle} secondary onPress={()=>setModeDetail("pattern")} />}
       {pendingRows.length>0&&<Button testID="account-qa-pending-open" title={freeform&&!partial?`待观察（${pendingRows.length} 条）`:'待观察'} secondary onPress={()=>setModeDetail("pending")} />}
       {partial&&<Text className="text-sm text-stone-600">这里先显示最近的记录，其他记录仍保留。</Text>}
       {rows.some(row=>row.unlinked)&&<><Text>已取消关联的记录</Text>{rows.filter(row=>row.unlinked).map(row=><Button key={row.id} testID="account-qa-unlinked-entry" title={row.summary.event} secondary onPress={()=>pick(row)} />)}</>}
     </Card>}
-  </>}
   </>;
 }
 
@@ -251,37 +253,109 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, pro
   const [viewToken, setViewToken] = useState(0);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [initialError, setInitialError] = useState('');
-  const [page, setPage] = useState<Page>('chat');
-  const [productSession,setProductSession] = useState<ProductSession>('checking');
-  const [sessionAttempt,setSessionAttempt] = useState(0);
-  const retryProductSession = useCallback(() => {
-    setProductSession('checking');
-    setSessionAttempt(value => value+1);
+  const [page, setPage] = useState<Page>(() => productChat && typeof window !== 'undefined' &&
+    window.location.pathname === '/' && window.location.search === '?view=me' ? 'me' : 'chat');
+  useEffect(() => {
+    if (productChat && typeof window !== 'undefined' && window.location.pathname === '/' &&
+        window.location.search === '?view=me') {
+      // One-shot presentation marker; never used for auth or private data.
+      window.history?.replaceState(window.history.state, '', '/');
+    }
+  }, [productChat]);
+  const [productAccount, setProductAccount] = useState<ProductSession>({ status: 'checking' });
+  const productSession = productAccount.status;
+  const [productStarted, setProductStarted] = useState(false);
+  const [productLatest, setProductLatest] = useState<ProductLatestChat>({ status: 'loading' });
+  const [latestAttempt, setLatestAttempt] = useState(0);
+  const latestRequest = useRef<AbortController | null>(null);
+  const clearProductLatest = useCallback(() => {
+    latestRequest.current?.abort();
+    setProductStarted(false);
+    setProductLatest({ status: 'loading' });
   }, []);
-  const openProductLogin = useCallback(() => {
-    if (typeof window !== 'undefined') window.location.assign('/ceshi/login/?entry=chat');
+  const retryProductLatest = useCallback(() => {
+    clearProductLatest();
+    setLatestAttempt(value => value + 1);
+  }, [clearProductLatest]);
+  const [sessionAttempt, setSessionAttempt] = useState(0);
+  const [logoutError, setLogoutError] = useState(false);
+  const logoutRequest = useRef<AbortController | null>(null);
+  const sessionRequest = useRef<AbortController | null>(null);
+  const refreshProductSession = useCallback(() => {
+    clearProductLatest();
+    setProductAccount({ status: 'checking' });
+    setSessionAttempt(value => value + 1);
+  }, [clearProductLatest]);
+  const onProductSessionExpired = useCallback(() => {
+    sessionRequest.current?.abort();
+    clearProductLatest();
+    setProductAccount({ status: 'signed-out' });
+  }, [clearProductLatest]);
+  const openProductLogin = useCallback((entry: 'chat' | 'me') => {
+    if (typeof window !== 'undefined') window.location.assign(entry === 'me' ? '/ceshi/login/?entry=me' : '/ceshi/login/?entry=chat');
   }, []);
   useEffect(() => {
-    if (!productChat || Platform.OS!=='web' || typeof window==='undefined') return;
-    let active: AbortController | null = null;
+    if (!productChat || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const conceal = () => {
+      sessionRequest.current?.abort();
+      clearProductLatest();
+      setProductAccount({ status: 'checking' });
+    };
     const check = () => {
-      active?.abort();
+      if (logoutRequest.current) return;
+      conceal();
       const controller = new AbortController();
-      active=controller;
-      void readProductSession(window, controller.signal).then(status => {
-        if (!controller.signal.aborted) setProductSession(status);
+      sessionRequest.current = controller;
+      const timeout = setTimeout(() => {
+        controller.abort();
+        setProductAccount({ status: 'unavailable' });
+      }, 8000);
+      controller.signal.addEventListener('abort', () => clearTimeout(timeout), { once: true });
+      void readProductSession(window, controller.signal).then(account => {
+        clearTimeout(timeout);
+        if (controller.signal.aborted) return;
+        if (account.status !== 'signed-in') setProductStarted(false);
+        setProductAccount(account);
       });
     };
-    const onVisibility = () => { if (!document.hidden) check(); };
+    const visibility = () => document.hidden ? conceal() : check();
+    const restored = (event: PageTransitionEvent) => { if (event.persisted) check(); };
     check();
-    window.addEventListener('focus',check);
-    document.addEventListener('visibilitychange',onVisibility);
+    window.addEventListener('pagehide', conceal);
+    window.addEventListener('pageshow', restored);
+    document.addEventListener('visibilitychange', visibility);
     return () => {
-      active?.abort();
-      window.removeEventListener('focus',check);
-      document.removeEventListener('visibilitychange',onVisibility);
+      sessionRequest.current?.abort();
+      window.removeEventListener('pagehide', conceal);
+      window.removeEventListener('pageshow', restored);
+      document.removeEventListener('visibilitychange', visibility);
     };
-  }, [productChat,page,sessionAttempt]);
+  }, [productChat, sessionAttempt, clearProductLatest]);
+  useEffect(() => () => logoutRequest.current?.abort(), []);
+  async function logoutProduct() {
+    if (logoutRequest.current || typeof window === 'undefined') return;
+    sessionRequest.current?.abort();
+    const controller = new AbortController();
+    logoutRequest.current = controller;
+    setShowVisualAccount(false);
+    setLogoutError(false);
+    clearProductLatest();
+    setProductAccount({ status: 'checking' });
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    const ok = await signOutProductSession(window, controller.signal);
+    clearTimeout(timeout);
+    // Do not present a successful logout until verified by the server.
+    if (logoutRequest.current !== controller) return;
+    logoutRequest.current = null;
+    if (ok) {
+      setPage('chat');
+      setProductAccount({ status: 'signed-out' });
+    } else {
+      setLogoutError(true);
+      refreshProductSession();
+    }
+  }
+
   const [selectedPatternId, setSelectedPatternId] = useState<string | null>(null);
   const [pathEntryId, setPathEntryId] = useState<string | null>(null);
   const [list, setList] = useState<ReadState<PatternState[]>>({ status: 'idle', data: null });
@@ -322,6 +396,39 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, pro
     previewsEnabled: accountFreeformEnabled,
     browser: typeof window === 'undefined' ? undefined : window,
   }), [accountFreeformEnabled]);
+  useEffect(() => {
+    if (!productChat || productSession !== 'signed-in') return;
+    const history = accountFreeformClient.history;
+    if (!history) {
+      setProductLatest({ status: 'not-available' });
+      return;
+    }
+    const controller = new AbortController();
+    latestRequest.current = controller;
+    const timeout = setTimeout(() => {
+      controller.abort();
+      setProductLatest({ status: 'retry' });
+    }, 8000);
+    const finish = (value: ProductLatestChat) => {
+      clearTimeout(timeout);
+      if (!controller.signal.aborted && latestRequest.current === controller) setProductLatest(value);
+    };
+    void history.latest(controller.signal).then(result => {
+      if (controller.signal.aborted || latestRequest.current !== controller) return;
+      if (result.status === 'login-required') {
+        onProductSessionExpired();
+      } else if (result.status === 'latest') {
+        finish(result.thread ? { status: 'ready', thread: result.thread } : { status: 'empty' });
+      } else {
+        finish({ status: result.status === 'not-available' ? 'not-available' : 'retry' });
+      }
+    }, () => finish({ status: 'retry' }));
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [productChat, productSession, latestAttempt, accountFreeformClient, onProductSessionExpired]);
+
   const newAccountTurnId = useCallback(() => window.crypto.randomUUID(), []);
   const [draft, setDraft] = useState<Draft | null>(null);
   const accountSession = useRef<object>({});
@@ -464,7 +571,6 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, pro
     repository.current?.cancelCode();
     changeDraft(null);
     invalidateView();
-    if (productChat && next!==page) setProductSession('checking');
     setPage(next);
     setPathEntryId(null);
     setSavedWorseRecord(null);
@@ -797,13 +903,40 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, pro
         <Button testID="login" title="登录演示账号" onPress={() => write(repo => repo.login(enteredCode), '已进入虚构演示账号。')} />
       </>}
     </Card>;
+    if (page === 'chat' && productChat && (productSession !== 'signed-in' || (!productStarted && productLatest.status !== 'ready'))) {
+      const guest = productSession === 'signed-out';
+      return <View className="flex-1 px-4" style={{ backgroundColor: soft.backgroundColor }}>
+        <View className="flex-row items-center justify-between py-3">
+          <Text accessibilityRole="header" className="font-bold" style={{ color: soft.color, fontSize: 22, fontFamily: 'Georgia' }}>{PRODUCT_BRAND}</Text>
+          <ProductBrandMark />
+        </View>
+        <View className="flex-1 items-center justify-center gap-5 px-2">
+          {productSession === 'checking' ? <Text accessibilityLiveRegion="polite">正在确认登录状态…</Text>
+            : productSession === 'unavailable' ? <>
+                <Text accessibilityLiveRegion="polite">暂时无法确认登录状态。</Text>
+                <Button title="重试" secondary onPress={refreshProductSession} />
+              </> : !guest && productLatest.status === 'loading' ? <Text accessibilityLiveRegion="polite">正在查找最近的聊天…</Text>
+              : !guest && (productLatest.status === 'retry' || productLatest.status === 'not-available') ? <>
+                <Text accessibilityLiveRegion="polite">暂时无法读取最近的聊天。</Text>
+                <Button testID="product-retry-history" title="重试读取聊天记录" secondary onPress={retryProductLatest} />
+                {productLatest.status === 'not-available' && <Button testID="product-continue-without-history" title="开始新对话"
+                  onPress={() => setProductStarted(true)} />}
+              </> : <>
+                <ProductBrandMark size={68} />
+                <Text className="text-center text-lg font-semibold" style={{ color: soft.color }}>你好，想从哪一句说起都可以。</Text>
+                <Button testID={guest ? "product-login" : "product-start-chat"} title={guest ? "登录开始聊天" : "开始聊天"}
+                  onPress={guest ? () => openProductLogin('chat') : () => setProductStarted(true)} />
+              </>}
+        </View>
+      </View>;
+    }
     if (page === 'chat' && productChat && (!accountFreeformEnabled || typeof window.crypto?.randomUUID !== 'function')) {
       return <Text accessibilityLiveRegion="polite">当前浏览器无法安全开启对话，消息未发送。</Text>;
     }
     if (page === 'chat' && accountFreeformEnabled && typeof window.crypto?.randomUUID === 'function') return <>
       <AccountFreeformPanel key={chatGeneration} foxLayout={productChat} send={accountFreeformClient} newId={newAccountTurnId}
-        productSession={productChat?productSession:undefined} onOpenLogin={productChat?openProductLogin:undefined}
-        onRetrySession={retryProductSession}
+        {...(productChat && productLatest.status === 'ready' ? { initialConversation: productLatest.thread.conversation } : {})}
+        onSessionExpired={productChat ? onProductSessionExpired : undefined}
         renderOwnPaths={close=><AccountPathPanel back={close} backLabel="返回聊天" freeform product={productChat} />} />
     </>;
     if (page === 'chat') return <DevConversation devFreeformQa={devFreeformQa} liveResponseRehearsal={liveResponseRehearsal} accountPathTurn={accountPathRehearsal ? async signal => {
@@ -831,20 +964,27 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, pro
       select: id => setPreview(current => ({ ...current, activeId: id })),
       add: addPreviewConversation,
     } : undefined} beforeSend={beforeChatSend} resetKey={chatGeneration} onConfirm={candidate} onDraftDiscard={discardChatDraft} onPracticeCandidate={receivePracticeCandidate} onPracticeInvalidate={invalidatePractice} footer={<>{renderPracticeCandidate()}{renderDraft()}</>} />;
-    if (visual && page === 'me') return <>
-      <View className="flex-row items-center justify-between"><Text className="text-2xl font-bold" style={{ color: soft.color }}>我的</Text><Pressable accessibilityRole="button" accessibilityLabel={productChat?'账号设置':'账户信息'} onPress={() => setShowVisualAccount(true)} style={{ minHeight: 44, justifyContent: 'center' }}><DevVisualIcon name="settings-outline" size={21} color={soft.color} /></Pressable></View>
-      {productChat&&productSession==='signed-in'&&<Pressable testID="product-account-info" accessibilityRole="button"
-        accessibilityLabel="账号信息" onPress={()=>setShowVisualAccount(true)} className="flex-row items-center gap-3 py-2">
-        <DevVisualFox large /><View><Text className="text-lg font-bold" style={{ color: soft.color }}>逗号鱼朋友</Text>
-          <Text style={{ color: '#74675d' }}>账号信息 ›</Text></View>
+    if (productChat && page === 'me') return <>
+      <Text accessibilityRole="header" className="text-2xl font-bold" style={{ color: soft.color }}>我的</Text>
+      {productSession === 'checking' && <Text accessibilityLiveRegion="polite">正在确认登录状态…</Text>}
+      {logoutError && <Text accessibilityRole="alert">暂未确认退出成功，请稍后重试。</Text>}
+      {productSession === 'unavailable' && <Button title="暂时无法确认账号状态，重试" secondary onPress={refreshProductSession} />}
+      {productSession === 'signed-out' && <Pressable testID="visual-open-existing-login" accessibilityRole="link"
+        accessibilityLabel="登录 / 注册" onPress={() => openProductLogin('me')} className="flex-row items-center gap-3 py-2">
+        <ProductBrandMark size={54} /><Text className="text-lg font-bold" style={{ color: soft.color }}>登录 / 注册</Text>
       </Pressable>}
-      {productChat&&productSession==='checking'&&<Text accessibilityLiveRegion="polite">正在确认登录状态…</Text>}
-      {productChat&&productSession==='unavailable'&&<Button title="暂时无法确认账号状态，重试" secondary onPress={retryProductSession} />}
-      {!pathRehearsal&&(!productChat||productSession==='signed-out')&&
-        <Pressable testID="visual-open-existing-login" accessibilityRole="link" accessibilityLabel="登录 / 注册"
-          onPress={openProductLogin} className="flex-row items-center gap-3 py-2"><DevVisualFox large />
-          <View><Text className="text-lg font-bold" style={{ color: soft.color }}>登录 / 注册</Text><Text style={{ color: '#74675d' }}>使用手机号验证 ›</Text></View>
-        </Pressable>}
+      {productSession === 'signed-in' && <View testID="product-account-info" className="flex-row items-center gap-3 py-2">
+        <ProductBrandMark size={54} /><Text className="text-lg font-bold" style={{ color: soft.color }}>{productAccount.status === 'signed-in' && (productAccount.displayName ?? '我的账号')}</Text>
+      </View>}
+      <Button testID="mode-open" title="我的模式" secondary onPress={() => navigate('patterns')} />
+      {productSession === 'signed-in' && <Button testID="product-logout" title="退出登录" secondary onPress={() => void logoutProduct()} />}
+    </>;
+    if (visual && page === 'me') return <>
+      <View className="flex-row items-center justify-between"><Text className="text-2xl font-bold" style={{ color: soft.color }}>我的</Text><Pressable accessibilityRole="button" accessibilityLabel="账户信息" onPress={() => setShowVisualAccount(true)} style={{ minHeight: 44, justifyContent: 'center' }}><DevVisualIcon name="settings-outline" size={21} color={soft.color} /></Pressable></View>
+      {!pathRehearsal && <Pressable testID="visual-open-existing-login" accessibilityRole="link" accessibilityLabel="登录 / 注册" onPress={() => {
+        if (typeof window !== 'undefined') window.location.assign('/ceshi/login/?entry=chat');
+      }} className="flex-row items-center gap-3 py-2"><DevVisualFox large />
+        <View><Text className="text-lg font-bold" style={{ color: soft.color }}>登录 / 注册</Text><Text style={{ color: '#74675d' }}>使用手机号验证 ›</Text></View></Pressable>}
       <Pressable testID="mode-open" accessibilityRole="button" accessibilityLabel="我的模式" onPress={() => navigate('patterns')} className="flex-row items-center gap-3 rounded-2xl border p-3" style={{ borderColor: soft.borderColor, minHeight: 64 }}>
         <View className="rounded-full items-center justify-center" style={{ width: 36, height: 36, backgroundColor: '#edf0e5' }}><DevVisualIcon name="leaf-outline" size={20} color="#50693e" /></View>
         <View className="flex-1"><Text className="text-base font-bold" style={{ color: soft.color }}>我的模式</Text><Text className="text-sm" style={{ color: '#74675d' }}>回看可能反复出现的经历</Text></View><DevVisualIcon name="chevron-forward" size={18} color="#74675d" />
@@ -864,7 +1004,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, pro
       <Modal visible={showVisualAccount} transparent onRequestClose={() => setShowVisualAccount(false)}>
         <View className="flex-1 items-center justify-center bg-black/30 p-5"><View className="w-full max-w-sm"><Card>
           <Text className="text-lg font-bold text-stone-900">账户信息</Text>
-          <Text className="text-stone-700">{productChat?(productSession==='signed-in'?'逗号鱼朋友 · 已登录':productSession==='signed-out'?'尚未登录。':'暂时无法确认登录状态。'):'虚构演示账号；仅本页可见，不连接真实账户或聊天历史。'}</Text>
+          <Text className="text-stone-700">虚构演示账号；仅本页可见，不连接真实账户或聊天历史。</Text>
           <Button title="关闭账户信息" secondary onPress={() => setShowVisualAccount(false)} />
         </Card></View></View>
       </Modal>
@@ -880,10 +1020,16 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, pro
           write(repo => repo.logout(), temporary ? '已退出。已保存内容仍保留在本页临时空间，刷新后不保留。' : '已退出。已保存内容仍保留在原浏览器空间。');
         }} /></Card>
     </>;
-    if (page === 'patterns' && productChat) return productSession==='signed-in'
-      ? <AccountPathPanel back={()=>navigate('me')} freeform={accountFreeformEnabled} product />
-      : <DemoTop id="account-qa-patterns-back" title="我的模式" backLabel="返回我的" back={()=>navigate('me')} />;
-    if (page === 'patterns' && accountPathRehearsal) return <AccountPathPanel back={()=>navigate('me')} freeform={accountFreeformEnabled} />;
+    if (page === 'patterns' && productChat) return productSession === 'signed-in'
+      ? <AccountPathPanel back={() => navigate('me')} freeform={accountFreeformEnabled} product />
+      : <>
+          <DemoTop id="account-qa-patterns-back" title="我的模式" backLabel="返回我的" back={() => navigate('me')} />
+          {productSession === 'signed-out' && <Text>先去登录／注册，然后才能看到你的模式。</Text>}
+          {productSession === 'checking' && <Text accessibilityLiveRegion="polite">正在确认登录状态…</Text>}
+          {productSession === 'unavailable' && <Button title="暂时无法确认账号状态，重试" secondary onPress={refreshProductSession} />}
+        </>;
+    if (page === 'patterns' && accountPathRehearsal) return <AccountPathPanel back={() => navigate('me')} freeform={accountFreeformEnabled} />;
+
     if (page === 'patterns') return <View testID="patterns-list" className="gap-4">
       {visual ? <><DemoTop id="patterns-back" title="我的模式" backLabel="返回我的" back={() => navigate('me')} /><Text className="text-sm text-stone-600">ⓘ 这些是待观察的线索，你可以随时修改。</Text></> : <>
       <Button testID="patterns-back" title="返回我的" secondary onPress={() => navigate('me')} />
