@@ -28,5 +28,9 @@ export function bindStandingBudgetOwner(options: {
   getApprovedConfig: (owner: string) => ProviderConfig | undefined | Promise<ProviderConfig | undefined>;
   guardedDispatch: Guard;
   dispatchProvider: Parameters<Guard>[4];
+  onProviderTiming?: (receipt: Readonly<{
+    event:'ef403.bailian.request';requestId:string;outcome:'success'|'failure'|'timeout'|'cancelled';
+    elapsedMs:number;firstSegmentMs:number|null;
+  }>)=>void;
   verifyBudgetReadiness: () => boolean | Promise<boolean>;
 }): Readonly<{ ready: true }> | undefined;

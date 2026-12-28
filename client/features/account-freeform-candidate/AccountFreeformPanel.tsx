@@ -1,15 +1,15 @@
 import React, {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Modal,Pressable,ScrollView,Text,TextInput,View} from 'react-native';
-import {DevVisualFox,DevVisualIcon} from '@/features/dev-journey/DevConversation';
-import {createAccountComposer} from './accountComposer';
+import {ProductBrandMark, PRODUCT_BRAND} from '@/features/product-entry/ProductBrandMark';
+import {DevVisualIcon} from '@/features/dev-journey/DevConversation';
+import {createAccountComposer,type ComposerState} from './accountComposer';
 import {PendingExperienceCard} from './PendingExperienceCard';
-import type {ProductSession} from './productSession';
+import type {ChatHistoryClient,ChatHistoryCursor,ChatHistorySummary} from './accountFreeformClient';
+import {restoreAccountThread} from './restoreAccountThread';
 
 type PathPreview={previewId:string;replyId:string;conversation:string;event:string;reaction:string;status:'unsaved'};
 type PreviewWrite='saved'|'check-saved'|'not-current';
 type PreviewStatus='unsaved'|'saving'|PreviewWrite;
-type Message={requestId:string;text:string;reply:string;relatedHint?:true;pathPreview?:PathPreview};
-type ComposerState={draft:string;messages:Message[];status:string};
 type ChatOpenResult='ready'|'login-required'|'not-permitted'|'not-available'|'not-current'|'try-again'|'cancelled';
 const openingNotices: Partial<Record<ChatOpenResult,string>>={
   'login-required':'请先登录 DEV 测试账号，再回来重试。',
@@ -19,8 +19,9 @@ const openingNotices: Partial<Record<ChatOpenResult,string>>={
   'try-again':'暂时没能开启对话，可以稍后重试。',
 };
 export type AccountFreeformSend=((input:{text:string;requestId:string;consent:boolean},signal:AbortSignal)=>
-  Promise<{status:string;requestId?:string;reply?:string;pathStatus?:string;hint?:{anchor:string}|null;pathPreview?:PathPreview}>)
-  & {startConversation?:(signal:AbortSignal)=>Promise<boolean>;
+  Promise<{status:string;requestId?:string;reply?:string;pathStatus?:string;historyStatus?:'not-saved';hint?:{anchor:string}|null;pathPreview?:PathPreview}>)
+  & {history?:ChatHistoryClient;
+    startConversation?:(signal:AbortSignal)=>Promise<boolean>;
     startConversationStatus?:(signal:AbortSignal)=>Promise<ChatOpenResult>;
     acknowledgeShown?:(requestId:string,signal:AbortSignal)=>Promise<boolean>;
     acknowledgePreview?:(previewId:string,signal:AbortSignal)=>Promise<boolean>;
@@ -29,39 +30,102 @@ export type AccountFreeformSend=((input:{text:string;requestId:string;consent:bo
     readCapturePreference?:(signal:AbortSignal)=>Promise<boolean|null>;
     setCapturePreference?:(captureEnabled:boolean,signal:AbortSignal)=>Promise<boolean|null>;
   };
-const empty:ComposerState={draft:'',messages:[],status:'idle'};
-export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,onOpenLogin,productSession,onRetrySession}:{
-  send:AccountFreeformSend;newId:()=>string;foxLayout?:boolean;renderOwnPaths?:(close:()=>void)=>React.ReactNode;
-  onOpenLogin?:()=>void;productSession?:ProductSession;onRetrySession?:()=>void;
+const empty:ComposerState={draft:'',messages:[],outgoing:null,status:'idle'};
+export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,onSessionExpired,initialConversation}:{
+  send:AccountFreeformSend;newId:()=>string;foxLayout?:boolean;onSessionExpired?:()=>void;initialConversation?:string;renderOwnPaths?:(close:()=>void)=>React.ReactNode;
 }) {
   const [state,setState]=useState<ComposerState>(empty);
   const [pathsOpen,setPathsOpen]=useState(false);
   const [menuOpen,setMenuOpen]=useState(false);
   const scroll=useRef<ScrollView>(null);
   const closePaths=()=>setPathsOpen(false);
-  const composer=useMemo(()=>createAccountComposer({send,newId,update:setState}),[send,newId]);
-  useEffect(()=>()=>composer.dispose(),[composer]);
   const [startRetry,setStartRetry]=useState(0);
+  const [conversationGeneration,setConversationGeneration]=useState(0);
+  const composer=useMemo(()=>createAccountComposer({send,newId,update:setState}),[send,newId,conversationGeneration]);
+  const parked=useRef(new Map<typeof composer,string>());
+  useEffect(()=>()=>{if(!parked.current.has(composer))composer.dispose();},[composer]);
+  // Parked work belongs to this authenticated account/session only.
+  useEffect(()=>()=>{for(const old of parked.current.keys())old.dispose();parked.current.clear();},[send]);
+  const [chosen,setChosen]=useState<string|null>(initialConversation??null);
+  const [current,setCurrent]=useState<string|null>(null);
+  const [title,setTitle]=useState('新对话');
+  const [historyItems,setHistoryItems]=useState<ChatHistorySummary[]>([]);
+  const [nextHistory,setNextHistory]=useState<ChatHistoryCursor|null>(null);
+  const [historyNotice,setHistoryNotice]=useState('');
+  const [historyReload,setHistoryReload]=useState(0);
+  const [historyProof,setHistoryProof]=useState<ChatHistoryClient|null>(null);
+  const historyRequest=useRef<AbortController|null>(null);
+  const renameRequest=useRef<AbortController|null>(null);
+  const [renaming,setRenaming]=useState<{id:string;value:string}|null>(null);
+  const [renamingBusy,setRenamingBusy]=useState(false);
+  const history=send.history;
+  const durableHistory=Boolean(history&&historyProof===history);
+  const authExpired=useRef(onSessionExpired);
+  useEffect(()=>{authExpired.current=onSessionExpired;},[onSessionExpired]);
+  const fetchHistory=useCallback(async(before:ChatHistoryCursor|null)=>{
+    if(!history)return;
+    historyRequest.current?.abort();
+    const controller=new AbortController();
+    historyRequest.current=controller;
+    setHistoryNotice('正在加载聊天记录…');
+    try{
+      const page=await history.list(before,controller.signal);
+      if(controller.signal.aborted)return;
+      if(page.status!=='history'){
+        setHistoryProof(null);
+        setHistoryNotice('暂时无法读取聊天记录。');
+        if(page.status==='login-required')authExpired.current?.();
+        return;
+      }
+      setHistoryProof(history);
+      setHistoryNotice('');
+      setNextHistory(page.next);
+      setHistoryItems(items=>before?[...items,...page.items.filter(row=>!items.some(old=>old.conversation===row.conversation))]:page.items);
+    }catch{if(!controller.signal.aborted)setHistoryNotice('暂时无法读取聊天记录。');}
+    finally{if(historyRequest.current===controller)historyRequest.current=null;}
+  },[history]);
+  useEffect(()=>{
+    if(menuOpen)void fetchHistory(null);
+    return ()=>historyRequest.current?.abort();
+  },[fetchHistory,menuOpen,historyReload]);
+  useEffect(()=>()=>renameRequest.current?.abort(),[send]);
   const [openingResult,setOpeningResult]=useState<{client:AccountFreeformSend;attempt:number;result:ChatOpenResult}|null>(null);
-  const allowStart=productSession===undefined||productSession==='signed-in';
-  const opening=productSession==='signed-out'?'login-required':productSession==='checking'?'starting':productSession==='unavailable'?'not-available':!send.startConversationStatus&&!send.startConversation?'ready':
+  const opening=!send.startConversationStatus&&!send.startConversation?'ready':
     openingResult?.client===send&&openingResult?.attempt===startRetry?openingResult.result:'starting';
   useEffect(()=>{
-    if(!allowStart||(!send.startConversationStatus&&!send.startConversation))return;
+    if(!send.startConversationStatus&&!send.startConversation)return;
     const controller=new AbortController();
     const finish=(result:ChatOpenResult)=>{
       if(!controller.signal.aborted)setOpeningResult({client:send,attempt:startRetry,result});
     };
-    const started=send.startConversationStatus?.(controller.signal)??send.startConversation?.(controller.signal)
-      .then((ok):ChatOpenResult=>ok?'ready':'try-again');
-    void started?.then(finish,()=>finish('try-again'));
+    if(chosen&&history){
+      void restoreAccountThread(history,chosen,controller.signal).then(result=>{
+        if(controller.signal.aborted)return;
+        if(result.status==='ready'){
+          composer.restore(result.messages);
+          setCurrent(chosen);
+          setTitle(result.title);
+        }
+        finish(result.status==='invalid-request'?'try-again':result.status);
+      },()=>finish('try-again'));
+    }else{
+      const started=send.startConversationStatus?.(controller.signal)??send.startConversation?.(controller.signal)
+        .then((ok):ChatOpenResult=>ok?'ready':'try-again');
+      void started?.then(result=>{
+        if(!controller.signal.aborted&&result==='ready'){setCurrent(history?.current()??null);setTitle('新对话');}
+        finish(result);
+      },()=>finish('try-again'));
+    }
     return ()=>controller.abort();
-  },[send,startRetry,allowStart]);
-  const showCapture = !foxLayout || opening==='ready';
+  },[send,startRetry,chosen,history,composer]);
+  useEffect(() => {
+    if (opening === 'login-required' || state.status === 'login-required') onSessionExpired?.();
+  }, [opening, state.status, onSessionExpired]);
   type Preference = {client:AccountFreeformSend;value:boolean|null;retry:boolean|null;pending:boolean};
   const [preference,setPreference]=useState<Preference|null>(null);
   const verified=preference?.client===send?preference:null;
   const capture=verified?.value??null;
+  const showCapture=!foxLayout||opening==='ready';
   const syncing=verified?.pending??Boolean(send.readCapturePreference);
   const retryCapture=verified?.retry??null;
   const preferenceRequest=useRef<AbortController|null>(null);
@@ -78,7 +142,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
     return ()=>{preferenceRequest.current?.abort();preferenceRequest.current=null;};
   },[send,showCapture]);
   function updateCapture() {
-    if(preferenceRequest.current||!send.setCapturePreference)return;
+    if(!showCapture||preferenceRequest.current||!send.setCapturePreference)return;
     const wanted=retryCapture??(capture!==true);
     const controller=new AbortController();
     preferenceRequest.current=controller;
@@ -91,7 +155,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
     void send.setCapturePreference(wanted,controller.signal).then(finish,()=>finish(null));
   }
   const newest=state.messages[state.messages.length-1];
-  const last=newest?.requestId;
+  const last=!newest?.restored?newest?.requestId:undefined;
   const [displayAttempt,setDisplayAttempt]=useState(0);
   const [confirmation,setConfirmation]=useState<{id:string;attempt:number;ok:boolean}|null>(null);
   const displayReceipt=confirmation&&confirmation.id===last&&confirmation.attempt===displayAttempt?confirmation:null;
@@ -138,23 +202,68 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
   }
   const awaitingDisplayAck=Boolean(last&&send.acknowledgeShown&&!displayReceipt);
   const busy=state.status==='pending'||awaitingDisplayAck;
-  const canSend=!busy&&opening==='ready'&&!!state.draft.trim();
-  const notice=state.status==='failed'?'没发出去，草稿还在。':
-    state.status==='login-required'?'请重新登录，草稿还在。':
+  const canSend=!busy&&!renamingBusy&&!state.outgoing&&opening==='ready'&&!!state.draft.trim();
+  const notice=state.status==='failed'?'没收到回复。原消息已保留，可以重试。':
+    state.status==='timed-out'?'等了一会儿，还没收到回复。原消息已保留。':
+    state.status==='login-required'?'请重新登录后再聊天。原消息仍在当前页面。':
+    state.status==='limited'?'暂时无法继续发送，原消息已保留。':
+    state.status==='not-current'?'这段对话已失效，原消息仍在当前页面。':
+    (state.status==='not-permitted'||state.status==='not-available')?'暂时无法发送，原消息仍在当前页面。':
+    state.status==='complete-history-not-saved'?'回复已收到，但本轮未能保存到聊天记录。':
     state.status==='complete-path-not-saved'?'回复已收到，这条路径没有保存。':
     state.status==='pending'?'正在回复…':'';
-  const canRestart=opening==='ready'&&!busy&&localPreview?.status!=='saving'&&Boolean(send.startConversationStatus||send.startConversation);
-  function restartChat(){
-    if(!canRestart||previewRequest.current)return;
-    composer.reset();
+  // Only park a send when the authenticated server confirms durable history.
+  const canPark=durableHistory&&state.status==='pending'&&Boolean(current)&&parked.current.size<4;
+  const canRestart=opening==='ready'&&(!busy||canPark)&&localPreview?.status!=='saving'&&Boolean(send.startConversationStatus||send.startConversation);
+  const parkedThread=(id:string)=>[...parked.current.values()].includes(id);
+  function changeChat(id:string|null){
+    if(!canRestart||previewRequest.current||renamingBusy||(id!==null&&(parkedThread(id)||id===current)))return;
+    if(canPark&&current){
+      if(!composer.park(settled=>{
+        if(!parked.current.delete(composer))return;
+        composer.dispose();
+        if(settled==='login-required')authExpired.current?.();
+        setHistoryReload(reload=>reload+1);
+      }))return;
+      parked.current.set(composer,current);
+      setState(empty);
+    }else composer.reset();
     setConfirmation(null);
     setPreviewState(null);
+    setRenaming(null);
+    setCurrent(null);
+    setChosen(id);
+    setMenuOpen(false);
+    setConversationGeneration(generation=>generation+1);
     setStartRetry(attempt=>attempt+1);
+  }
+  const restartChat=()=>changeChat(null);
+  async function saveTitle(){
+    const selection=renaming;
+    if(!history||!selection||!selection.value.trim()||renameRequest.current)return;
+    const controller=new AbortController();
+    renameRequest.current=controller;
+    setRenamingBusy(true);
+    try{
+      const result=await history.rename(selection.id,selection.value,controller.signal);
+      if(controller.signal.aborted)return;
+      if(result.status==='renamed'){
+        if(current===selection.id)setTitle(result.title);
+        setHistoryItems(items=>items.map(row=>row.conversation===selection.id?{...row,title:result.title}:row));
+        setRenaming(null);
+      }else{
+        setHistoryNotice('暂时无法修改名称，请重试。');
+        if(result.status==='login-required')authExpired.current?.();
+      }
+    }catch{if(!controller.signal.aborted)setHistoryNotice('暂时无法修改名称，请重试。');}
+    finally{
+      if(renameRequest.current===controller){renameRequest.current=null;if(!controller.signal.aborted)setRenamingBusy(false);}
+    }
   }
   const conversation = <>
     <View className="flex-row items-center justify-between">
       {!foxLayout&&<Text accessibilityRole="header" className="font-semibold text-stone-900">聊天</Text>}
-      {!foxLayout&&canRestart&&(state.messages.length>0||state.draft.length>0)&&
+      {!foxLayout&&canRestart&&(state.messages.length>0||state.draft.length>0||state.outgoing)&&
         <Pressable testID="account-freeform-new-chat" accessibilityRole="button" onPress={restartChat}>
           <Text>新对话</Text>
         </Pressable>}
@@ -166,24 +275,19 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
       </Pressable>
       {capture===null&&!syncing&&<Text className="text-xs text-stone-600">未确认整理设置，这次不会保存路径。</Text>}
     </View>}
-    {opening==='starting'&&<Text accessibilityLiveRegion="polite">{productSession==='checking'?'正在确认登录状态…':'正在开启对话…'}</Text>}
+    {opening==='starting'&&<Text accessibilityLiveRegion="polite">正在开启对话…</Text>}
     {opening!=='starting'&&opening!=='ready'&&<View className="gap-1">
       <Text accessibilityLiveRegion="polite">{foxLayout&&opening==='not-available'?'聊天暂时不可用，消息未发送。':openingNotices[opening]??'暂时没能开启对话。'}</Text>
-      {opening==='login-required'&&onOpenLogin
-        ? <Pressable testID="account-freeform-open-login" accessibilityRole="link" onPress={onOpenLogin}>
-          <Text>登录 / 注册</Text>
-        </Pressable>
-        : <Pressable testID="account-freeform-start-retry" accessibilityRole="button"
-          onPress={productSession==='unavailable'?onRetrySession:()=>setStartRetry(i=>i+1)}><Text>{productSession==='unavailable'?'重试确认登录状态':'重试开启对话'}</Text></Pressable>}
+      <Pressable testID="account-freeform-start-retry" accessibilityRole="button"
+        onPress={()=>setStartRetry(i=>i+1)}><Text>重试开启对话</Text></Pressable>
     </View>}
-    {foxLayout&&state.messages.length===0&&opening==='ready'&&<Text className="py-7 text-center text-stone-600">这是一个新对话。想说什么，都可以从这里开始。</Text>}
-    {state.messages.map(item=><View key={item.requestId} className="gap-2">
+    {[...state.messages,...(state.outgoing?[{id:state.outgoing.id,text:state.outgoing.text,reply:null,relatedHint:false}]:[])].map(item=><View key={item.id} className="gap-2">
       <Text testID="account-freeform-user" className={foxLayout?'self-end rounded-2xl border px-3 py-3 text-base':undefined}
         style={foxLayout?{maxWidth:'94%',backgroundColor:'#fae9d8',borderColor:'#f1e7de',color:'#30241d'}:undefined}>{item.text}</Text>
-      {foxLayout?<View className="flex-row items-start gap-2" style={{maxWidth:'94%'}}>
-        <DevVisualFox /><Text testID="account-freeform-reply" className="shrink rounded-2xl border px-3 py-3 text-base"
+      {item.reply!==null&&(foxLayout?<View className="flex-row items-start gap-2" style={{maxWidth:'94%'}}>
+        <ProductBrandMark /><Text testID="account-freeform-reply" className="shrink rounded-2xl border px-3 py-3 text-base"
           style={{backgroundColor:'#fffcf9',borderColor:'#f1e7de',color:'#30241d'}}>{item.reply}</Text>
-      </View>:<Text testID="account-freeform-reply">{item.reply}</Text>}
+      </View>:<Text testID="account-freeform-reply">{item.reply}</Text>)}
       {item.relatedHint&&<Text testID="account-freeform-related-hint" className="text-xs text-stone-600">
         待观察：另一次经历里，你也提到过类似的反应。
       </Text>}
@@ -193,9 +297,9 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
       status={localPreview?.status??'unsaved'} canConfirmPreview={replyDisplayReady&&localPreview?.shown===true}
       onShown={onPreviewShown} onSave={confirmPreview} onSkip={skipPreview} onOpenOwnPaths={renderOwnPaths?()=>setPathsOpen(true):undefined}/>}
   </>;
-  const input = <TextInput testID="account-freeform-input" accessibilityLabel="写下你想说的"
-      editable={!busy} value={state.draft} onChangeText={composer.edit}
-      placeholder="写下你想说的" multiline maxLength={1000}
+  const input = <TextInput testID="account-freeform-input" accessibilityLabel="聊天消息"
+      editable={!busy&&!state.outgoing} value={state.draft} onChangeText={composer.edit}
+      placeholder="说不清也没关系，说一句就行。" multiline maxLength={1000}
       className={foxLayout?"flex-1 rounded-full border px-4 py-2 text-base":undefined}
       style={foxLayout?{minHeight:42,maxHeight:100,borderColor:"#efe4d9",color:"#30241d"}:undefined} />;
   const submit = <Pressable testID="account-freeform-send" accessibilityRole="button" accessibilityLabel="发送"
@@ -206,6 +310,10 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
     </Pressable>;
   const status = <>
     {!!notice&&<Text accessibilityLiveRegion="polite">{notice}</Text>}
+    {opening==='ready'&&!busy&&(state.status==='failed'||state.status==='timed-out')&&
+      <Pressable testID="account-freeform-retry-send" accessibilityRole="button" onPress={()=>void composer.retry()}>
+        <Text>重试</Text>
+      </Pressable>}
     {awaitingDisplayAck&&<Text accessibilityLiveRegion="polite">正在确认上一条回复…</Text>}
     {displayReceipt?.ok===false&&<View className="gap-1">
       <Text accessibilityLiveRegion="polite">上一条回复已显示，但未能确认下一轮会记得它。</Text>
@@ -222,13 +330,45 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
           className="items-center justify-center" style={{width:44,height:44}}>
           <DevVisualIcon name="menu-outline" size={24} color="#69574b" />
         </Pressable>
-        <Text accessibilityRole="header" className="flex-1 font-bold" style={{color:'#30241d',fontSize:22,fontFamily:'Georgia'}}>EmotionFlow</Text>
-        <DevVisualFox />
+        <Text accessibilityRole="header" className="flex-1 font-bold" style={{color:'#30241d',fontSize:22,fontFamily:'Georgia'}}>{PRODUCT_BRAND}</Text>
+        <ProductBrandMark />
       </View>
       <Text className="self-start rounded-full px-2 py-1 text-xs" style={{backgroundColor:'#f0e9e1',color:'#51433a'}}>AI 陪伴 · 非诊断 ⓘ</Text>
+      <Text testID="account-freeform-title" className="font-semibold text-stone-900">{title}</Text>
       {menuOpen&&<View className="gap-2 rounded-2xl border border-stone-200 p-3">
-        <Text>当前对话</Text>
-        <Pressable accessibilityRole="button" disabled={!canRestart} onPress={()=>{restartChat();setMenuOpen(false);}}><Text>新对话</Text></Pressable>
+        <View className="flex-row items-center justify-between">
+          <Text accessibilityRole="header" className="font-semibold text-stone-900">聊天记录</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="关闭聊天记录" onPress={()=>setMenuOpen(false)}><Text>关闭</Text></Pressable>
+        </View>
+        <Pressable accessibilityRole="button" disabled={!canRestart} onPress={restartChat}><Text>＋ 新对话</Text></Pressable>
+        {!!historyNotice&&<Text accessibilityLiveRegion="polite">{historyNotice}</Text>}
+        {historyNotice==='暂时无法读取聊天记录。'&&
+          <Pressable accessibilityRole="button" onPress={()=>setHistoryReload(v=>v+1)}><Text>重新加载</Text></Pressable>}
+        {durableHistory&&current&&!state.messages.length&&!state.outgoing&&opening==='ready'&&
+          <Pressable accessibilityRole="button" disabled={renamingBusy}
+            onPress={()=>setRenaming({id:current,value:title})}><Text>命名当前新对话</Text></Pressable>}
+        {durableHistory&&!historyNotice&&!historyItems.length&&<Text>还没有聊天记录。</Text>}
+        <ScrollView style={{maxHeight:232}} keyboardShouldPersistTaps="handled">
+          {durableHistory&&historyItems.map(row=><View key={row.conversation} className="flex-row items-center gap-3 py-2">
+            <Pressable accessibilityRole="button" accessibilityState={{selected:current===row.conversation}} className="flex-1"
+              disabled={!canRestart||parkedThread(row.conversation)||row.conversation===current} onPress={()=>changeChat(row.conversation)}>
+              <Text>{row.title}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={'重命名 '+row.title} disabled={renamingBusy}
+              onPress={()=>setRenaming({id:row.conversation,value:row.title})}><Text>⋯</Text></Pressable>
+          </View>)}
+        </ScrollView>
+        {durableHistory&&nextHistory&&<Pressable accessibilityRole="button" disabled={!!historyRequest.current}
+          onPress={()=>void fetchHistory(nextHistory)}><Text>加载更多</Text></Pressable>}
+        {renaming&&<View className="gap-2">
+          <Text>重命名对话</Text>
+          <TextInput accessibilityLabel="对话名称" testID="account-freeform-rename-input" value={renaming.value} editable={!renamingBusy}
+            maxLength={80} onChangeText={value=>setRenaming(old=>old?{...old,value}:null)} />
+          <View className="flex-row gap-3">
+            <Pressable accessibilityRole="button" disabled={renamingBusy||!renaming.value.trim()} onPress={()=>void saveTitle()}><Text>保存</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={renamingBusy} onPress={()=>setRenaming(null)}><Text>取消</Text></Pressable>
+          </View>
+        </View>}
       </View>}
     </View>
     <ScrollView ref={scroll} className="flex-1" keyboardShouldPersistTaps="handled" onContentSizeChange={()=>scroll.current?.scrollToEnd({animated:false})}

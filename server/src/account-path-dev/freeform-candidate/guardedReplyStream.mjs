@@ -1,6 +1,6 @@
 // Adapt the existing guarded streaming response to the account-turn envelope.
 // No new network, key, or budget path. No text emitted before verified completion.
-export async function readGuardedReplyStream(response,signal) {
+export async function readGuardedReplyStream(response,signal,onSegment) {
  const reader=response?.ok?response.body?.getReader?.():undefined;
  if(!reader)return {choices:[]};
  const decoder=new TextDecoder('utf-8',{fatal:true});
@@ -20,10 +20,13 @@ export async function readGuardedReplyStream(response,signal) {
    if(delta?.content!=null){
      if(typeof delta.content!=='string'){bad=true;return;}
      text+=delta.content;if(Array.from(text).length>900){bad=true;return;}
+     if(delta.content.trim()&&!signal?.aborted)onSegment?.();
    }
    const reason=choice.finish_reason;
    if(reason!=null){if(reason==='stop')stopped=true;else bad=true;}
  }
+ const cancel=()=>{void reader.cancel().catch(()=>{});};
+ signal?.addEventListener('abort',cancel,{once:true});
  try {
    for(;;){
      if(signal?.aborted)return {choices:[],usage};
@@ -39,5 +42,5 @@ export async function readGuardedReplyStream(response,signal) {
    if(bad||!ended||!stopped||signal?.aborted)return {choices:[],usage};
    return {choices:[{finish_reason:'stop',message:{role:'assistant',content:text}}],usage};
  } catch {return {choices:[],usage};}
- finally {try{await reader.cancel();}catch{}reader.releaseLock();}
+ finally {signal?.removeEventListener('abort',cancel);try{await reader.cancel();}catch{}reader.releaseLock();}
 }

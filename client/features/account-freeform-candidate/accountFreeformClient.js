@@ -10,6 +10,12 @@ const clean=(s,max)=>typeof s==='string'&&s.trim()&&Array.from(s).length<=max&&
     const code=char.charCodeAt(0);
     return code!==127 && (code>=32 || code===9 || code===10 || code===13);
   });
+const cursor=v=>typeof v==='string'&&/^[1-9]\d{0,18}$/.test(v);
+const dateTime=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(v);
+const titleRow=r=>UUID.test(r?.conversation??'')&&clean(r?.title,80)&&dateTime(r.updatedAt);
+const listCursor=r=>UUID.test(r?.id??'')&&dateTime(r?.updatedAt);
+const transcriptRow=r=>['user','assistant'].includes(r?.role)&&UUID.test(r?.requestId??'')&&
+   cursor(r.position)&&clean(r.content,r.role==='user'?1200:900);
 const failure=new Map([[401,'login-required'],[403,'not-permitted'],[404,'not-available'],[409,'not-current']]);
 
 function createAccountFreeformClient({enabled=false,environment,origin,request,threadAware=false,previewsEnabled=false}={}) {
@@ -47,6 +53,10 @@ function createAccountFreeformClient({enabled=false,environment,origin,request,t
      const res=await request(PATH,{method:'POST',credentials:'same-origin',cache:'no-store',
        redirect:'error',signal,headers:{'Content-Type':'application/json'},
        body:JSON.stringify({text:text.trim(),requestId,consent,...(threadAware===true?{conversation:thread}:{})})});
+     if(res?.status===409){
+       const data=await res.json().catch(()=>null);
+       return {status:data?.status==='limited'?'limited':'not-current'};
+     }
      if(!res?.ok)return {status:failure.get(res?.status)??'try-again'};
      const data=await res.json();
      if(signal?.aborted||generation!==at||(threadAware===true&&thread!==conversation))return {status:'cancelled'};
@@ -62,7 +72,8 @@ function createAccountFreeformClient({enabled=false,environment,origin,request,t
      if(preview&&sequence===sendSequence)activePreview={preview,shown:false,attempted:false};
      return {status:'complete',requestId,reply:data.reply,...(preview?{pathPreview:preview}:{}),
        hint:data.hint?.anchor===requestId?{anchor:requestId}:null,
-       ...(data.pathStatus==='not-saved'?{pathStatus:'not-saved'}:{})};
+       ...(data.pathStatus==='not-saved'?{pathStatus:'not-saved'}:{}),
+       ...(data.historyStatus==='not-saved'?{historyStatus:'not-saved'}:{})};
    }catch{return {status:signal?.aborted?'cancelled':'try-again'};}
  };
  async function acknowledgeShown(requestId,signal) {
@@ -114,7 +125,62 @@ function createAccountFreeformClient({enabled=false,environment,origin,request,t
        (!write||data.captureEnabled===captureEnabled)?data.captureEnabled:null;
    }catch{return null;}
  }
- return Object.assign(send,{...(threadAware===true?{startConversation,startConversationStatus}:{}),acknowledgeShown,
+ async function historyOperation(operation,input,signal) {
+   if(!active||threadAware!==true)return {status:'not-available'};
+   if(signal?.aborted)return {status:'cancelled'};
+   try{
+     const res=await request(PATH,{method:'POST',credentials:'same-origin',cache:'no-store',
+       redirect:'error',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({operation,...input})});
+     if(signal?.aborted)return {status:'cancelled'};
+     if(!res?.ok)return {status:failure.get(res?.status)??'try-again'};
+     const data=await res.json();
+     if(signal?.aborted)return {status:'cancelled'};
+     if(operation==='latest'&&data?.status==='latest'&&(data.thread===null||titleRow(data.thread)))
+       return {status:'latest',thread:data.thread};
+     if(operation==='list'&&data?.status==='history'&&Array.isArray(data.items)&&data.items.length<=21&&
+         data.items.every(titleRow)&&(data.next===null||listCursor(data.next)))return {status:'history',items:data.items,next:data.next};
+     if(operation==='read'&&data?.status==='transcript'&&data.conversation===input.conversation&&
+         clean(data.title,80)&&Array.isArray(data.items)&&data.items.length<=21&&data.items.every(transcriptRow)&&
+         (data.next===null||cursor(data.next)&&data.next===data.items.at(-1)?.position))
+       return {status:'transcript',conversation:data.conversation,title:data.title,items:data.items,next:data.next};
+     if(operation==='rename'&&data?.status==='renamed'&&data.conversation===input.conversation&&data.title===input.title)
+       return {status:'renamed',conversation:data.conversation,title:data.title};
+     return {status:'try-again'};
+   }catch{return {status:signal?.aborted?'cancelled':'try-again'};}
+ }
+ let resumeRevision=0;
+ async function resume(conversationId,through,signal) {
+   if(!active||threadAware!==true)return {status:'not-available'};
+   if(!UUID.test(conversationId??'')||!UUID.test(through??''))return {status:'invalid-request'};
+   if(signal?.aborted)return {status:'cancelled'};
+   const revision=++resumeRevision,openingRevision=++generation;
+   opening=true;activePreview=null;
+   try{
+     const res=await request(PATH,{method:'POST',credentials:'same-origin',cache:'no-store',
+       redirect:'error',signal,headers:{'Content-Type':'application/json'},
+       body:JSON.stringify({operation:'resume',conversation:conversationId,through})});
+     if(signal?.aborted||openingRevision!==generation||revision!==resumeRevision)return {status:'cancelled'};
+     if(!res?.ok)return {status:failure.get(res?.status)??'try-again'};
+     const data=await res.json();
+     if(signal?.aborted||openingRevision!==generation)return {status:'cancelled'};
+     if(data?.status!=='ready'||data.conversation!==conversationId)return {status:'try-again'};
+     conversation=conversationId;
+     return {status:'ready'};
+   }catch{return {status:signal?.aborted?'cancelled':'try-again'};}finally{
+     if(openingRevision===generation)opening=false;
+   }
+ }
+ const history={
+   current:()=>conversation,
+   resume,
+   latest:(signal)=>historyOperation('latest',{},signal),
+   list:(before,signal)=>(before===null||listCursor(before))?historyOperation('list',{before},signal):Promise.resolve({status:'invalid-request'}),
+   read:(conversation,after,signal)=>UUID.test(conversation??'')&&(after===null||cursor(after))?
+      historyOperation('read',{conversation,after},signal):Promise.resolve({status:'invalid-request'}),
+   rename:(conversation,title,signal)=>UUID.test(conversation??'')&&clean(title,80)?
+      historyOperation('rename',{conversation,title:title.trim()},signal):Promise.resolve({status:'invalid-request'}),
+ };
+ return Object.assign(send,{...(threadAware===true?{startConversation,startConversationStatus,history}:{}),acknowledgeShown,
    ...(previewsEnabled===true&&threadAware===true?{acknowledgePreview:async(id,signal)=>await previewOperation('preview-shown',id,signal)==='preview-shown',
      confirmPreview:(id,signal)=>previewOperation('accept-preview',id,signal),skipPreview}:{}),
    readCapturePreference:signal=>readOrChangePreference('GET',signal),

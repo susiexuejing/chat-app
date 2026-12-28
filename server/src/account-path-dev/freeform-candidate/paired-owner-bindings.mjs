@@ -16,7 +16,7 @@ export function bindStandingAccountToOwner(options={}){
 // a provider configuration, an owner, entitlement or price.
 export function bindStandingBudgetOwner({
  enabled=false,environment,ownerUid,accountUid,accountGid,server,
- getApprovedConfig,guardedDispatch,dispatchProvider,verifyBudgetReadiness,
+ getApprovedConfig,guardedDispatch,dispatchProvider,verifyBudgetReadiness,onProviderTiming,
 }={}){
  if(enabled!==true||environment!=='DEV'||![getApprovedConfig,guardedDispatch,dispatchProvider,verifyBudgetReadiness]
    .every(f=>typeof f==='function'))return undefined;
@@ -29,7 +29,7 @@ export function bindStandingBudgetOwner({
      return config?.owner===owner&&config.enabled===true&&config.environment==='development'&&!signal?.aborted?
        {owner,config}:null;
    },
-   guardedDispatch,dispatchProvider,verifyReady:verifyBudgetReadiness,
+   guardedDispatch,dispatchProvider,onProviderTiming,verifyReady:verifyBudgetReadiness,
  });
  ingress=acceptUnixBudgetConnections({enabled,environment,ownerUid,accountUid,accountGid,server,onConnection:channel});
  return ingress?Object.freeze({ready:true}):undefined;

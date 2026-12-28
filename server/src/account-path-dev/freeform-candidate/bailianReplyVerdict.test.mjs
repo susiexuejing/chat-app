@@ -12,3 +12,8 @@ test('refusal, response error, nonassistant or meaningless output are not visibl
     assert.equal(read(reply({},msg)),null);
   assert.equal(read({...reply(),error:{code:'bad'}}),null);
 });
+
+test('keeps whitespace in an otherwise valid provider reply',()=>{
+  const content='  嗯。\n真的。\n';
+  assert.equal(read(reply({}, {content})).reply,content);
+});

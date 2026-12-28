@@ -49,6 +49,17 @@ export function createAccountVisibleTurnBook({now=Date.now}={}) {
      const row=use(scope)?.value.rows.at(-1);
      return row?.visibility==='shown'?{...row}:null;
    },
+   restore(scope, prior) {
+     if(!Array.isArray(prior)||prior.length<1||prior.length>5||
+       new Set(prior.map(row=>row?.requestId)).size!==prior.length||
+       prior.some(row=>!key(row?.requestId)||!clean(row.userText,1200)||!clean(row.reply,900)))return false;
+     const e=use(scope,true);
+     if(!e||e.value.rows.some(row=>row.visibility==='pending'))return false;
+     e.value.rows=prior.map(row=>({owner:scope.owner,thread:scope.thread,requestId:row.requestId,
+       userText:row.userText,reply:row.reply,sentAt:e.t,visibility:'shown',verdict:'complete-visible',captureConfirmed:false}));
+     e.value.t=e.t;
+     return true;
+   },
    clear(scope) {const k=makeKey(scope);if(k)threads.delete(k);}
  });
 }

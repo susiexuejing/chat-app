@@ -1,6 +1,7 @@
 import React from 'react';
 import renderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import SyntheticDemoScreen from '../index';
+import { AccountFreeformPanel } from '@/features/account-freeform-candidate/AccountFreeformPanel';
 import DemoEntry from '@/features/synthetic-demo/DemoEntry';
 import { createDemoRepository, DEMO_NUMBER, STORAGE_KEY, type Snapshot, type PatternState } from '@/features/synthetic-demo/repository';
 
@@ -137,6 +138,94 @@ describe('EF-385 native journey with the real controller, views and local reposi
   async function send(text = CURRENT_INPUT) {
     await type('chat-input', text); await press('chat-send');
   }
+  it('keeps guest private surfaces empty and gates the first chat on a verified account session', async () => {
+    const oldDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    const oldEnv = process.env.EXPO_PUBLIC_APP_ENV;
+    const guest = { status: 401, json: async () => ({ status:'login-required' }) };
+    const nameA='逗号鱼 · F-A1B2C3D4';
+    const nameB='逗号鱼 · F-BA987654';
+    const signedIn = { status: 200, json: async () => ({ status:'signed-in',displayName:nameA }) };
+    const differentAccount = { status: 200, json: async () => ({ status:'signed-in',displayName:nameB }) };
+    let account = guest;
+    const recent = { conversation:'20000000-0000-4000-8000-000000000001', title:'仅供测试的最近对话', updatedAt:'2026-12-28T01:30:00.000000Z' };
+    let latest: 'empty' | 'failure' | 'ready' = 'failure';
+    const historyPath = '/ceshi/api/auth/v1/chat-path/turn';
+    const request = jest.fn().mockImplementation(async (path: string, args?: RequestInit) => {
+      if (path === '/ceshi/api/auth/v1/session') return account;
+      if (path === historyPath && JSON.parse(String(args?.body)).operation === 'latest') {
+        return latest === 'failure' ? {status:503,ok:false} : {
+          status:200, ok:true, json:async () => ({status:'latest',thread:latest==='ready' ? recent : null}),
+        };
+      }
+      if (path === '/ceshi/api/auth/v1/logout') {
+        account=guest;
+        return { status:200, ok:true, json: async () => ({ status:'signed-out' }) };
+      }
+      throw new Error('Unexpected product API: ' + path);
+    });
+    Object.assign(window.location, { origin: 'https://dev.douhaoyu.cn' });
+    Object.assign(window, { fetch:request, crypto:{randomUUID:()=> '00000000-0000-4000-8000-000000000001'} });
+    Object.defineProperty(globalThis, 'document', {configurable:true,value: {
+      hidden:false, addEventListener:jest.fn(), removeEventListener:jest.fn(),
+    }});
+    process.env.EXPO_PUBLIC_APP_ENV = 'DEV';
+    try {
+      await mount(<SyntheticDemoScreen visualOnly productChat />);
+      expect(output()).toContain('DOUHAOYUY');
+      expect(nodes('product-login')).toHaveLength(1);
+      expect(nodes('account-freeform-input')).toHaveLength(0);
+      expect(nodes('dev-chat-history')).toHaveLength(0);
+      await press('nav-me');
+      expect(nodes('visual-open-existing-login')).toHaveLength(1);
+      await press('mode-open');
+      expect(output()).toContain('先去登录／注册，然后才能看到你的模式。');
+      await press('account-qa-patterns-back');
+      await press('nav-chat');
+      account=signedIn;
+      await act(async () => { listeners.get('pageshow')?.({persisted:true}); });
+      expect(nodes('product-start-chat')).toHaveLength(0);
+      expect(nodes('product-retry-history')).toHaveLength(1);
+      latest='empty';
+      await press('product-retry-history');
+      expect(nodes('product-start-chat')).toHaveLength(1);
+      expect(nodes('account-freeform-input')).toHaveLength(0);
+      await press('nav-me');
+      expect(nodes('product-account-info')).toHaveLength(1);
+      expect(output()).toContain(nameA);
+      expect(output()).not.toContain(nameB);
+      expect(nodes('visual-open-existing-login')).toHaveLength(0);
+      await press('product-logout');
+      expect(nodes('product-login')).toHaveLength(1);
+      expect(nodes('account-freeform-input')).toHaveLength(0);
+      expect(request.mock.calls.map(([path])=>path)).toEqual([
+        '/ceshi/api/auth/v1/session', '/ceshi/api/auth/v1/session', historyPath, historyPath, '/ceshi/api/auth/v1/logout',
+      ]);
+      expect(output()).not.toContain(nameA);
+      // Verified signed-in account with stored history bypasses the welcome/Start screen.
+      account=differentAccount;
+      latest='ready';
+      await act(async () => { listeners.get('pageshow')?.({persisted:true}); });
+      expect(nodes('product-start-chat')).toHaveLength(0);
+      // The account-owned thread target is handed to the chat panel, which owns transcript/resume.
+      expect(tree.root.findByType(AccountFreeformPanel).props.initialConversation).toBe(recent.conversation);
+      await press('nav-me');
+      expect(output()).toContain(nameB);
+      expect(output()).not.toContain(nameA);
+      await press('nav-chat');
+      account=guest;
+      await act(async () => { listeners.get('pageshow')?.({persisted:true}); });
+      expect(nodes('product-login')).toHaveLength(1);
+      expect(nodes('account-freeform-panel')).toHaveLength(0);
+      expect(output()).not.toContain(nameB);
+      await act(async () => tree.unmount());
+      mounted=false;
+    } finally {
+      if (oldEnv === undefined) delete process.env.EXPO_PUBLIC_APP_ENV;
+      else process.env.EXPO_PUBLIC_APP_ENV = oldEnv;
+      if (oldDocument) Object.defineProperty(globalThis, 'document', oldDocument);
+      else Reflect.deleteProperty(globalThis, 'document');
+    }
+  });
   it('opens the five-screen visual preview from the ordinary site without touching browser data or real transport', async () => {
     await mount();
     await login();

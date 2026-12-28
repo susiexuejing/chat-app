@@ -12,7 +12,7 @@ const same=(a,b)=>valid(b,a.requestId)&&['owner','session','conversation','reque
  a.history.every((m,i)=>m?.role===b.history[i]?.role&&m?.content===b.history[i]?.content);
 
 export function createOwnerModelRelay({enabled=false,environment,isVerifiedPrivatePeer,resolvePending,
- resolveApproval,createSender=createStandingGuardedBailian,guardedDispatch,dispatchProvider}={}){
+ resolveApproval,createSender=createStandingGuardedBailian,guardedDispatch,dispatchProvider,onProviderTiming}={}){
  if(enabled!==true||environment!=='DEV'||![isVerifiedPrivatePeer,resolvePending,resolveApproval,createSender,guardedDispatch,dispatchProvider].every(x=>typeof x==='function'))
   return async()=>unavailable();
  return async function requestTurn(peer,{requestId,...unexpected}={},signal){
@@ -24,7 +24,7 @@ export function createOwnerModelRelay({enabled=false,environment,isVerifiedPriva
    const first={...incoming,history:incoming.history.map(m=>Object.freeze({role:m?.role,content:m?.content}))};
    const stillCurrent=async()=>!signal?.aborted&&await isVerifiedPrivatePeer(peer)===true&&
       !signal?.aborted&&same(first,await resolvePending(peer,requestId,signal))&&!signal?.aborted;
-   const send=createSender({enabled:true,guardedDispatch,dispatch:dispatchProvider,
+   const send=createSender({enabled:true,guardedDispatch,dispatch:dispatchProvider,onProviderTiming,
     resolveApproval:async session=>{
      if(session!==first.session||!await stillCurrent())return null;
      const a=await resolveApproval(first.owner,first.session,signal);

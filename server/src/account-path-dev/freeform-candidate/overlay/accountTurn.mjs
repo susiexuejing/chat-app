@@ -50,9 +50,9 @@ export function createDevAccountTurn({enabled=false,reserve,generate,compare,res
     if (signal?.aborted) return {status:'cancelled'};
     if ((enableExplicitCorrection===true||requirePreviewConsent===true) && response?.accountSendStatus==='limited') return {status:'limited'};
     if ((enableExplicitCorrection===true||requirePreviewConsent===true) && response?.verdict!=='complete-visible') return {status:'try-again'};
-    const reply=normalized(response?.reply,1800);
-    if (!reply) return {status:'try-again'};
-    const done={status:'complete',requestId,reply,hint:null};
+    const rawReply=response?.reply;
+    if (!normalized(rawReply,1800)) return {status:'try-again'};
+    const done={status:'complete',requestId,reply:rawReply,hint:null};
     // The explicit preview flow owns all writes. A paid chat reply by itself
     // never writes a legacy dated observation or changes a record.
     if (requirePreviewConsent===true) return done;
