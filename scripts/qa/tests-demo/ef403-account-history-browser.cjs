@@ -195,7 +195,8 @@ const oldText='昨晚下楼散了会儿步。',oldReply='回来啦。';
   await panel.getByText('新对话',{exact:true}).waitFor();
   assert.equal(await panel.getByTestId('account-freeform-user').count(),0);
   await panel.getByTestId('account-freeform-input').fill('只核对按钮，不发消息');
-  assert.equal(await panel.getByTestId('account-freeform-send').isEnabled(),true);
+  // The blank title is immediate; the button must still wait for server readiness.
+  await panel.getByTestId('account-freeform-send').click({trial:true});
   assert.equal(sends.length,1);
   assert.deepEqual(errors,[]);
   readOnly=false;
