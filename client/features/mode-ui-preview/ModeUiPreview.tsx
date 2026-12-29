@@ -53,10 +53,11 @@ function Steps({ steps }: { steps: Mode['exercise']['steps'] }) {
   )}</View>;
 }
 
-export default function ModeUiPreview() {
+export default function ModeUiPreview({ onExit }: { onExit?: () => void } = {}) {
+  const embedded = Boolean(onExit);
   const [modes, setModes] = useState(() => [...initialModes, { ...initialModes[1], id: 'empty', name: '试着留一点停顿', entries: [] }]);
   const [persona, setPersona] = useState<Persona>('sample');
-  const [page, setPage] = useState<Page>('me');
+  const [page, setPage] = useState<Page>(onExit ? 'list' : 'me');
   const [selected, setSelected] = useState<string>();
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
@@ -87,17 +88,9 @@ export default function ModeUiPreview() {
     }]}));
   }
   const labels: Record<Page, string> = { me: '我的', list: '我的模式', detail: '模式详情', edit: '编辑模式', journal: '今天的练习' };
-  const back = page === 'list' ? () => setPage('me') : page === 'detail' ? toList : page === 'journal' ? closeJournal : () => setPage('detail');
-  return <Screen backgroundColor={paper}>
-    <View style={styles.frame}>
-      <View style={styles.previewRibbon}><Text style={styles.ribbonText}>EF-404 · 隔离 UI 预览</Text><Text style={styles.ribbonText}>虚构示例 · 未连接服务</Text></View>
-      <View style={styles.header}>
-        {page === 'me' ? <View style={styles.headerEdge} /> : <Pressable accessibilityRole="button" accessibilityLabel="返回" testID="mode-preview-back" onPress={back} style={styles.headerEdge}><Ionicons name="chevron-back" size={20} color={ink} /></Pressable>}
-        <Text accessibilityRole="header" style={styles.navTitle}>{labels[page]}</Text>
-        {page === 'detail' && mode ? <Pressable accessibilityRole="button" onPress={() => { setName(mode.name); setPage('edit'); }} style={styles.headerEdge}><Text style={styles.editLink}>编辑</Text></Pressable> : <View style={styles.headerEdge}/>}
-      </View>
-      <ScrollView key={page} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        {(page === 'me' || page === 'list') && <View style={styles.previewControls}>
+  const back = page === 'list' ? (onExit ?? (() => setPage('me'))) : page === 'detail' ? toList : page === 'journal' ? closeJournal : () => setPage('detail');
+  const content = <>
+        {!embedded && (page === 'me' || page === 'list') && <View style={styles.previewControls}>
           <Text style={styles.small}>预览状态</Text>
           <View style={styles.row}>
             {([['sample','有模式'],['empty','无模式'],['guest','未登录'],['no-paths','无路径']] as const).map(([key, label]) =>
@@ -162,12 +155,25 @@ export default function ModeUiPreview() {
           <View style={styles.row}><Action label="先不记" run={closeJournal}/><Action label="保存记录" tone="green" disabled={!note.trim()} run={() => saveJournal(mode)}/></View>
           <Text style={styles.body}>保存到这个模式的路径，不改变原来的聊天记录。</Text>
         </>}
-      </ScrollView>
-    </View>
-  </Screen>;
+  </>;
+  const frame = <View testID="ef404-mode-experience" style={[styles.frame, embedded && styles.embeddedFrame]}>
+      <View style={styles.previewRibbon}>
+        <Text style={styles.ribbonText}>{embedded ? '模式交互体验' : 'EF-404 · 隔离 UI 预览'}</Text>
+        <Text style={styles.ribbonText}>{embedded ? '虚构示例 · 不保存到账号' : '虚构示例 · 未连接服务'}</Text>
+      </View>
+      <View style={styles.header}>
+        {page === 'me' ? <View style={styles.headerEdge} /> : <Pressable accessibilityRole="button" accessibilityLabel="返回" testID="mode-preview-back" onPress={back} style={styles.headerEdge}><Ionicons name="chevron-back" size={20} color={ink} /></Pressable>}
+        <Text accessibilityRole="header" style={styles.navTitle}>{labels[page]}</Text>
+        {page === 'detail' && mode ? <Pressable accessibilityRole="button" onPress={() => { setName(mode.name); setPage('edit'); }} style={styles.headerEdge}><Text style={styles.editLink}>编辑</Text></Pressable> : <View style={styles.headerEdge}/>}
+      </View>
+      {embedded ? <View key={page} style={styles.content}>{content}</View> :
+        <ScrollView key={page} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>{content}</ScrollView>}
+    </View>;
+  return embedded ? frame : <Screen backgroundColor={paper}>{frame}</Screen>;
 }
 const styles = StyleSheet.create({
   frame:{ width:'100%', maxWidth:520, alignSelf:'center', flex:1, backgroundColor:paper },
+  embeddedFrame:{ flex:undefined },
   previewRibbon:{ paddingHorizontal:16, paddingVertical:8, backgroundColor:'#eaf0e4', flexDirection:'row', justifyContent:'space-between', flexWrap:'wrap', gap:4 },
   ribbonText:{ color:green, fontSize:11, fontWeight:'600' },
   header:{ minHeight:52, flexDirection:'row', alignItems:'center', justifyContent:'space-between', marginHorizontal:16, borderBottomWidth:1, borderColor:border },

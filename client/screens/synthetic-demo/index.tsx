@@ -122,7 +122,14 @@ export default function SyntheticDemoScreen({ visualOnly = false, productChat = 
 
 // In this explicit QA mode account rows never enter the browser demo repository.
 type DisplayAccountPathRow = AccountPathRow | AccountPendingPathRow;
-function AccountPathPanel({back, freeform, backLabel='返回我的', product=false}: {back: () => void; freeform: boolean; backLabel?: string; product?: boolean}) {
+const EmbeddedModeUiPreview = React.lazy(() => import('@/features/mode-ui-preview/ModeUiPreview'));
+
+function AccountPathPanel({back, freeform, backLabel='返回我的', product=false, allowModeExample=false}: {back: () => void; freeform: boolean; backLabel?: string; product?: boolean; allowModeExample?: boolean}) {
+  const [showModeExample,setShowModeExample]=useState(() => {
+    if (!product || !allowModeExample || typeof window==='undefined' || process.env.EXPO_PUBLIC_APP_ENV!=='DEV' || window.location.pathname!=='/') return false;
+    const qa=new URLSearchParams(window.location.search).getAll('qa');
+    return qa.length===1 && qa[0]==='ef404';
+  });
   const [rows,setRows]=useState<readonly DisplayAccountPathRow[]>([]);
   const [partial,setPartial]=useState(false);
   const [modeDetail,setModeDetail]=useState<"pattern"|"pending"|null>(null);
@@ -135,7 +142,7 @@ function AccountPathPanel({back, freeform, backLabel='返回我的', product=fal
   const active=useRef<AbortController|null>(null);
   const pick=(row:DisplayAccountPathRow|null)=>{setSelected(row);setDraft(null);setAskUnlink(false);setNotice('');};
   useEffect(()=>{
-    if (!freeform||typeof window==='undefined'||process.env.EXPO_PUBLIC_APP_ENV!=='DEV') return;
+    if (showModeExample || !freeform||typeof window==='undefined'||process.env.EXPO_PUBLIC_APP_ENV!=='DEV') return;
     const request=new AbortController();
     active.current=request;
     const client=createBrowserAccountPathRehearsal({enabled:true,environment:process.env.EXPO_PUBLIC_APP_ENV,browser:window});
@@ -149,7 +156,8 @@ function AccountPathPanel({back, freeform, backLabel='返回我的', product=fal
     },()=>{
       if (!request.signal.aborted&&active.current===request) setStatus('try-again');
     });
-  },[freeform]);
+    return () => { request.abort(); };
+  },[freeform,showModeExample]);
   useEffect(()=>()=>{active.current?.abort();},[]);
   async function load() {
     if (typeof window==='undefined'||process.env.EXPO_PUBLIC_APP_ENV!=='DEV') return;
@@ -188,6 +196,9 @@ function AccountPathPanel({back, freeform, backLabel='返回我的', product=fal
       setNotice(result.status==='not-current'?'记录有更新，未覆盖。请返回路径列表重新读取。':'操作未完成，没有自动重试。');
     }
   }
+  if (product && allowModeExample && showModeExample && status!=='login-required') return <React.Suspense fallback={<Text>正在打开模式体验…</Text>}>
+    <EmbeddedModeUiPreview onExit={()=>setShowModeExample(false)} />
+  </React.Suspense>;
   const isPending=(row:DisplayAccountPathRow):row is AccountPendingPathRow=>'state' in row&&row.state==='pending';
   if(selected) return <>
     <DemoTop id="account-qa-path-back" title="路径记录" backLabel="返回路径列表" back={()=>{if(!saving)pick(null);}} />
@@ -1036,7 +1047,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, pro
         }} /></Card>
     </>;
     if (page === 'patterns' && productChat) return productSession === 'signed-in'
-      ? <AccountPathPanel back={() => navigate('me')} freeform={accountFreeformEnabled} product />
+      ? <AccountPathPanel back={() => navigate('me')} freeform={accountFreeformEnabled} product allowModeExample />
       : <>
           <DemoTop id="account-qa-patterns-back" title="我的模式" backLabel="返回我的" back={() => navigate('me')} />
           {productSession === 'signed-out' && <Text>先去登录／注册，然后才能看到你的模式。</Text>}
