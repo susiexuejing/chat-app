@@ -38,6 +38,12 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
   const [state,setState]=useState<ComposerState>(empty);
   const [pathsOpen,setPathsOpen]=useState(false);
   const [menuOpen,setMenuOpen]=useState(false);
+  useEffect(()=>{
+    if(!menuOpen||typeof window==='undefined')return;
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape')setMenuOpen(false);};
+    window.addEventListener('keydown',escape);
+    return ()=>window.removeEventListener('keydown',escape);
+  },[menuOpen]);
   const scroll=useRef<ScrollView>(null);
   const closePaths=()=>setPathsOpen(false);
   const [startRetry,setStartRetry]=useState(0);
@@ -216,10 +222,12 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
   // Only park a send when the authenticated server confirms durable history.
   const canPark=durableHistory&&state.status==='pending'&&Boolean(current)&&parked.current.size<4;
   const canRestart=opening==='ready'&&(!busy||canPark)&&localPreview?.status!=='saving'&&Boolean(send.startConversationStatus||send.startConversation);
-  const canRead=canRestart||((opening==='read-only'||opening==='not-available')&&durableHistory);
+  const canRead=canRestart||(durableHistory&&!busy&&!renamingBusy&&
+    (opening==='read-only'||opening==='not-available'||opening==='not-current'||opening==='try-again'));
   const parkedThread=(id:string)=>[...parked.current.values()].includes(id);
   function changeChat(id:string|null){
-    if(!(id===null?canRestart:canRead)||previewRequest.current||renamingBusy||(id!==null&&(parkedThread(id)||id===current)))return;
+    if(id!==null&&id===current){setMenuOpen(false);return;}
+    if(!(id===null?canRestart:canRead)||previewRequest.current||renamingBusy||(id!==null&&parkedThread(id)))return;
     if(canPark&&current){
       if(!composer.park(settled=>{
         if(!parked.current.delete(composer))return;
@@ -338,7 +346,28 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
       </View>
       <Text className="self-start rounded-full px-2 py-1 text-xs" style={{backgroundColor:'#f0e9e1',color:'#51433a'}}>AI 陪伴 · 非诊断 ⓘ</Text>
       <Text testID="account-freeform-title" className="font-semibold text-stone-900">{title}</Text>
-      {menuOpen&&<View className="gap-2 rounded-2xl border border-stone-200 p-3">
+
+    </View>
+    <ScrollView ref={scroll} className="flex-1" keyboardShouldPersistTaps="handled" onContentSizeChange={()=>scroll.current?.scrollToEnd({animated:false})}
+      contentContainerStyle={{paddingHorizontal:16,paddingTop:14,gap:12,paddingBottom:20}}>
+      {conversation}
+    </ScrollView>
+    <View className="gap-1 px-4 py-2">
+      {status}
+      {opening==='read-only'&&<Text accessibilityLiveRegion="polite" className="text-xs text-stone-600">暂不能发送。离开当前对话后，草稿不会保留。</Text>}
+      <View className="flex-row items-center gap-2">
+        <Pressable accessibilityRole="button" accessibilityLabel="聊天选项" onPress={()=>setMenuOpen(v=>!v)}
+          className="items-center justify-center rounded-full border" style={{width:36,height:36,borderColor:'#e2d7cc'}}>
+          <DevVisualIcon name="add" size={22} color="#69574b" />
+        </Pressable>{input}{submit}
+      </View>
+    </View></>:<>{conversation}{opening!=='read-only'&&<>{input}{submit}</>}{status}</>}
+    {foxLayout&&menuOpen&&<View testID="dev-chat-history-overlay"
+      style={{position:'absolute',top:0,bottom:0,left:0,right:0,zIndex:30,flexDirection:'row'}}>
+      <Pressable testID="dev-chat-history-backdrop" accessibilityRole="button" accessibilityLabel="点击遮罩关闭聊天记录"
+        onPress={()=>setMenuOpen(false)} style={{position:'absolute',top:0,bottom:0,left:0,right:0,backgroundColor:'rgba(48,36,29,0.30)'}} />
+      <View testID="dev-chat-history-drawer" accessibilityViewIsModal className="gap-2 px-4 py-5"
+        style={{width:'86%',maxWidth:340,height:'100%',backgroundColor:'#faf6f1',borderRightWidth:1,borderRightColor:'#e2d7cc'}}>
         <View className="flex-row items-center justify-between">
           <Text accessibilityRole="header" className="font-semibold text-stone-900">聊天记录</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="关闭聊天记录" onPress={()=>setMenuOpen(false)}><Text>关闭</Text></Pressable>
@@ -351,10 +380,10 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
           <Pressable accessibilityRole="button" disabled={renamingBusy}
             onPress={()=>setRenaming({id:current,value:title})}><Text>命名当前新对话</Text></Pressable>}
         {durableHistory&&!historyNotice&&!historyItems.length&&<Text>还没有聊天记录。</Text>}
-        <ScrollView style={{maxHeight:232}} keyboardShouldPersistTaps="handled">
+        <ScrollView style={{flexGrow:0,flexShrink:1}} keyboardShouldPersistTaps="handled">
           {durableHistory&&historyItems.map(row=><View key={row.conversation} className="flex-row items-center gap-3 py-2">
             <Pressable accessibilityRole="button" accessibilityState={{selected:current===row.conversation}} className="flex-1"
-              disabled={!canRead||parkedThread(row.conversation)||row.conversation===current} onPress={()=>changeChat(row.conversation)}>
+              disabled={parkedThread(row.conversation)||(row.conversation!==current&&!canRead)} onPress={()=>changeChat(row.conversation)}>
               <Text>{row.title}</Text>
             </Pressable>
             {opening==='ready'&&<Pressable accessibilityRole="button" accessibilityLabel={'重命名 '+row.title} disabled={renamingBusy}
@@ -372,21 +401,8 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
             <Pressable accessibilityRole="button" disabled={renamingBusy} onPress={()=>setRenaming(null)}><Text>取消</Text></Pressable>
           </View>
         </View>}
-      </View>}
-    </View>
-    <ScrollView ref={scroll} className="flex-1" keyboardShouldPersistTaps="handled" onContentSizeChange={()=>scroll.current?.scrollToEnd({animated:false})}
-      contentContainerStyle={{paddingHorizontal:16,paddingTop:14,gap:12,paddingBottom:20}}>
-      {conversation}
-    </ScrollView>
-    <View className="gap-1 px-4 py-2">
-      {status}
-      <View className="flex-row items-center gap-2">
-        <Pressable accessibilityRole="button" accessibilityLabel="聊天选项" onPress={()=>setMenuOpen(v=>!v)}
-          className="items-center justify-center rounded-full border" style={{width:36,height:36,borderColor:'#e2d7cc'}}>
-          <DevVisualIcon name="add" size={22} color="#69574b" />
-        </Pressable>{opening!=='read-only'&&<>{input}{submit}</>}
       </View>
-    </View></>:<>{conversation}{opening!=='read-only'&&<>{input}{submit}</>}{status}</>}
+    </View>}
     {pathsOpen&&renderOwnPaths&&<Modal animationType="none" onRequestClose={closePaths}>
       <ScrollView className="flex-1 bg-stone-50" keyboardShouldPersistTaps="handled"
         contentContainerStyle={{padding:16,gap:16,width:'100%',maxWidth:430,alignSelf:'center'}}>
