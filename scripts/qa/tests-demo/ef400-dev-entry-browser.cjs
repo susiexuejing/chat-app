@@ -85,6 +85,9 @@ const turns = [
             started++;
             return signedIn ? (chatAvailable ? reply({status:'ready',conversation:thread}) : reply({status:'not-found'},404)) : reply({status:'login-required'},401);
           }
+          if (data.operation==='list') {
+            return signedIn ? reply({status:'history',items:[],next:null}) : reply({status:'login-required'},401);
+          }
           if (data.operation==='read') {
             if (!signedIn || data.conversation!==thread || data.after!==null || !persisted.length) return reply({status:'not-found'},404);
             return reply({status:'transcript',conversation:thread,title:'刚从外面回来',items:persisted,next:null});
