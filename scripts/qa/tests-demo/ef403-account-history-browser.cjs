@@ -145,6 +145,13 @@ const oldText='昨晚下楼散了会儿步。',oldReply='回来啦。';
   assert.equal(resumeCount,priorResume);
   assert.equal(sends.length,1);
   assert.deepEqual(errors,[]);
+  await page.getByRole('button',{name:'我的',exact:true}).click();
+  const mode=page.getByTestId('mode-open'),logout=page.getByTestId('product-logout');
+  await mode.waitFor(); await logout.waitFor();
+  assert.equal(await mode.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(248, 239, 229)');
+  assert.equal(await logout.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+  assert.equal(await mode.isEnabled(),true);
+  assert.equal(await logout.isEnabled(),true);
   console.log('DEV root (local bundle): owner’s latest restored, rename/draft naming/empty exclusion, fresh start and late reply isolation, reopen and refresh preserve the original history');
  }finally{completePending?.();await browser?.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(err=>{console.error(err);process.exitCode=1;});
