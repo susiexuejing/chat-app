@@ -173,7 +173,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
     void history.read(current,null,controller.signal).then(page=>{
       if(controller.signal.aborted||revision!==titleEditVersion.current||page.status!=='transcript'||page.conversation!==current)return;
       setTitle(previous=>previous==='新对话'?page.title:previous);
-    },()=>{});
+    },()=>undefined);
     return ()=>controller.abort();
   },[history,current,last,title,state.status]);
   const [displayAttempt,setDisplayAttempt]=useState(0);
