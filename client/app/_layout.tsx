@@ -1,7 +1,8 @@
-import { Stack } from 'expo-router';
+import { Stack, useGlobalSearchParams, usePathname } from 'expo-router';
 import { LogBox } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Provider } from '@/components/Provider';
+import { isModeUiPreview } from '@/features/mode-ui-preview/enabled';
 
 import '../global.css';
 
@@ -11,6 +12,8 @@ LogBox.ignoreLogs([
 ]);
 
 export default function RootLayout() {
+  const pathname = usePathname();
+  const { preview } = useGlobalSearchParams<{ preview?: string }>();
   return (
     <Provider>
         <Stack
@@ -24,7 +27,8 @@ export default function RootLayout() {
           <Stack.Screen name="(live)" options={{ title: "" }} />
           <Stack.Screen name="demo" options={{ title: "" }} />
         </Stack>
-      <Toast />
+      {/* The isolated preview uses inline feedback; the global 340px toast would overflow a 320px viewport. */}
+      {!isModeUiPreview(pathname, preview) && <Toast />}
     </Provider>
   );
 }
