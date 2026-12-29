@@ -63,6 +63,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
   const [historyProof,setHistoryProof]=useState<ChatHistoryClient|null>(null);
   const historyRequest=useRef<AbortController|null>(null);
   const renameRequest=useRef<AbortController|null>(null);
+  const titleEditVersion=useRef(0);
   const [renaming,setRenaming]=useState<{id:string;value:string}|null>(null);
   const [renamingBusy,setRenamingBusy]=useState(false);
   const history=send.history;
@@ -164,6 +165,17 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
   }
   const newest=state.messages[state.messages.length-1];
   const last=!newest?.restored?newest?.requestId:undefined;
+  // An unnamed conversation only gets its permanent title after the reply is stored.
+  useEffect(()=>{
+    if(!foxLayout||!history||!current||!last||title!=='新对话'||state.status==='pending'||state.status==='complete-history-not-saved')return;
+    const controller=new AbortController();
+    const revision=titleEditVersion.current;
+    void history.read(current,null,controller.signal).then(page=>{
+      if(controller.signal.aborted||revision!==titleEditVersion.current||page.status!=='transcript'||page.conversation!==current)return;
+      setTitle(previous=>previous==='新对话'?page.title:previous);
+    },()=>undefined);
+    return ()=>controller.abort();
+  },[foxLayout,history,current,last,title,state.status]);
   const [displayAttempt,setDisplayAttempt]=useState(0);
   const [confirmation,setConfirmation]=useState<{id:string;attempt:number;ok:boolean}|null>(null);
   const displayReceipt=confirmation&&confirmation.id===last&&confirmation.attempt===displayAttempt?confirmation:null;
@@ -255,6 +267,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
     const selection=renaming;
     if(opening!=='ready'||!history||!selection||!selection.value.trim()||renameRequest.current)return;
     const controller=new AbortController();
+    titleEditVersion.current+=1;
     renameRequest.current=controller;
     setRenamingBusy(true);
     try{
