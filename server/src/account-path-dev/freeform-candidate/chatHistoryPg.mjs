@@ -11,6 +11,15 @@ const text=(value,max)=>typeof value==='string'&&value.trim()&&Array.from(value)
   !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(value);
 const timestamp="to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')";
 
+// Use only text already persisted for this owner; do not make a model request.
+export function firstConversationTitle(message){
+  const normalized=message.replace(/[\u0000-\u001F\u007F]/gu,' ').replace(/\s+/gu,' ').trim();
+  const firstClause=normalized.split(/[。！？!?；;，、,\n]+/u).map(part=>part.trim()).find(part=>/[\p{L}\p{N}\p{S}]/u.test(part));
+  const letters=Array.from(firstClause||normalized);
+  if(!letters.some(char=>/[\p{L}\p{N}\p{S}]/u.test(char)))return '聊天记录';
+  return letters.length>24?`${letters.slice(0,23).join('').trimEnd()}…`:letters.join('');
+}
+
 function pack(body,rows,cursorFor){
   const selected=[];
   for(const row of rows) {
@@ -27,10 +36,11 @@ function pack(body,rows,cursorFor){
 export function createChatHistoryPg({db,transaction}={}){
  if(typeof db?.query!=='function'||typeof transaction!=='function')throw TypeError('missing history dependencies');
  return Object.freeze({
-   async append(owner,conversation,{requestId,userText,assistantText,defaultTitle='新对话'}={}){
-     if(![owner,conversation,requestId].every(isId)||!text(userText,1200)||!text(assistantText,900)||!text(defaultTitle,80))
+   async append(owner,conversation,{requestId,userText,assistantText,defaultTitle}={}){
+     if(![owner,conversation,requestId].every(isId)||!text(userText,1200)||!text(assistantText,900)||(defaultTitle!==undefined&&!text(defaultTitle,80)))
        return reply('invalid-request');
-     const title=defaultTitle.trim();
+     // ON CONFLICT leaves existing titles (including manually named drafts) untouched.
+     const title=defaultTitle===undefined?firstConversationTitle(userText):defaultTitle.trim();
      return transaction(async tx=>{
        await tx.query(`INSERT INTO ${threads}(id,account_id,title) VALUES($1,$2,$3) ON CONFLICT(id) DO NOTHING`,[conversation,owner,title]);
        const owned=await tx.query(`SELECT 1 FROM ${threads} WHERE id=$1 AND account_id=$2 FOR UPDATE`,[conversation,owner]);

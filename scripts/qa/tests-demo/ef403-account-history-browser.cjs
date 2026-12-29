@@ -13,10 +13,11 @@ const oldText='昨晚下楼散了会儿步。',oldReply='回来啦。';
 (async()=>{
  const server=createServer('client/dist-path-rehearsal');
  server.listen(0,'127.0.0.1');await once(server,'listening');
- let readOnly=false, startAllowed=true, rejectedStarts=0, resumeCount=0;
+ let readOnly=false, startAllowed=true, rejectedStarts=0, resumeCount=0, freshSaved=null;
  let browser,completePending,storedLate=null,draftTitle=null,title='下班路上',started=0,errors=[],sends=[];
  const heldReply=new Promise(resolve=>{completePending=resolve;});
  const summary=()=>({conversation:old,title,updatedAt:'2026-12-28T01:12:00.000000Z'});
+ const freshSummary=()=>({conversation:fresh,title:freshSaved.title,updatedAt:'2026-12-28T01:30:00.000000Z'});
  try{
   browser=await chromium.launch();
   const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
@@ -32,9 +33,13 @@ const oldText='昨晚下楼散了会儿步。',oldReply='回来啦。';
    if(url.pathname===base+'/turn'){
     const data=req.postDataJSON();
     switch(data.operation){
-     case 'latest': return reply({status:'latest',thread:summary()});
-     case 'list': return reply({status:'history',items:[summary()],next:null});
+     case 'latest': return reply({status:'latest',thread:freshSaved?freshSummary():summary()});
+     case 'list': return reply({status:'history',items:freshSaved?[freshSummary(),summary()]:[summary()],next:null});
      case 'read':
+      if(data.conversation===fresh&&freshSaved)return reply({status:'transcript',conversation:fresh,title:freshSaved.title,...(readOnly?{readOnly:true}:{}),items:[
+       {role:'user',requestId:freshSaved.requestId,position:'6',content:freshSaved.text},
+       {role:'assistant',requestId:freshSaved.requestId,position:'7',content:'收到。'},
+      ],next:null});
       if(data.conversation!==old)break;
       return reply({status:'transcript',conversation:old,title,...(readOnly?{readOnly:true}:{}),items:data.after===null?
         [{role:'user',requestId:oldReq,position:'2',content:oldText}]:
@@ -55,7 +60,13 @@ const oldText='昨晚下楼散了会儿步。',oldReply='回来啦。';
       if(data.conversation!==old)break;
       title=data.title;return reply({status:'renamed',conversation:old,title});
      case 'start': if(!startAllowed){rejectedStarts+=1;return reply({status:'not-found'},404);} started+=1;draftTitle=null;return reply({status:'ready',conversation:fresh});
-     case undefined: sends.push(data);await heldReply;storedLate=data.requestId;return reply({status:'complete',requestId:data.requestId,reply:lateReply});
+     case undefined:
+      sends.push(data);
+      if(data.conversation===fresh){
+       freshSaved={requestId:data.requestId,text:data.text,title:draftTitle??'下班路过面包店'};
+       return reply({status:'complete',requestId:data.requestId,reply:'收到。'});
+      }
+      await heldReply;storedLate=data.requestId;return reply({status:'complete',requestId:data.requestId,reply:lateReply});
     }
     errors.push('unexpected history routing');return reply({status:'invalid-request'},400);
    }
@@ -79,6 +90,12 @@ const oldText='昨晚下楼散了会儿步。',oldReply='回来啦。';
   await drawer.waitFor();
   const drawerBox=await drawer.boundingBox(),panelBox=await panel.boundingBox();
   assert.ok(drawerBox&&panelBox&&Math.abs(drawerBox.x-panelBox.x)<2&&drawerBox.width<panelBox.width&&drawerBox.y===panelBox.y,'history overlays the left edge');
+  const newChat=drawer.getByTestId('dev-chat-new');
+  const currentRow=drawer.getByTestId('dev-chat-history-entry').filter({hasText:'下班路上'});
+  await currentRow.waitFor();
+  assert.equal(await newChat.evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(167, 70, 27)');
+  assert.equal(await currentRow.evaluate(node=>getComputedStyle(node.parentElement).backgroundColor),'rgb(248, 231, 213)');
+  assert.equal(await currentRow.getByTestId("dev-chat-history-entry-icon").count(),1);
   await drawer.getByRole('button',{name:'下班路上',exact:true}).click();
   await drawer.waitFor({state:'hidden'});
   assert.deepEqual(await panel.getByTestId('account-freeform-reply').allTextContents(),[oldReply]);
@@ -167,6 +184,18 @@ const oldText='昨晚下楼散了会儿步。',oldReply='回来啦。';
   await panel.getByTestId('account-freeform-input').fill('只核对按钮，不发消息');
   assert.equal(await panel.getByTestId('account-freeform-send').isEnabled(),true);
   assert.equal(sends.length,1);
+  assert.deepEqual(errors,[]);
+  readOnly=false;
+  await panel.getByTestId('account-freeform-input').fill('下班路过面包店，想起他家的黄油卷。');
+  await panel.getByTestId('account-freeform-send').click();
+  await panel.getByTestId('account-freeform-title').filter({hasText:'下班路过面包店'}).waitFor();
+  assert.equal(sends.length,2);
+  assert.equal(sends[1].consent,false);
+  await menu.click();
+  await drawer.getByRole('button',{name:'下班路过面包店',exact:true}).waitFor();
+  readOnly=true;
+  await page.reload();
+  await panel.getByTestId('account-freeform-title').filter({hasText:'下班路过面包店'}).waitFor();
   assert.deepEqual(errors,[]);
   await page.getByRole('button',{name:'我的',exact:true}).click();
   const mode=page.getByTestId('mode-open'),logout=page.getByTestId('product-logout');

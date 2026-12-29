@@ -4,7 +4,7 @@ import {readFile,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {createChatHistoryPg} from './chatHistoryPg.mjs';
+import {createChatHistoryPg,firstConversationTitle} from './chatHistoryPg.mjs';
 import {bindAccountHistoryBoundary} from './accountHistoryBoundary.mjs';
 import client from '../../../../client/features/account-freeform-candidate/accountFreeformClient.js';
 import {createDevPathTransport} from './overlay/pathTransport.mjs';
@@ -15,6 +15,12 @@ const oldThread='00000000-0000-4000-8000-000000000003', recent='00000000-0000-40
 const reqId='00000000-0000-4000-8000-000000000005';
 const origin='https://dev.douhaoyu.cn';
 const entry={requestId:reqId,userText:'会后下楼走了一会儿。',assistantText:'  有出去走走，也好。\n'};
+
+test('automatic title uses a concise first phrase without a provider call',()=>{
+ assert.equal(firstConversationTitle('  下班路过面包店，才想起我挺想念他家的黄油卷。  '),'下班路过面包店');
+ assert.equal(firstConversationTitle('🎨'.repeat(40)),'🎨'.repeat(23)+'…');
+ assert.equal(firstConversationTitle('？！'),'聊天记录');
+});
 
 function makeRoute(history,apiVisits) {
  const accountConversation=bindAccountHistoryBoundary({history,delegate:async(_verified,op)=>{
@@ -79,7 +85,8 @@ test('durable history across DB reopen and login: explicit writes, account isola
    assert.equal((await history.append(owner,oldThread,{...entry,assistantText:'重复但不同'})).status,'not-current');
    assert.equal((await history.append(outsider,oldThread,entry)).status,'not-current');
    const large={...entry,userText:'🎨'.repeat(1200),assistantText:'🐟'.repeat(900)};
-   assert.equal((await history.append(owner,recent,large)).status,'stored');
+   assert.equal((await history.append(owner,recent,{...large,defaultTitle:'预先手动命名'})).status,'stored');
+   assert.equal((await send('owner-old',{operation:'latest'})).body.thread.title,'预先手动命名');
    const changed=await send('owner-old',{operation:'rename',conversation:recent,title:'散步以后'});
    assert.deepEqual(changed.body,{status:'renamed',conversation:recent,title:'散步以后'});
    assert.equal((await send('other',{operation:'rename',conversation:recent,title:'不能改'})).http,409);
@@ -109,6 +116,7 @@ test('durable history across DB reopen and login: explicit writes, account isola
    assert.equal(b.items[0].content,large.assistantText);
    const c=(await send('owner-new',{operation:'read',conversation:oldThread,after:null})).body;
    assert.deepEqual(c.items.map(x=>[x.role,x.content]),[['user',entry.userText],['assistant',entry.assistantText]]);
+   assert.equal(c.title,'会后下楼走了一会儿');
    assert.equal(c.next,null);
  }finally{await db?.close();await rm(dir,{recursive:true,force:true});}
 });
