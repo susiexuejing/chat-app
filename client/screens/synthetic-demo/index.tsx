@@ -976,8 +976,23 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, pro
       {productSession === 'signed-in' && <View testID="product-account-info" className="flex-row items-center gap-3 py-2">
         <ProductBrandMark size={54} /><Text className="text-lg font-bold" style={{ color: soft.color }}>{productAccount.status === 'signed-in' && (productAccount.displayName ?? '我的账号')}</Text>
       </View>}
-      <Button testID="mode-open" title="我的模式" secondary onPress={() => navigate('patterns')} />
-      {productSession === 'signed-in' && <Button testID="product-logout" title="退出登录" secondary onPress={() => void logoutProduct()} />}
+      <Pressable testID="mode-open" accessibilityRole="button" accessibilityLabel="我的模式"
+        onPress={() => navigate('patterns')} className="flex-row items-center gap-3 rounded-2xl border px-3 py-3"
+        style={({pressed}) => ({minHeight:64,borderColor:soft.borderColor,backgroundColor:pressed?'#f1e7db':'#f8efe5'})}>
+        <View className="rounded-full items-center justify-center" style={{width:36,height:36,backgroundColor:'#edf0e5'}}>
+          <DevVisualIcon name="leaf-outline" size={20} color="#50693e" />
+        </View>
+        <View className="flex-1">
+          <Text className="text-base font-bold" style={{color:soft.color}}>我的模式</Text>
+          <Text className="text-sm" style={{color:'#6d594d'}}>回看可能反复出现的经历</Text>
+        </View>
+        <DevVisualIcon name="chevron-forward" size={18} color="#74675d" />
+      </Pressable>
+      {productSession === 'signed-in' && <Pressable testID="product-logout" accessibilityRole="button" accessibilityLabel="退出登录"
+        onPress={() => void logoutProduct()} className="self-center items-center justify-center px-4"
+        style={({pressed}) => ({minHeight:44,borderRadius:12,backgroundColor:pressed?'#f1e7db':'transparent'})}>
+        <Text className="text-sm font-semibold" style={{color:'#6d594d'}}>退出登录</Text>
+      </Pressable>}
     </>;
     if (visual && page === 'me') return <>
       <View className="flex-row items-center justify-between"><Text className="text-2xl font-bold" style={{ color: soft.color }}>我的</Text><Pressable accessibilityRole="button" accessibilityLabel="账户信息" onPress={() => setShowVisualAccount(true)} style={{ minHeight: 44, justifyContent: 'center' }}><DevVisualIcon name="settings-outline" size={21} color={soft.color} /></Pressable></View>
