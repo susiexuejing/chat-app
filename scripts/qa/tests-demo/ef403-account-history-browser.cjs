@@ -27,7 +27,7 @@ const oldText='昨晚下楼散了会儿步。',oldReply='回来啦。';
    const reply=(json,status=200)=>route.fulfill({status,json});
    if(url.origin!==origin)return route.abort();
    if(url.pathname==='/ceshi/api/auth/v1/session')return reply({status:'signed-in'});
-   if(url.pathname===base+'/preference')return reply({status:'ready',captureEnabled:false});
+   if(url.pathname===base+'/preference'){errors.push('product chat must not fetch or change the path preference');return reply({status:'ready',captureEnabled:true});}
    if(url.pathname===base+'/turn/shown')return reply({status:'shown'});
    if(url.pathname===base+'/turn'){
     const data=req.postDataJSON();
@@ -106,6 +106,8 @@ const oldText='昨晚下楼散了会儿步。',oldReply='回来啦。';
   await page.reload();
   await panel.getByTestId('account-freeform-reply').waitFor();
   assert.equal(await heading.textContent(),'散步以后');
+  assert.equal(await panel.getByText('允许整理路径（可选）',{exact:true}).count(),0);
+  assert.equal(await panel.getByText('未确认整理设置，这次不会保存路径。',{exact:true}).count(),0);
   assert.equal(started,1);assert.deepEqual(errors,[]);
   await panel.getByTestId('account-freeform-input').fill(lateText);
   await panel.getByTestId('account-freeform-send').click();
@@ -123,6 +125,7 @@ const oldText='昨晚下楼散了会儿步。',oldReply='回来啦。';
   await panel.getByTestId('account-freeform-reply').filter({hasText:lateReply}).waitFor();
   assert.deepEqual(await panel.getByTestId('account-freeform-user').allTextContents(),[oldText,lateText]);
   assert.equal(sends[0].conversation,old);
+  assert.equal(sends[0].consent,false);
   assert.deepEqual(errors,[]);
   readOnly=true;
   const priorResume=resumeCount;
