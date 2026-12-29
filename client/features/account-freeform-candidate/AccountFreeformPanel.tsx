@@ -338,18 +338,22 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
     </View>}
   </>;
   return <View testID="account-freeform-panel" className={foxLayout?"flex-1":"gap-3"} style={foxLayout?{backgroundColor:'#faf6f1'}:undefined}>
-    {foxLayout?<><View className="gap-2 px-4 pb-2">
-      <View className="flex-row items-center justify-between gap-1">
+    {foxLayout?<><View testID="account-freeform-header" className="px-4 pb-2">
+      <View className="flex-row items-center gap-2">
         <Pressable testID="dev-chat-history" accessibilityRole="button" accessibilityLabel="对话列表" accessibilityState={{expanded:menuOpen}} onPress={()=>setMenuOpen(v=>!v)}
-          className="items-center justify-center" style={{width:44,height:44}}>
-          <DevVisualIcon name="menu-outline" size={24} color="#69574b" />
+          className="items-center justify-center" style={{width:44,height:44,flexShrink:0}}>
+          <DevVisualIcon name="menu-outline" size={22} color="#69574b" />
         </Pressable>
-        <Text accessibilityRole="header" className="flex-1 font-bold" style={{color:'#30241d',fontSize:22,fontFamily:'Georgia'}}>{PRODUCT_BRAND}</Text>
-        <ProductBrandMark />
+        <View className="flex-1 flex-row items-center gap-1.5" style={{minWidth:0}}>
+          <ProductBrandMark size={24} />
+          <Text testID="account-freeform-wordmark" numberOfLines={1} className="font-bold"
+            style={{color:'#51433a',fontSize:14,lineHeight:20,fontFamily:'Georgia',flexShrink:1}}>{PRODUCT_BRAND}</Text>
+        </View>
+        <Text testID="account-freeform-disclaimer" className="rounded-full px-2 py-1"
+          style={{backgroundColor:'#f0e9e1',color:'#51433a',fontSize:11,lineHeight:15}}>AI 陪伴 · 非诊断 ⓘ</Text>
       </View>
-      <Text className="self-start rounded-full px-2 py-1 text-xs" style={{backgroundColor:'#f0e9e1',color:'#51433a'}}>AI 陪伴 · 非诊断 ⓘ</Text>
-      <Text testID="account-freeform-title" className="font-semibold text-stone-900">{title}</Text>
-
+      <Text testID="account-freeform-title" accessibilityRole="header" numberOfLines={1} className="font-bold"
+        style={{color:'#30241d',fontSize:22,lineHeight:28}}>{title}</Text>
     </View>
     <ScrollView ref={scroll} className="flex-1" keyboardShouldPersistTaps="handled" onContentSizeChange={()=>scroll.current?.scrollToEnd({animated:false})}
       contentContainerStyle={{paddingHorizontal:16,paddingTop:14,gap:12,paddingBottom:20}}>
