@@ -85,6 +85,9 @@ const turns = [
             started++;
             return signedIn ? (chatAvailable ? reply({status:'ready',conversation:thread}) : reply({status:'not-found'},404)) : reply({status:'login-required'},401);
           }
+          if (data.operation==='list') {
+            return signedIn ? reply({status:'history',items:[],next:null}) : reply({status:'login-required'},401);
+          }
           if (data.operation==='read') {
             if (!signedIn || data.conversation!==thread || data.after!==null || !persisted.length) return reply({status:'not-found'},404);
             return reply({status:'transcript',conversation:thread,title:'刚从外面回来',items:persisted,next:null});
@@ -145,7 +148,12 @@ const turns = [
         assert.equal(pathReads,0,'guest mode must not query own paths');
       } else if (!chatAvailable) {
         await page.getByRole('button',{name:'开始聊天',exact:true}).click();
-        await panel.getByText('聊天暂时不可用，消息未发送。',{exact:true}).waitFor();
+        await panel.getByRole('heading',{name:'新对话',exact:true}).waitFor();
+        assert.equal(await panel.getByText('聊天暂时不可用，消息未发送。',{exact:true}).count(),0);
+        assert.equal(await panel.getByTestId('account-freeform-start-retry').count(),0);
+        await panel.getByRole('button',{name:'对话列表',exact:true}).click();
+        await panel.getByTestId('dev-chat-new').waitFor();
+        await panel.getByRole('button',{name:'关闭聊天记录',exact:true}).click();
         await input.fill('只输入，不发送。');
         assert.equal(await send.isDisabled(),true);
         assert.equal(await panel.getByTestId('account-freeform-capture').count(),0);
