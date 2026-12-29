@@ -126,7 +126,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
   const [preference,setPreference]=useState<Preference|null>(null);
   const verified=preference?.client===send?preference:null;
   const capture=verified?.value??null;
-  const showCapture=opening==='ready';
+  const showCapture=opening!=='read-only'&&(!foxLayout||opening==='ready');
   const syncing=verified?.pending??Boolean(send.readCapturePreference);
   const retryCapture=verified?.retry??null;
   const preferenceRequest=useRef<AbortController|null>(null);
