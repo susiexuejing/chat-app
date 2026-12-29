@@ -234,9 +234,11 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
     state.status==='pending'?'正在回复…':'';
   // Only park a send when the authenticated server confirms durable history.
   const canPark=durableHistory&&state.status==='pending'&&Boolean(current)&&parked.current.size<4;
-  // Opening a fresh thread rechecks access on the server; it cannot send a turn.
-  const canOfferNewChat=opening==='ready'||opening==='read-only';
-  const canRestart=canOfferNewChat&&(!busy||canPark)&&localPreview?.status!=='saving'&&Boolean(send.startConversationStatus||send.startConversation);
+  // A product draft is usable as a blank screen even when DEV cannot open a
+  // send session. The explicit New Chat control never falls back to history.
+  const canStartThread=Boolean(send.startConversationStatus||send.startConversation);
+  const canOfferNewChat=foxLayout?canStartThread&&opening!=='login-required':opening==='ready'||opening==='read-only';
+  const canRestart=canOfferNewChat&&opening!=='starting'&&(!busy||canPark)&&localPreview?.status!=='saving'&&canStartThread;
   const canRead=canRestart||(durableHistory&&!busy&&!renamingBusy&&
     (opening==='read-only'||opening==='not-available'||opening==='not-permitted'||opening==='not-current'||opening==='try-again'));
   const parkedThread=(id:string)=>[...parked.current.values()].includes(id);
@@ -257,6 +259,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
     setPreviewState(null);
     setRenaming(null);
     setCurrent(null);
+    setTitle(id===null?'新对话':historyItems.find(row=>row.conversation===id)?.title??'聊天记录');
     setChosen(id);
     setMenuOpen(false);
     setConversationGeneration(generation=>generation+1);
@@ -302,9 +305,9 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
       {capture===null&&!syncing&&<Text className="text-xs text-stone-600">未确认整理设置，这次不会保存路径。</Text>}
     </View>}
     {opening==='starting'&&<Text accessibilityLiveRegion="polite">正在开启对话…</Text>}
-    {opening==='read-only'&&<Text accessibilityLiveRegion="polite">聊天暂不可用，你仍可以查看已保存的对话。</Text>}
-    {opening!=='starting'&&opening!=='ready'&&opening!=='read-only'&&<View className="gap-1">
-      <Text accessibilityLiveRegion="polite">{foxLayout&&opening==='not-available'?'聊天暂时不可用，消息未发送。':openingNotices[opening]??'暂时没能开启对话。'}</Text>
+    {!foxLayout&&opening==='read-only'&&<Text accessibilityLiveRegion="polite">聊天暂不可用，你仍可以查看已保存的对话。</Text>}
+    {(!foxLayout||chosen!==null)&&opening!=='starting'&&opening!=='ready'&&opening!=='read-only'&&<View className="gap-1">
+      <Text accessibilityLiveRegion="polite">{foxLayout?'暂时无法打开这段对话。':openingNotices[opening]??'暂时没能开启对话。'}</Text>
       <Pressable testID="account-freeform-start-retry" accessibilityRole="button"
         onPress={()=>setStartRetry(i=>i+1)}><Text>重试开启对话</Text></Pressable>
     </View>}
@@ -372,7 +375,6 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
     </ScrollView>
     <View className="gap-1 px-4 py-2">
       {status}
-      {opening==='read-only'&&<Text accessibilityLiveRegion="polite" className="text-xs text-stone-600">暂不能发送。离开当前对话后，草稿不会保留。</Text>}
       <View className="flex-row items-center gap-2">
         <Pressable accessibilityRole="button" accessibilityLabel="聊天选项" onPress={()=>setMenuOpen(v=>!v)}
           className="items-center justify-center rounded-full border" style={{width:36,height:36,borderColor:'#e2d7cc'}}>
