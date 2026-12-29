@@ -221,9 +221,11 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
     state.status==='pending'?'正在回复…':'';
   // Only park a send when the authenticated server confirms durable history.
   const canPark=durableHistory&&state.status==='pending'&&Boolean(current)&&parked.current.size<4;
-  const canRestart=opening==='ready'&&(!busy||canPark)&&localPreview?.status!=='saving'&&Boolean(send.startConversationStatus||send.startConversation);
+  // Opening a fresh thread rechecks access on the server; it cannot send a turn.
+  const canOfferNewChat=opening==='ready'||opening==='read-only';
+  const canRestart=canOfferNewChat&&(!busy||canPark)&&localPreview?.status!=='saving'&&Boolean(send.startConversationStatus||send.startConversation);
   const canRead=canRestart||(durableHistory&&!busy&&!renamingBusy&&
-    (opening==='read-only'||opening==='not-available'||opening==='not-current'||opening==='try-again'));
+    (opening==='read-only'||opening==='not-available'||opening==='not-permitted'||opening==='not-current'||opening==='try-again'));
   const parkedThread=(id:string)=>[...parked.current.values()].includes(id);
   function changeChat(id:string|null){
     if(id!==null&&id===current){setMenuOpen(false);return;}
@@ -372,7 +374,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
           <Text accessibilityRole="header" className="font-semibold text-stone-900">聊天记录</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="关闭聊天记录" onPress={()=>setMenuOpen(false)}><Text>关闭</Text></Pressable>
         </View>
-        {opening==='ready'&&<Pressable accessibilityRole="button" disabled={!canRestart} onPress={restartChat}><Text>＋ 新对话</Text></Pressable>}
+        {canOfferNewChat&&<Pressable accessibilityRole="button" disabled={!canRestart} onPress={restartChat}><Text>＋ 新对话</Text></Pressable>}
         {!!historyNotice&&<Text accessibilityLiveRegion="polite">{historyNotice}</Text>}
         {historyNotice==='暂时无法读取聊天记录。'&&
           <Pressable accessibilityRole="button" onPress={()=>setHistoryReload(v=>v+1)}><Text>重新加载</Text></Pressable>}
