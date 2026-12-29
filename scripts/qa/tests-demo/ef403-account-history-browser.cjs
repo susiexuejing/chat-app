@@ -13,6 +13,7 @@ const oldText='昨晚下楼散了会儿步。',oldReply='回来啦。';
 (async()=>{
  const server=createServer('client/dist-path-rehearsal');
  server.listen(0,'127.0.0.1');await once(server,'listening');
+ let readOnly=false, resumeCount=0;
  let browser,completePending,storedLate=null,draftTitle=null,title='下班路上',started=0,errors=[],sends=[];
  const heldReply=new Promise(resolve=>{completePending=resolve;});
  const summary=()=>({conversation:old,title,updatedAt:'2026-12-28T01:12:00.000000Z'});
@@ -35,13 +36,15 @@ const oldText='昨晚下楼散了会儿步。',oldReply='回来啦。';
      case 'list': return reply({status:'history',items:[summary()],next:null});
      case 'read':
       if(data.conversation!==old)break;
-      return reply({status:'transcript',conversation:old,title,items:data.after===null?
+      return reply({status:'transcript',conversation:old,title,...(readOnly?{readOnly:true}:{}),items:data.after===null?
         [{role:'user',requestId:oldReq,position:'2',content:oldText}]:
         [{role:'assistant',requestId:oldReq,position:'3',content:oldReply},...(storedLate?[
           {role:'user',requestId:storedLate,position:'4',content:lateText},
           {role:'assistant',requestId:storedLate,position:'5',content:lateReply},
         ]:[])],next:data.after===null?'2':null});
      case 'resume':
+      resumeCount+=1;
+      if(readOnly){errors.push('resume must not run in read-only');return reply({status:'not-found'},404);}
       if(data.conversation!==old||data.through!==(storedLate??oldReq))break;
       return reply({status:'ready',conversation:old});
      case 'rename':
@@ -112,6 +115,19 @@ const oldText='昨晚下楼散了会儿步。',oldReply='回来啦。';
   await panel.getByTestId('account-freeform-reply').filter({hasText:lateReply}).waitFor();
   assert.deepEqual(await panel.getByTestId('account-freeform-user').allTextContents(),[oldText,lateText]);
   assert.equal(sends[0].conversation,old);
+  assert.deepEqual(errors,[]);
+  readOnly=true;
+  const priorResume=resumeCount;
+  await page.reload();
+  await panel.getByText('聊天暂不可用，你仍可以查看已保存的对话。',{exact:true}).waitFor();
+  assert.deepEqual(await panel.getByTestId('account-freeform-reply').allTextContents(),[oldReply,lateReply]);
+  assert.equal(await panel.getByTestId('account-freeform-input').count(),0);
+  assert.equal(await panel.getByTestId('account-freeform-send').count(),0);
+  await menu.click();
+  assert.equal(await panel.getByRole('button',{name:'＋ 新对话',exact:true}).count(),0);
+  assert.equal(await panel.getByRole('button',{name:'重命名 散步以后'}).count(),0);
+  assert.equal(resumeCount,priorResume);
+  assert.equal(sends.length,1);
   assert.deepEqual(errors,[]);
   console.log('DEV root (local bundle): owner’s latest restored, rename/draft naming/empty exclusion, fresh start and late reply isolation, reopen and refresh preserve the original history');
  }finally{completePending?.();await browser?.close();await new Promise(resolve=>server.close(resolve));}
