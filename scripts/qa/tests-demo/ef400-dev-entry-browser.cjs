@@ -36,6 +36,7 @@ const turns = [
       let pathReads = 0;
       const loginHits = [];
       let count = 0;
+      const persisted = [];
       const shown = [];
       const errors = [];
       const thread = '20000000-0000-4000-8000-000000000001';
@@ -84,11 +85,19 @@ const turns = [
             started++;
             return signedIn ? (chatAvailable ? reply({status:'ready',conversation:thread}) : reply({status:'not-found'},404)) : reply({status:'login-required'},401);
           }
+          if (data.operation==='read') {
+            if (!signedIn || data.conversation!==thread || data.after!==null || !persisted.length) return reply({status:'not-found'},404);
+            return reply({status:'transcript',conversation:thread,title:'刚从外面回来',items:persisted,next:null});
+          }
           const next = turns[count++];
           if (!signedIn || !next || data.conversation!==thread || data.text!==next[0] || data.consent!==false || shown.length!==count-1) {
             errors.push('unexpected turn or missing display acknowledgment');
             return reply({status:'unexpected'},400);
           }
+          persisted.push(
+            {role:'user',requestId:data.requestId,position:String(persisted.length+1),content:next[0]},
+            {role:'assistant',requestId:data.requestId,position:String(persisted.length+2),content:next[1]},
+          );
           return reply({status:'complete',requestId:data.requestId,reply:next[1]});
         }
         if (req.method()!=='GET'||url.pathname.startsWith('/api')||url.pathname.startsWith('/ceshi/')) {
@@ -182,6 +191,7 @@ const turns = [
           await panel.getByTestId('account-freeform-reply').filter({hasText:received}).waitFor();
         }
         await panel.getByText('正在确认上一条回复…').waitFor({state:'hidden'});
+        await header.getByRole('heading',{name:'刚从外面回来',exact:true}).waitFor();
         assert.equal(count,2);
         assert.equal(shown.length,2);
         await page.getByTestId('nav-me').click();
