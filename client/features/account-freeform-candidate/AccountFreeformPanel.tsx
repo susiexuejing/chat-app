@@ -349,8 +349,6 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
           <Text testID="account-freeform-wordmark" numberOfLines={1} className="font-bold"
             style={{color:'#51433a',fontSize:14,lineHeight:20,fontFamily:'Georgia',flexShrink:1}}>{PRODUCT_BRAND}</Text>
         </View>
-        <Text testID="account-freeform-disclaimer" className="rounded-full px-2 py-1"
-          style={{backgroundColor:'#f0e9e1',color:'#51433a',fontSize:11,lineHeight:15}}>AI 陪伴 · 非诊断 ⓘ</Text>
       </View>
       <Text testID="account-freeform-title" accessibilityRole="header" numberOfLines={1} className="font-bold"
         style={{color:'#30241d',fontSize:22,lineHeight:28}}>{title}</Text>
@@ -368,6 +366,8 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
           <DevVisualIcon name="add" size={22} color="#69574b" />
         </Pressable>{input}{submit}
       </View>
+      <Text testID="account-freeform-disclaimer"
+        style={{color:'#69574b',fontSize:11,lineHeight:15,textAlign:'center'}}>AI 陪伴 · 非诊断 ⓘ</Text>
     </View></>:<>{conversation}{opening!=='read-only'&&<>{input}{submit}</>}{status}</>}
     {foxLayout&&menuOpen&&<View testID="dev-chat-history-overlay"
       style={{position:'absolute',top:0,bottom:0,left:0,right:0,zIndex:30,flexDirection:'row'}}>
