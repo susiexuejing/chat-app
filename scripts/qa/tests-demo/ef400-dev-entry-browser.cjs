@@ -151,7 +151,30 @@ const turns = [
         assert.equal(await page.getByTestId('visual-open-existing-login').count(),0);
         await page.getByTestId('nav-chat').click();
         await page.getByRole('button',{name:'开始聊天',exact:true}).click();
-        await panel.getByRole('button',{name:'对话列表'}).waitFor();
+        const historyButton = panel.getByRole('button',{name:'对话列表'});
+        await historyButton.waitFor();
+        const header = panel.getByTestId('account-freeform-header');
+        const title = header.getByRole('heading',{name:'新对话',exact:true});
+        const wordmark = header.getByTestId('account-freeform-wordmark');
+        const disclaimer = header.getByTestId('account-freeform-disclaimer');
+        await title.waitFor();
+        await wordmark.waitFor();
+        await disclaimer.waitFor();
+        assert.equal(await wordmark.textContent(),'DOUHAOYUY');
+        assert.equal(await disclaimer.textContent(),'AI 陪伴 · 非诊断 ⓘ');
+        for (const width of [320,390]) {
+          await page.setViewportSize({width,height:844});
+          const [titleSize,wordmarkSize,menuBox,headerBox,disclaimerBox] = await Promise.all([
+            title.evaluate(node=>parseFloat(getComputedStyle(node).fontSize)),
+            wordmark.evaluate(node=>parseFloat(getComputedStyle(node).fontSize)),
+            historyButton.boundingBox(),header.boundingBox(),disclaimer.boundingBox(),
+          ]);
+          assert(titleSize>wordmarkSize && titleSize>=20,'the conversation title leads the brand visually');
+          assert(wordmarkSize<=15,'wordmark should stay compact on narrow screens');
+          assert(menuBox.width>=44&&menuBox.height>=44,'menu keeps its tap target');
+          assert(headerBox.height<=92,'product header takes only two compact rows');
+          assert(disclaimerBox.x+disclaimerBox.width<=headerBox.x+headerBox.width,'disclaimer stays inside the header');
+        }
         for (const [sent,received] of turns) {
           await input.fill(sent);
           await send.click();
