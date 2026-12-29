@@ -155,14 +155,12 @@ export default function ModeUiPreview({ onExit }: { onExit?: () => void } = {}) 
           <View style={styles.row}><Action label="先不记" run={closeJournal}/><Action label="保存记录" tone="green" disabled={!note.trim()} run={() => saveJournal(mode)}/></View>
           <Text style={styles.body}>保存到这个模式的路径，不改变原来的聊天记录。</Text>
         </>}
+    {embedded && page === 'list' && <Text style={styles.small}>测试数据</Text>}
   </>;
   const frame = <View testID="ef404-mode-experience" style={[styles.frame, embedded && styles.embeddedFrame]}>
-      <View style={styles.previewRibbon}>
-        <Text style={styles.ribbonText}>{embedded ? '模式交互体验' : 'EF-404 · 隔离 UI 预览'}</Text>
-        <Text style={styles.ribbonText}>{embedded ? '虚构示例 · 不保存到账号' : '虚构示例 · 未连接服务'}</Text>
-      </View>
+      {!embedded && <View style={styles.previewRibbon}><Text style={styles.ribbonText}>EF-404 · 隔离 UI 预览</Text><Text style={styles.ribbonText}>虚构示例 · 未连接服务</Text></View>}
       <View style={styles.header}>
-        {page === 'me' ? <View style={styles.headerEdge} /> : <Pressable accessibilityRole="button" accessibilityLabel="返回" testID="mode-preview-back" onPress={back} style={styles.headerEdge}><Ionicons name="chevron-back" size={20} color={ink} /></Pressable>}
+        {page === 'me' ? <View style={styles.headerEdge} /> : <Pressable accessibilityRole="button" accessibilityLabel={embedded && page === 'list' ? '返回我的' : '返回'} testID="mode-preview-back" onPress={back} style={styles.headerEdge}><Ionicons name="chevron-back" size={20} color={ink} /></Pressable>}
         <Text accessibilityRole="header" style={styles.navTitle}>{labels[page]}</Text>
         {page === 'detail' && mode ? <Pressable accessibilityRole="button" onPress={() => { setName(mode.name); setPage('edit'); }} style={styles.headerEdge}><Text style={styles.editLink}>编辑</Text></Pressable> : <View style={styles.headerEdge}/>}
       </View>

@@ -125,7 +125,7 @@ type DisplayAccountPathRow = AccountPathRow | AccountPendingPathRow;
 const EmbeddedModeUiPreview = React.lazy(() => import('@/features/mode-ui-preview/ModeUiPreview'));
 
 function AccountPathPanel({back, freeform, backLabel='返回我的', product=false, allowModeExample=false}: {back: () => void; freeform: boolean; backLabel?: string; product?: boolean; allowModeExample?: boolean}) {
-  const [showModeExample,setShowModeExample]=useState(() => {
+  const [showModeExample]=useState(() => {
     if (!product || !allowModeExample || typeof window==='undefined' || process.env.EXPO_PUBLIC_APP_ENV!=='DEV' || window.location.pathname!=='/') return false;
     const qa=new URLSearchParams(window.location.search).getAll('qa');
     return qa.length===1 && qa[0]==='ef404';
@@ -197,7 +197,7 @@ function AccountPathPanel({back, freeform, backLabel='返回我的', product=fal
     }
   }
   if (product && allowModeExample && showModeExample && status!=='login-required') return <React.Suspense fallback={<Text>正在打开模式体验…</Text>}>
-    <EmbeddedModeUiPreview onExit={()=>setShowModeExample(false)} />
+    <EmbeddedModeUiPreview onExit={back} />
   </React.Suspense>;
   const isPending=(row:DisplayAccountPathRow):row is AccountPendingPathRow=>'state' in row&&row.state==='pending';
   if(selected) return <>

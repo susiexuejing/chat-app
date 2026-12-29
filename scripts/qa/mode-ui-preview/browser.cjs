@@ -61,7 +61,9 @@ const { chromium } = require(process.env.PREVIEW_PLAYWRIGHT || 'playwright');
       await page.goto(root.href);
       await page.getByTestId('nav-me').click();
       await button('我的模式').click();
-      await exact('虚构示例 · 不保存到账号').waitFor();
+      await exact('测试数据').waitFor();
+      assert.equal(await exact('模式交互体验').count(),0);
+      assert.equal(await exact('虚构示例 · 不保存到账号').count(),0);
     }
     await title('我的模式').waitFor();
     await photo('01-我的模式.png');
@@ -139,14 +141,20 @@ const { chromium } = require(process.env.PREVIEW_PLAYWRIGHT || 'playwright');
     assert.equal(await page.getByTestId(/^path-practice/).count(),2);
     await button('返回').click();
     await exact('事情没说清时，会先怪自己').waitFor();
+    if (integrated) {
+      await page.getByTestId('mode-facts').click();
+      assert.equal(await page.getByTestId(/^path-practice/).count(),2);
+      await button('返回').click();
+    }
     await page.getByTestId('mode-pause').click();
     await exact('给自己留一分钟').waitFor();
     assert.equal(await page.getByTestId(/^path-practice/).count(),0);
     if (integrated) {
       await button('返回').click();
-      await button('返回').click();
-      await exact('你现在还没有产生任何模式哦，尝试去聊天，看看你的模式吧。').waitFor();
-      await page.getByTestId('account-qa-patterns-back').click();
+      await page.getByTestId('mode-facts').waitFor();
+      await button('返回我的').click();
+      await title('我的').waitFor();
+      await button('我的模式').waitFor();
       await page.getByTestId('nav-chat').click();
       await button('开始聊天').waitFor();
     }
