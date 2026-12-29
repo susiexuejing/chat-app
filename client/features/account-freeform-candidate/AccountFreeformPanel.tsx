@@ -130,9 +130,10 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
   }, [opening, state.status, onSessionExpired]);
   type Preference = {client:AccountFreeformSend;value:boolean|null;retry:boolean|null;pending:boolean};
   const [preference,setPreference]=useState<Preference|null>(null);
-  const verified=preference?.client===send?preference:null;
+  // Path capture stays in the dedicated rehearsal until product scope is approved.
+  const showCapture=!foxLayout&&opening!=='read-only';
+  const verified=showCapture&&preference?.client===send?preference:null;
   const capture=verified?.value??null;
-  const showCapture=opening!=='read-only'&&(!foxLayout||opening==='ready');
   const syncing=verified?.pending??Boolean(send.readCapturePreference);
   const retryCapture=verified?.retry??null;
   const preferenceRequest=useRef<AbortController|null>(null);
