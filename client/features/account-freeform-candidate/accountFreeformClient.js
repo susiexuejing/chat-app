@@ -142,7 +142,7 @@ function createAccountFreeformClient({enabled=false,environment,origin,request,t
      if(operation==='read'&&data?.status==='transcript'&&data.conversation===input.conversation&&
          clean(data.title,80)&&Array.isArray(data.items)&&data.items.length<=21&&data.items.every(transcriptRow)&&
          (data.next===null||cursor(data.next)&&data.next===data.items.at(-1)?.position))
-       return {status:'transcript',conversation:data.conversation,title:data.title,items:data.items,next:data.next};
+       return {status:'transcript',conversation:data.conversation,title:data.title,items:data.items,next:data.next,...(data.readOnly===true?{readOnly:true}:{})};
      if(operation==='rename'&&data?.status==='renamed'&&data.conversation===input.conversation&&data.title===input.title)
        return {status:'renamed',conversation:data.conversation,title:data.title};
      return {status:'try-again'};

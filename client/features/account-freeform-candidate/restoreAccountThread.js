@@ -4,13 +4,16 @@
 async function restoreAccountThread(history,conversation,signal){
  const failure=(status='try-again')=>({status});
  const messages=[];
- let after=null,pending=null,title=null;
+ let after=null,pending=null,title=null,readOnly=null;
  try{
    do {
      if(signal?.aborted)return failure('cancelled');
      const page=await history.read(conversation,after,signal);
      if(signal?.aborted)return failure('cancelled');
      if(page.status!=='transcript')return failure(page.status);
+     const marked=page.readOnly===true;
+     if(readOnly!==null&&readOnly!==marked)return failure();
+     readOnly=marked;
      title=page.title;
      let last=after;
      for(const row of page.items){
@@ -26,6 +29,7 @@ async function restoreAccountThread(history,conversation,signal){
      after=page.next;
    }while(after!==null);
    if(pending||!messages.length)return failure();
+   if(readOnly)return {status:'read-only',messages,title};
    const opened=await history.resume(conversation,messages.at(-1).requestId,signal);
    if(signal?.aborted)return failure('cancelled');
    return opened.status==='ready'?{status:'ready',messages,title}:failure(opened.status);

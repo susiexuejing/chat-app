@@ -11,6 +11,7 @@ type PathPreview={previewId:string;replyId:string;conversation:string;event:stri
 type PreviewWrite='saved'|'check-saved'|'not-current';
 type PreviewStatus='unsaved'|'saving'|PreviewWrite;
 type ChatOpenResult='ready'|'login-required'|'not-permitted'|'not-available'|'not-current'|'try-again'|'cancelled';
+type PanelOpenResult=ChatOpenResult|'read-only';
 const openingNotices: Partial<Record<ChatOpenResult,string>>={
   'login-required':'请先登录 DEV 测试账号，再回来重试。',
   'not-permitted':'这次请求未获允许，暂时无法开启聊天。',
@@ -89,19 +90,19 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
     return ()=>historyRequest.current?.abort();
   },[fetchHistory,menuOpen,historyReload]);
   useEffect(()=>()=>renameRequest.current?.abort(),[send]);
-  const [openingResult,setOpeningResult]=useState<{client:AccountFreeformSend;attempt:number;result:ChatOpenResult}|null>(null);
+  const [openingResult,setOpeningResult]=useState<{client:AccountFreeformSend;attempt:number;result:PanelOpenResult}|null>(null);
   const opening=!send.startConversationStatus&&!send.startConversation?'ready':
     openingResult?.client===send&&openingResult?.attempt===startRetry?openingResult.result:'starting';
   useEffect(()=>{
     if(!send.startConversationStatus&&!send.startConversation)return;
     const controller=new AbortController();
-    const finish=(result:ChatOpenResult)=>{
+    const finish=(result:PanelOpenResult)=>{
       if(!controller.signal.aborted)setOpeningResult({client:send,attempt:startRetry,result});
     };
     if(chosen&&history){
       void restoreAccountThread(history,chosen,controller.signal).then(result=>{
         if(controller.signal.aborted)return;
-        if(result.status==='ready'){
+        if(result.status==='ready'||result.status==='read-only'){
           composer.restore(result.messages);
           setCurrent(chosen);
           setTitle(result.title);
@@ -125,7 +126,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
   const [preference,setPreference]=useState<Preference|null>(null);
   const verified=preference?.client===send?preference:null;
   const capture=verified?.value??null;
-  const showCapture=!foxLayout||opening==='ready';
+  const showCapture=opening!=='read-only'&&(!foxLayout||opening==='ready');
   const syncing=verified?.pending??Boolean(send.readCapturePreference);
   const retryCapture=verified?.retry??null;
   const preferenceRequest=useRef<AbortController|null>(null);
@@ -215,9 +216,10 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
   // Only park a send when the authenticated server confirms durable history.
   const canPark=durableHistory&&state.status==='pending'&&Boolean(current)&&parked.current.size<4;
   const canRestart=opening==='ready'&&(!busy||canPark)&&localPreview?.status!=='saving'&&Boolean(send.startConversationStatus||send.startConversation);
+  const canRead=canRestart||((opening==='read-only'||opening==='not-available')&&durableHistory);
   const parkedThread=(id:string)=>[...parked.current.values()].includes(id);
   function changeChat(id:string|null){
-    if(!canRestart||previewRequest.current||renamingBusy||(id!==null&&(parkedThread(id)||id===current)))return;
+    if(!(id===null?canRestart:canRead)||previewRequest.current||renamingBusy||(id!==null&&(parkedThread(id)||id===current)))return;
     if(canPark&&current){
       if(!composer.park(settled=>{
         if(!parked.current.delete(composer))return;
@@ -240,7 +242,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
   const restartChat=()=>changeChat(null);
   async function saveTitle(){
     const selection=renaming;
-    if(!history||!selection||!selection.value.trim()||renameRequest.current)return;
+    if(opening!=='ready'||!history||!selection||!selection.value.trim()||renameRequest.current)return;
     const controller=new AbortController();
     renameRequest.current=controller;
     setRenamingBusy(true);
@@ -276,7 +278,8 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
       {capture===null&&!syncing&&<Text className="text-xs text-stone-600">未确认整理设置，这次不会保存路径。</Text>}
     </View>}
     {opening==='starting'&&<Text accessibilityLiveRegion="polite">正在开启对话…</Text>}
-    {opening!=='starting'&&opening!=='ready'&&<View className="gap-1">
+    {opening==='read-only'&&<Text accessibilityLiveRegion="polite">聊天暂不可用，你仍可以查看已保存的对话。</Text>}
+    {opening!=='starting'&&opening!=='ready'&&opening!=='read-only'&&<View className="gap-1">
       <Text accessibilityLiveRegion="polite">{foxLayout&&opening==='not-available'?'聊天暂时不可用，消息未发送。':openingNotices[opening]??'暂时没能开启对话。'}</Text>
       <Pressable testID="account-freeform-start-retry" accessibilityRole="button"
         onPress={()=>setStartRetry(i=>i+1)}><Text>重试开启对话</Text></Pressable>
@@ -340,7 +343,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
           <Text accessibilityRole="header" className="font-semibold text-stone-900">聊天记录</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="关闭聊天记录" onPress={()=>setMenuOpen(false)}><Text>关闭</Text></Pressable>
         </View>
-        <Pressable accessibilityRole="button" disabled={!canRestart} onPress={restartChat}><Text>＋ 新对话</Text></Pressable>
+        {opening==='ready'&&<Pressable accessibilityRole="button" disabled={!canRestart} onPress={restartChat}><Text>＋ 新对话</Text></Pressable>}
         {!!historyNotice&&<Text accessibilityLiveRegion="polite">{historyNotice}</Text>}
         {historyNotice==='暂时无法读取聊天记录。'&&
           <Pressable accessibilityRole="button" onPress={()=>setHistoryReload(v=>v+1)}><Text>重新加载</Text></Pressable>}
@@ -351,11 +354,11 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
         <ScrollView style={{maxHeight:232}} keyboardShouldPersistTaps="handled">
           {durableHistory&&historyItems.map(row=><View key={row.conversation} className="flex-row items-center gap-3 py-2">
             <Pressable accessibilityRole="button" accessibilityState={{selected:current===row.conversation}} className="flex-1"
-              disabled={!canRestart||parkedThread(row.conversation)||row.conversation===current} onPress={()=>changeChat(row.conversation)}>
+              disabled={!canRead||parkedThread(row.conversation)||row.conversation===current} onPress={()=>changeChat(row.conversation)}>
               <Text>{row.title}</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={'重命名 '+row.title} disabled={renamingBusy}
-              onPress={()=>setRenaming({id:row.conversation,value:row.title})}><Text>⋯</Text></Pressable>
+            {opening==='ready'&&<Pressable accessibilityRole="button" accessibilityLabel={'重命名 '+row.title} disabled={renamingBusy}
+              onPress={()=>setRenaming({id:row.conversation,value:row.title})}><Text>⋯</Text></Pressable>}
           </View>)}
         </ScrollView>
         {durableHistory&&nextHistory&&<Pressable accessibilityRole="button" disabled={!!historyRequest.current}
@@ -381,9 +384,9 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
         <Pressable accessibilityRole="button" accessibilityLabel="聊天选项" onPress={()=>setMenuOpen(v=>!v)}
           className="items-center justify-center rounded-full border" style={{width:36,height:36,borderColor:'#e2d7cc'}}>
           <DevVisualIcon name="add" size={22} color="#69574b" />
-        </Pressable>{input}{submit}
+        </Pressable>{opening!=='read-only'&&<>{input}{submit}</>}
       </View>
-    </View></>:<>{conversation}{input}{submit}{status}</>}
+    </View></>:<>{conversation}{opening!=='read-only'&&<>{input}{submit}</>}{status}</>}
     {pathsOpen&&renderOwnPaths&&<Modal animationType="none" onRequestClose={closePaths}>
       <ScrollView className="flex-1 bg-stone-50" keyboardShouldPersistTaps="handled"
         contentContainerStyle={{padding:16,gap:16,width:'100%',maxWidth:430,alignSelf:'center'}}>

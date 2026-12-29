@@ -8,7 +8,7 @@ export type ChatHistoryClient={
   resume:(conversation:string,through:string,signal?:AbortSignal)=>Promise<{status:'ready'}|HistoryFailure>;
   latest:(signal?:AbortSignal)=>Promise<{status:'latest';thread:ChatHistorySummary|null}|HistoryFailure>;
   list:(before:ChatHistoryCursor|null,signal?:AbortSignal)=>Promise<{status:'history';items:ChatHistorySummary[];next:ChatHistoryCursor|null}|HistoryFailure>;
-  read:(conversation:string,after:string|null,signal?:AbortSignal)=>Promise<{status:'transcript';conversation:string;title:string;items:ChatHistoryMessage[];next:string|null}|HistoryFailure>;
+  read:(conversation:string,after:string|null,signal?:AbortSignal)=>Promise<{status:'transcript';conversation:string;title:string;items:ChatHistoryMessage[];next:string|null;readOnly?:true}|HistoryFailure>;
   rename:(conversation:string,title:string,signal?:AbortSignal)=>Promise<{status:'renamed';conversation:string;title:string}|HistoryFailure>;
 };
 export type AccountFreeformClient = ((input:ComposerInput,signal?:AbortSignal)=>Promise<ComposerResult>) & {
