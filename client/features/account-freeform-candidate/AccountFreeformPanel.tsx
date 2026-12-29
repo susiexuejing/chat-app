@@ -63,6 +63,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
   const [historyProof,setHistoryProof]=useState<ChatHistoryClient|null>(null);
   const historyRequest=useRef<AbortController|null>(null);
   const renameRequest=useRef<AbortController|null>(null);
+  const titleEditVersion=useRef(0);
   const [renaming,setRenaming]=useState<{id:string;value:string}|null>(null);
   const [renamingBusy,setRenamingBusy]=useState(false);
   const history=send.history;
@@ -164,6 +165,17 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
   }
   const newest=state.messages[state.messages.length-1];
   const last=!newest?.restored?newest?.requestId:undefined;
+  // An unnamed conversation only gets its permanent title after the reply is stored.
+  useEffect(()=>{
+    if(!foxLayout||!history||!current||!last||title!=='新对话'||state.status==='pending'||state.status==='complete-history-not-saved')return;
+    const controller=new AbortController();
+    const revision=titleEditVersion.current;
+    void history.read(current,null,controller.signal).then(page=>{
+      if(controller.signal.aborted||revision!==titleEditVersion.current||page.status!=='transcript'||page.conversation!==current)return;
+      setTitle(previous=>previous==='新对话'?page.title:previous);
+    },()=>undefined);
+    return ()=>controller.abort();
+  },[foxLayout,history,current,last,title,state.status]);
   const [displayAttempt,setDisplayAttempt]=useState(0);
   const [confirmation,setConfirmation]=useState<{id:string;attempt:number;ok:boolean}|null>(null);
   const displayReceipt=confirmation&&confirmation.id===last&&confirmation.attempt===displayAttempt?confirmation:null;
@@ -255,6 +267,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
     const selection=renaming;
     if(opening!=='ready'||!history||!selection||!selection.value.trim()||renameRequest.current)return;
     const controller=new AbortController();
+    titleEditVersion.current+=1;
     renameRequest.current=controller;
     setRenamingBusy(true);
     try{
@@ -344,13 +357,11 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
           className="items-center justify-center" style={{width:44,height:44,flexShrink:0}}>
           <DevVisualIcon name="menu-outline" size={22} color="#69574b" />
         </Pressable>
-        <View className="flex-1 flex-row items-center gap-1.5" style={{minWidth:0}}>
+        <View className="flex-1 flex-row items-center justify-end gap-1.5" style={{minWidth:0}}>
           <ProductBrandMark size={24} />
           <Text testID="account-freeform-wordmark" numberOfLines={1} className="font-bold"
             style={{color:'#51433a',fontSize:14,lineHeight:20,fontFamily:'Georgia',flexShrink:1}}>{PRODUCT_BRAND}</Text>
         </View>
-        <Text testID="account-freeform-disclaimer" className="rounded-full px-2 py-1"
-          style={{backgroundColor:'#f0e9e1',color:'#51433a',fontSize:11,lineHeight:15}}>AI 陪伴 · 非诊断 ⓘ</Text>
       </View>
       <Text testID="account-freeform-title" accessibilityRole="header" numberOfLines={1} className="font-bold"
         style={{color:'#30241d',fontSize:22,lineHeight:28}}>{title}</Text>
@@ -368,6 +379,8 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
           <DevVisualIcon name="add" size={22} color="#69574b" />
         </Pressable>{input}{submit}
       </View>
+      <Text testID="account-freeform-disclaimer"
+        style={{color:'#69574b',fontSize:11,lineHeight:15,textAlign:'center'}}>AI 陪伴 · 非诊断 ⓘ</Text>
     </View></>:<>{conversation}{opening!=='read-only'&&<>{input}{submit}</>}{status}</>}
     {foxLayout&&menuOpen&&<View testID="dev-chat-history-overlay"
       style={{position:'absolute',top:0,bottom:0,left:0,right:0,zIndex:30,flexDirection:'row'}}>
@@ -379,7 +392,12 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
           <Text accessibilityRole="header" className="font-semibold text-stone-900">聊天记录</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="关闭聊天记录" onPress={()=>setMenuOpen(false)}><Text>关闭</Text></Pressable>
         </View>
-        {canOfferNewChat&&<Pressable accessibilityRole="button" disabled={!canRestart} onPress={restartChat}><Text>＋ 新对话</Text></Pressable>}
+        {canOfferNewChat&&<Pressable testID="dev-chat-new" accessibilityRole="button" accessibilityLabel="＋ 新对话"
+          disabled={!canRestart} onPress={restartChat} className="flex-row items-center gap-2 rounded-xl px-3"
+          style={{minHeight:44,backgroundColor:canRestart?'#a7461b':'#8a6757'}}>
+          <View aria-hidden><DevVisualIcon name="add" size={19} color="#fff" /></View>
+          <Text className="font-semibold" style={{color:'#fff'}}>新对话</Text>
+        </Pressable>}
         {!!historyNotice&&<Text accessibilityLiveRegion="polite">{historyNotice}</Text>}
         {historyNotice==='暂时无法读取聊天记录。'&&
           <Pressable accessibilityRole="button" onPress={()=>setHistoryReload(v=>v+1)}><Text>重新加载</Text></Pressable>}
@@ -388,13 +406,20 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
             onPress={()=>setRenaming({id:current,value:title})}><Text>命名当前新对话</Text></Pressable>}
         {durableHistory&&!historyNotice&&!historyItems.length&&<Text>还没有聊天记录。</Text>}
         <ScrollView style={{flexGrow:0,flexShrink:1}} keyboardShouldPersistTaps="handled">
-          {durableHistory&&historyItems.map(row=><View key={row.conversation} className="flex-row items-center gap-3 py-2">
-            <Pressable accessibilityRole="button" accessibilityState={{selected:current===row.conversation}} className="flex-1"
+          {durableHistory&&historyItems.map(row=><View key={row.conversation} className="mb-1 flex-row items-center rounded-xl"
+            style={{backgroundColor:current===row.conversation?'#f8e7d5':'transparent'}}>
+            <Pressable testID="dev-chat-history-entry" accessibilityRole="button" accessibilityLabel={row.title}
+              accessibilityState={{selected:current===row.conversation}} className="flex-1 flex-row items-center gap-2 px-3"
+              style={{minWidth:0,minHeight:44}}
               disabled={parkedThread(row.conversation)||(row.conversation!==current&&!canRead)} onPress={()=>changeChat(row.conversation)}>
-              <Text>{row.title}</Text>
+              <View testID="dev-chat-history-entry-icon" aria-hidden><DevVisualIcon name="chatbubble-outline" size={17}
+                color={current===row.conversation?'#94401b':'#69574b'} /></View>
+              <Text numberOfLines={1} className={current===row.conversation?'font-semibold':undefined}
+                style={{color:'#30241d',flexShrink:1}}>{row.title}</Text>
             </Pressable>
             {opening==='ready'&&<Pressable accessibilityRole="button" accessibilityLabel={'重命名 '+row.title} disabled={renamingBusy}
-              onPress={()=>setRenaming({id:row.conversation,value:row.title})}><Text>⋯</Text></Pressable>}
+              className="items-center justify-center" style={{width:44,height:44}}
+              onPress={()=>setRenaming({id:row.conversation,value:row.title})}><Text style={{color:'#69574b'}}>⋯</Text></Pressable>}
           </View>)}
         </ScrollView>
         {durableHistory&&nextHistory&&<Pressable accessibilityRole="button" disabled={!!historyRequest.current}

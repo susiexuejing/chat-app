@@ -36,6 +36,7 @@ const turns = [
       let pathReads = 0;
       const loginHits = [];
       let count = 0;
+      const persisted = [];
       const shown = [];
       const errors = [];
       const thread = '20000000-0000-4000-8000-000000000001';
@@ -84,11 +85,19 @@ const turns = [
             started++;
             return signedIn ? (chatAvailable ? reply({status:'ready',conversation:thread}) : reply({status:'not-found'},404)) : reply({status:'login-required'},401);
           }
+          if (data.operation==='read') {
+            if (!signedIn || data.conversation!==thread || data.after!==null || !persisted.length) return reply({status:'not-found'},404);
+            return reply({status:'transcript',conversation:thread,title:'刚从外面回来',items:persisted,next:null});
+          }
           const next = turns[count++];
           if (!signedIn || !next || data.conversation!==thread || data.text!==next[0] || data.consent!==false || shown.length!==count-1) {
             errors.push('unexpected turn or missing display acknowledgment');
             return reply({status:'unexpected'},400);
           }
+          persisted.push(
+            {role:'user',requestId:data.requestId,position:String(persisted.length+1),content:next[0]},
+            {role:'assistant',requestId:data.requestId,position:String(persisted.length+2),content:next[1]},
+          );
           return reply({status:'complete',requestId:data.requestId,reply:next[1]});
         }
         if (req.method()!=='GET'||url.pathname.startsWith('/api')||url.pathname.startsWith('/ceshi/')) {
@@ -156,7 +165,8 @@ const turns = [
         const header = panel.getByTestId('account-freeform-header');
         const title = header.getByRole('heading',{name:'新对话',exact:true});
         const wordmark = header.getByTestId('account-freeform-wordmark');
-        const disclaimer = header.getByTestId('account-freeform-disclaimer');
+        const disclaimer = panel.getByTestId('account-freeform-disclaimer');
+        assert.equal(await header.getByTestId('account-freeform-disclaimer').count(),0);
         await title.waitFor();
         await wordmark.waitFor();
         await disclaimer.waitFor();
@@ -164,16 +174,20 @@ const turns = [
         assert.equal(await disclaimer.textContent(),'AI 陪伴 · 非诊断 ⓘ');
         for (const width of [320,390]) {
           await page.setViewportSize({width,height:844});
-          const [titleSize,wordmarkSize,menuBox,headerBox,disclaimerBox] = await Promise.all([
+          const [titleSize,wordmarkSize,menuBox,headerBox,disclaimerBox,inputBox,wordmarkBox] = await Promise.all([
             title.evaluate(node=>parseFloat(getComputedStyle(node).fontSize)),
             wordmark.evaluate(node=>parseFloat(getComputedStyle(node).fontSize)),
-            historyButton.boundingBox(),header.boundingBox(),disclaimer.boundingBox(),
+            historyButton.boundingBox(),header.boundingBox(),disclaimer.boundingBox(),input.boundingBox(),wordmark.boundingBox(),
           ]);
           assert(titleSize>wordmarkSize && titleSize>=20,'the conversation title leads the brand visually');
           assert(wordmarkSize<=15,'wordmark should stay compact on narrow screens');
+          assert(wordmarkBox && wordmarkBox.x>headerBox.x+headerBox.width/2 &&
+            Math.abs(headerBox.x+headerBox.width-wordmarkBox.x-wordmarkBox.width-16)<=2,
+            'fish and wordmark sit on the upper right');
           assert(menuBox.width>=44&&menuBox.height>=44,'menu keeps its tap target');
           assert(headerBox.height<=92,'product header takes only two compact rows');
-          assert(disclaimerBox.x+disclaimerBox.width<=headerBox.x+headerBox.width,'disclaimer stays inside the header');
+          assert(disclaimerBox.y>=inputBox.y+inputBox.height && disclaimerBox.y-inputBox.y-inputBox.height<=12,
+            'disclaimer is directly below the composer');
         }
         for (const [sent,received] of turns) {
           await input.fill(sent);
@@ -182,6 +196,7 @@ const turns = [
           await panel.getByTestId('account-freeform-reply').filter({hasText:received}).waitFor();
         }
         await panel.getByText('正在确认上一条回复…').waitFor({state:'hidden'});
+        await header.getByRole('heading',{name:'刚从外面回来',exact:true}).waitFor();
         assert.equal(count,2);
         assert.equal(shown.length,2);
         await page.getByTestId('nav-me').click();
