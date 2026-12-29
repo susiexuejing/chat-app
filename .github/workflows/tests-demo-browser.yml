@@ -81,6 +81,11 @@ jobs:
             sleep 1
           done
           node scripts/qa/tests-demo/ef399-browser-rehearsal.cjs
+      - name: Verify read-only history and existing chat in isolated Chromium
+        if: matrix.base-path == ''
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/browserqa/node_modules/playwright
+        run: node scripts/qa/tests-demo/ef403-account-history-browser.cjs
       - name: Verify default DEV fox chat and legacy URL alias in isolated Chromium
         if: matrix.base-path == ''
         env:
