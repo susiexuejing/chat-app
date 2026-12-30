@@ -9,7 +9,7 @@ const base='/ceshi/api/auth/v1/chat-path';
 const thread='20000000-0000-4000-8000-000000000001';
 const inputText='今天下楼散了会儿步。';
 const raw='嗯。';
-(async()=>{
+async function verifyFailure(httpStatus){
  const server=createServer('client/dist-path-rehearsal');
  server.listen(0,'127.0.0.1');
  await once(server,'listening');
@@ -17,7 +17,7 @@ const raw='嗯。';
  let calls=[],shown=[],violations=[];
  const first=new Promise(resolve=>{finishFirst=resolve;});
  try {
-  browser=await chromium.launch();
+  browser=await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM?{executablePath:process.env.PLAYWRIGHT_CHROMIUM,args:['--no-sandbox']}:{});
   const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
   page.setDefaultTimeout(12000);
   await page.route('**/*',async route=>{
@@ -31,9 +31,15 @@ const raw='嗯。';
     const data=req.postDataJSON();
     if(data.operation==='latest')return reply({status:'latest',thread:null});
     if(data.operation==='start')return reply({status:'ready',conversation:thread});
+    if(data.operation==='read'&&calls.length===2){
+     return reply({status:'transcript',conversation:thread,title:'散步',next:null,items:[
+      {role:'user',position:'1',requestId:calls[1].requestId,content:inputText},
+      {role:'assistant',position:'2',requestId:calls[1].requestId,content:raw},
+     ]});
+    }
     calls.push(data);
     if(data.conversation!==thread||data.consent!==false)violations.push(data);
-    if(calls.length===1){await first;return reply({status:'try-again'},503);}
+    if(calls.length===1){await first;return reply({status:httpStatus===403?'not-permitted':httpStatus===404?'not-found':'try-again'},httpStatus);}
     if(calls.length===2)return reply({status:'complete',requestId:data.requestId,reply:raw});
     violations.push(data);return reply({status:'unexpected'},400);
    }
@@ -78,6 +84,7 @@ const raw='嗯。';
   assert.notEqual(calls[0].requestId,calls[1].requestId);
   assert.deepEqual(shown,[{requestId:calls[1].requestId,conversation:thread}]);
   assert.deepEqual(violations,[]);
-  console.log('DEV root (local bundle, isolated HTTP): composer/IME/single bubble/manual retry/short exact reply passed');
+  console.log('DEV root (isolated HTTP '+httpStatus+'): composer/IME/single bubble/manual retry/short exact reply passed');
  }finally{finishFirst?.();await browser?.close();await new Promise(resolve=>server.close(resolve));}
-})().catch(error=>{console.error(error);process.exitCode=1;});
+}
+(async()=>{for(const status of [503,403,404])await verifyFailure(status);})().catch(error=>{console.error(error);process.exitCode=1;});

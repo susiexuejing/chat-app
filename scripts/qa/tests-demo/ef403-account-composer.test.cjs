@@ -79,3 +79,25 @@ test('parking an outstanding request leaves its signal live and suppresses late 
  assert.equal(last.messages.length,0);
  assert.equal(settlement,'idle');
 });
+
+test('unavailable or rejected send on an open chat retains one message and allows a single manual retry',async()=>{
+ for(const status of ['not-available','not-permitted']){
+  const calls=[];
+  const {ui,state}=setup(async input=>{calls.push(input);return calls.length===1?{status}:{status:'complete',requestId:input.requestId,reply:'收到'};});
+  ui.edit('虚构测试'); await ui.submit(false);
+  const id=state().outgoing.id;
+  assert.equal(state().status,status); assert.equal(calls.length,1);
+  await ui.retry();
+  assert.equal(calls.length,2); assert.equal(state().messages.length,1);
+  assert.equal(state().messages[0].id,id); assert.equal(state().messages[0].reply,'收到');
+  assert.notEqual(calls[0].requestId,calls[1].requestId);
+  assert.equal(calls[0].text,calls[1].text);
+ }
+});
+test('expired login, limit and stale conversation remain non-retryable',async()=>{
+ for(const status of ['login-required','limited','not-current']){
+  let calls=0;const {ui,state}=setup(async()=>{calls++;return {status};});
+  ui.edit('虚构测试');await ui.submit(false);await ui.retry();
+  assert.equal(calls,1); assert.equal(state().status,status);
+ }
+});

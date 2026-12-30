@@ -2,7 +2,7 @@ import React, {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Modal,Pressable,ScrollView,Text,TextInput,View} from 'react-native';
 import {ProductBrandMark, PRODUCT_BRAND} from '@/features/product-entry/ProductBrandMark';
 import {DevVisualIcon} from '@/features/dev-journey/DevConversation';
-import {createAccountComposer,type ComposerState} from './accountComposer';
+import {canRetryAccountSend,createAccountComposer,type ComposerState} from './accountComposer';
 import {PendingExperienceCard} from './PendingExperienceCard';
 import type {ChatHistoryClient,ChatHistoryCursor,ChatHistorySummary} from './accountFreeformClient';
 import {restoreAccountThread} from './restoreAccountThread';
@@ -228,7 +228,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
     state.status==='login-required'?'请重新登录后再聊天。原消息仍在当前页面。':
     state.status==='limited'?'暂时无法继续发送，原消息已保留。':
     state.status==='not-current'?'这段对话已失效，原消息仍在当前页面。':
-    (state.status==='not-permitted'||state.status==='not-available')?'暂时无法发送，原消息仍在当前页面。':
+    (state.status==='not-permitted'||state.status==='not-available')?'暂时无法发送，原消息已保留，可以手动重试。':
     state.status==='complete-history-not-saved'?'回复已收到，但本轮未能保存到聊天记录。':
     state.status==='complete-path-not-saved'?'回复已收到，这条路径没有保存。':
     state.status==='pending'?'正在回复…':'';
@@ -340,7 +340,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
     </Pressable>;
   const status = <>
     {!!notice&&<Text accessibilityLiveRegion="polite">{notice}</Text>}
-    {opening==='ready'&&!busy&&(state.status==='failed'||state.status==='timed-out')&&
+    {opening==='ready'&&!busy&&canRetryAccountSend(state.status)&&
       <Pressable testID="account-freeform-retry-send" accessibilityRole="button" onPress={()=>void composer.retry()}>
         <Text>重试</Text>
       </Pressable>}
