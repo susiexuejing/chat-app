@@ -1,5 +1,8 @@
 'use strict';
 /* global exports */
+// A user may explicitly retry a failed send on an already-open conversation.
+// A fresh request still passes every server admission gate; no automatic retry.
+const canRetryAccountSend=status=>['failed','timed-out','not-permitted','not-available'].includes(status);
 // UI state for the authenticated branch. One attempt per user click.
 function createAccountComposer({send,newId,update,timeoutMs=25000}) {
   if (![send,newId,update].every(x=>typeof x==='function')) throw new TypeError('missing UI dependencies');
@@ -62,10 +65,11 @@ function createAccountComposer({send,newId,update,timeoutMs=25000}) {
       await run({id:newId(),text,consent,status:'pending'});
     },
     async retry() {
-      if(pending||!['failed','timed-out'].includes(state.outgoing?.status))return;
+      if(pending||!canRetryAccountSend(state.outgoing?.status))return;
       await run(state.outgoing);
     },
   });
 }
 
 exports.createAccountComposer=createAccountComposer;
+exports.canRetryAccountSend=canRetryAccountSend;

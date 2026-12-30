@@ -8,3 +8,5 @@ export function createAccountComposer(config:{
   send:(input:ComposerInput,signal:AbortSignal)=>Promise<ComposerResult>;
   newId:()=>string;timeoutMs?:number;update:(state:ComposerState)=>void;
 }):{edit:(text:string)=>void;park:(settled:(status:string)=>void)=>boolean;dispose:()=>void;reset:()=>void;restore:(messages:ComposerMessage[])=>void;submit:(consent:boolean)=>Promise<void>;retry:()=>Promise<void>};
+
+export function canRetryAccountSend(status:string|undefined):boolean;
