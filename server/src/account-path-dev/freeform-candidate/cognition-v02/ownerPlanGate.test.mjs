@@ -9,7 +9,7 @@ function setup({approve=true,mutate=false,limited=false}={}){
  const gate=createExperimentalOwnerPlanGate({enabled:true,environment:'DEV',isVerifiedPrivatePeer:async p=>p==='private',
  resolvePendingPlan:async()=>{reads++;return mutate&&reads>1?{...pending,state_revision:2}:pending},
  resolveApproval:async()=>({owner:'A',config:{owner:'A',approvedUntil:123},experimentalCognitionApproved:approve,approvedModel:'qwen3.6-plus',approvedOutputCap:500}),
- guardedDispatch:async(meta,url,body,config,dispatch)=>{guards++;assert.equal(meta.requestId,rid);assert.ok(url.startsWith('https://dashscope.aliyuncs.com'));assert.equal(body,pending.body);return limited?'budget_denied':dispatch(url,{body})},
+ guardedDispatch:async(meta,url,body,config,dispatch)=>{guards++;assert.equal(meta.requestId,rid);assert.ok(url.startsWith('https://dashscope.aliyuncs.com'));assert.equal(body,pending.body);assert.equal(config.experimentalCognitionJson,true);return limited?'budget_denied':dispatch(url,{body})},
  dispatchProvider:async()=>{sends++;return new Response(sse,{status:200});}});
  return {gate,counts:()=>({sends,guards})};
 }

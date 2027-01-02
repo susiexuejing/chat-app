@@ -42,7 +42,7 @@ export function buildExperimentalPayload({variant,model='qwen3.6-plus',maxTokens
    goal:validText(context.goal,120)?context.goal:null,facts,constraints,retrieval_scope:allowedRetrieval,evidence:selectedEvidence.map(({ref_id,excerpt,kind})=>({ref_id,excerpt,kind}))};
   guidance=BASE+'\n'+SYSTEM+'\n本轮已验证/允许的最小上下文：'+JSON.stringify(supply);
  }else if(selectedEvidence.length||allowedRetrieval.length)return null;
- const body=skip=>JSON.stringify({model,stream:true,enable_thinking:false,max_tokens:maxTokens,temperature:0.35,messages:[{role:'system',content:guidance},...history.slice(skip).map(({role,content})=>({role,content})),{role:'user',content:text}]});
+ const body=skip=>JSON.stringify({model,stream:true,enable_thinking:false,max_tokens:maxTokens,temperature:0.35,...(variant==='B'?{response_format:{type:'json_object'}}:{}),messages:[{role:'system',content:guidance},...history.slice(skip).map(({role,content})=>({role,content})),{role:'user',content:text}]});
  let skip=0,serialized=body(skip);while(bytes(serialized)>8192&&skip<history.length){skip+=2;serialized=body(skip);}if(bytes(serialized)>8192)return null;
  return Object.freeze({body:serialized,body_sha256:sha(serialized),model,maxTokens,variant,baseRevision:variant==='B'?context.revision:null,currentUserRef:variant==='B'?context.current_user_ref:null,refs:variant==='B'?[...refs]:[],allowedRetrieval:variant==='B'?[...allowedRetrieval]:[],dropped_pairs:skip/2});
 }

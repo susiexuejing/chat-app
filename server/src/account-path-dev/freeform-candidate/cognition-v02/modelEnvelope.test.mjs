@@ -7,7 +7,7 @@ const req={kind:'retrieval_request',retrieval_requests:[{target:'general_knowled
 const input={proof:'fixture',turn:{turn_id:'t',attempt_id:'a',base_revision:3},variant:'B',text,history,context,allowedRetrieval:['general_knowledge']};
 test('matched A/B same model/parameters/current input and no account ID',()=>{
  const a=buildExperimentalPayload({variant:'A',text,history}),b=make({});
- const pa=JSON.parse(a.body),pb=JSON.parse(b.body);assert.equal(pa.model,pb.model);assert.equal(pa.max_tokens,pb.max_tokens);assert.equal(pa.temperature,pb.temperature);assert.deepEqual(pa.messages.slice(1),pb.messages.slice(1));
+ const pa=JSON.parse(a.body),pb=JSON.parse(b.body);assert.equal(pa.model,pb.model);assert.equal(pa.max_tokens,pb.max_tokens);assert.equal(pa.temperature,pb.temperature);assert.deepEqual(pa.messages.slice(1),pb.messages.slice(1));assert.equal(pa.response_format,undefined);assert.deepEqual(pb.response_format,{type:'json_object'});assert.equal(pb.stream,true);assert.equal(pb.enable_thinking,false);
  assert.ok(!b.body.includes('account_id'));assert.equal(a.variant,'A');
  assert.equal(make({model:'another-model'}),null);
 });
