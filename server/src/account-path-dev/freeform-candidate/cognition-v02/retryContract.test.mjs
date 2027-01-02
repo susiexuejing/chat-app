@@ -34,3 +34,13 @@ test('legacy default leaves exact payload unchanged and rejects injected retry f
 });
 
 test('client build flag alone does not negotiate new retry contract on normal account',async()=>{const s=setup(false,true);assert.equal(s.send.cognitionRetryEnabled,false);await s.send.startConversation();assert.equal(s.send.cognitionRetryEnabled,false);s.composer.edit('旧聊天正常');await s.composer.submit(false);await s.composer.retry();assert.equal('retryOfRequestId' in s.observed[1],false);});
+
+test('shown recovery requires independent exact resume negotiation; ordinary readonly or missing flag cannot activate',async()=>{
+ for(const [flag,cognition,recovery,expected] of [[true,true,true,true],[false,true,true,false],[true,true,false,false],[true,false,true,false]]){
+  const send=client.createAccountFreeformClient({enabled:true,environment:'DEV',origin,threadAware:true,cognitionRetryEnabled:flag,
+   request:async(_url,init)=>{const body=JSON.parse(init.body);assert.equal(body.operation,'resume');return {ok:true,status:200,json:async()=>({status:'ready',conversation:C,...(cognition?{cognitionContract:'cognition-v02'}:{}),...(recovery?{derivedReceiptContract:'shown-recovery-v1'}:{})})};}});
+  assert.notEqual(send.derivedReceiptRecoveryEnabled,true);
+  assert.equal((await send.history.resume(C,id(99))).status,'ready');
+  assert.equal(send.derivedReceiptRecoveryEnabled===true,expected);
+ }
+});
