@@ -1,0 +1,37 @@
+import React from 'react';
+import renderer,{act,type ReactTestRenderer} from 'react-test-renderer';
+import {CognitionPatternPanel} from '../CognitionPatternPanel';
+const mockList=jest.fn(),mockDetail=jest.fn(),mockEdit=jest.fn();
+jest.mock('../patternClient',()=>({createBrowserPatternClient:()=>({list:mockList,detail:mockDetail,edit:mockEdit})}));
+jest.mock('@/features/dev-journey/DevConversation',()=>({DevVisualIcon:(p:any)=>require('react').createElement('Icon',p)}));
+jest.mock('react-native',()=>{const R=require('react');const H=(n:string)=>({children,...p}:any)=>R.createElement(n,p,children);return{View:H('View'),Text:H('Text'),TextInput:H('TextInput'),Pressable:H('Pressable')};});
+const id='00000000-0000-4000-8000-000000000001';
+let name='先确认标准',revision=3;const list=()=>({status:'ready',revision,permission_epoch:2,items:[{pattern_id:id,name,description:'两段工作经历',uncertainty:'候选观察',pattern_revision:revision-2,independent_count:2,discussion_count:3,user_state:'unseen'}],partial:false});const detail=()=>({status:'ready',revision,permission_epoch:2,pattern_id:id,name,pattern_revision:revision-2,items:[{path_id:'p1',incident_id:'i1',discussion_date:'2027-01-02',event_date:'2018-05-01',excerpt:'先问清楚验收标准',evidence_role:'support',entry_type:'EXPERIENCE_DISCUSSION'}],partial:false});
+let tree:ReactTestRenderer;const host=(type:string,testID:string)=>tree.root.findAll(n=>n.type===type&&n.props.testID===testID)[0];const press=async(t:string)=>{await act(async()=>{host('Pressable',t).props.onPress();});};
+beforeEach(()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;Object.defineProperty(globalThis,'window',{value:{},configurable:true});name='先确认标准';revision=3;mockList.mockReset().mockImplementation(async()=>list());mockDetail.mockReset().mockImplementation(async()=>detail());mockEdit.mockReset().mockImplementation(async(p)=>{name=p.name;revision++;return {status:'updated',revision,permission_epoch:2,pattern_revision:revision-2};});});
+afterEach(async()=>{await act(async()=>{tree?.unmount();});delete (globalThis as any).window;});
+test('existing modes flow: actual name, date and edit readback; both levels back navigation',async()=>{const back=jest.fn();await act(async()=>{tree=renderer.create(<CognitionPatternPanel back={back}/>);});expect(JSON.stringify(tree.toJSON())).toContain('3');await press('cognition-pattern-open-'+id);expect(JSON.stringify(tree.toJSON())).toContain('2027-01-02');await press('cognition-pattern-edit');await act(async()=>{host('TextInput','cognition-pattern-name').props.onChangeText('先问清需求');});await press('cognition-pattern-save');expect(mockEdit).toHaveBeenCalledWith(expect.objectContaining({name:'先问清需求',expected_revision:3,permission_epoch:2,base_pattern_revision:1}),expect.anything());expect(JSON.stringify(tree.toJSON())).toContain('先问清需求');await press('cognition-pattern-back');expect(host('Pressable','cognition-pattern-open-'+id)).toBeDefined();await press('cognition-pattern-back');expect(back).toHaveBeenCalledTimes(1);});
+test('server failure clears stale rows, no sample fallback',async()=>{mockList.mockResolvedValue({status:'login-required'});await act(async()=>{tree=renderer.create(<CognitionPatternPanel back={()=>{}}/>);});expect(JSON.stringify(tree.toJSON())).toContain('请先登录');expect(JSON.stringify(tree.toJSON())).not.toContain('先确认标准');});
+test('only successful empty list says nothing is visible; unavailable or forbidden is not empty or retryable',async()=>{
+ mockList.mockResolvedValue({status:'not-available'});await act(async()=>{tree=renderer.create(<CognitionPatternPanel back={()=>{}}/>);});
+ expect(JSON.stringify(tree.toJSON())).toContain('当前尚未启用模式生成');
+ expect(JSON.stringify(tree.toJSON())).not.toContain('暂时还没有可显示的模式');
+ expect(host('Pressable','cognition-pattern-retry')).toBeUndefined();
+ await act(async()=>tree.unmount());
+ mockList.mockResolvedValue({status:'not-permitted'});await act(async()=>{tree=renderer.create(<CognitionPatternPanel back={()=>{}}/>);});
+ expect(JSON.stringify(tree.toJSON())).toContain('当前账号尚未开放此功能');
+ expect(host('Pressable','cognition-pattern-retry')).toBeUndefined();
+ await act(async()=>tree.unmount());
+ mockList.mockResolvedValue({...list(),items:[]});await act(async()=>{tree=renderer.create(<CognitionPatternPanel back={()=>{}}/>);});
+ expect(JSON.stringify(tree.toJSON())).toContain('暂时还没有可显示的模式');
+ expect(host('Pressable','cognition-pattern-retry')).toBeUndefined();
+});
+test('failed read offers only local retry and then actual rows and refreshed discussion date, not exercises',async()=>{
+ mockList.mockResolvedValueOnce({status:'try-again'});
+ await act(async()=>{tree=renderer.create(<CognitionPatternPanel back={()=>{}}/>);});
+ expect(JSON.stringify(tree.toJSON())).toContain('暂时无法读取模式');
+ await press('cognition-pattern-retry');await press('cognition-pattern-open-'+id);
+ expect(JSON.stringify(tree.toJSON())).toContain('2027-01-02');expect(JSON.stringify(tree.toJSON())).not.toContain('开始练习');
+ await press('cognition-pattern-back');mockDetail.mockResolvedValueOnce({...detail(),items:[{...detail().items[0],discussion_date:'2027-01-03'}]});
+ await press('cognition-pattern-open-'+id);expect(JSON.stringify(tree.toJSON())).toContain('2027-01-03');expect(JSON.stringify(tree.toJSON())).not.toContain('2027-01-02');
+});
