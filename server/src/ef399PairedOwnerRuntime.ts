@@ -36,11 +36,32 @@ export async function attachEf399OwnerRuntime(server:Server,{
    const worst=config.verifiedWorstMicroYuan(8192,160);
    return typeof worst==='number'&&readyExistingBook(file,chinaDay(t),worst,ownerUid);
  };
+ // Experimental authorization is opt-in, owner-bound, time-bounded and no
+ // broader than the current existing DEV approval / verified worst-case ledger.
+ const cognitionEnabled=env.EF421_DEV_COGNITION_OWNER==='1';
+ const getApprovedCognitionConfig=(id:string,_session:string)=>{
+   const config=getConfig(id), t=now();
+   const experimentalUntil=env.EF421_DEV_COGNITION_UNTIL_MS&&/^\d+$/.test(env.EF421_DEV_COGNITION_UNTIL_MS)?Number(env.EF421_DEV_COGNITION_UNTIL_MS):undefined;
+   if(!cognitionEnabled||!config||id!==owner||env.EF421_DEV_COGNITION_MODEL!=='qwen3.6-plus'||
+      env.EF421_DEV_COGNITION_MAX_OUTPUT!=='500'||experimentalUntil===undefined||
+      !Number.isSafeInteger(experimentalUntil)||experimentalUntil<=t||experimentalUntil>config.approvedUntil)return undefined;
+   // Keep the existing key, URL, guard, ledger and confirmed full-envelope tariff.
+   // Use narrowed approval until, so both checks expire no later than experiment.
+   return {owner:id,config:Object.freeze({...config,approvedUntil:experimentalUntil}),experimentalCognitionApproved:true,approvedModel:'qwen3.6-plus',approvedOutputCap:500};
+ };
+ const verifyCognitionReadiness=()=>{
+   if(!owner)return false;
+   const approval=getApprovedCognitionConfig(owner,''),file=env.EF399_DEV_FREEFORM_LEDGER,t=now();
+   if(!approval||!file||!Number.isSafeInteger(t))return false;
+   const worst=approval.config.verifiedWorstMicroYuan(8192,500);
+   return typeof worst==='number'&&readyExistingBook(file,chinaDay(t),worst,ownerUid);
+ };
  if(!verifyBudgetReadiness())return undefined;
  try{
    const {bindStandingBudgetOwner}=await import('./account-path-dev/freeform-candidate/paired-owner-bindings.mjs');
    return bindStandingBudgetOwner({enabled:true,environment:'DEV',ownerUid,accountUid,accountGid,server,
       verifyBudgetReadiness,getApprovedConfig:getConfig,guardedDispatch,dispatchProvider,
+      enableCognition:cognitionEnabled,getApprovedCognitionConfig,verifyCognitionReadiness,
       onProviderTiming:receipt=>console.info(JSON.stringify(receipt))});
  }catch{return undefined;}
 }
