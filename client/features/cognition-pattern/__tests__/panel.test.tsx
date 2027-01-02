@@ -11,24 +11,24 @@ let tree:ReactTestRenderer;const host=(type:string,testID:string)=>tree.root.fin
 beforeEach(()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;Object.defineProperty(globalThis,'window',{value:{},configurable:true});name='先确认标准';revision=3;mockList.mockReset().mockImplementation(async()=>list());mockDetail.mockReset().mockImplementation(async()=>detail());mockEdit.mockReset().mockImplementation(async(p)=>{name=p.name;revision++;return {status:'updated',revision,permission_epoch:2,pattern_revision:revision-2};});});
 afterEach(async()=>{await act(async()=>{tree?.unmount();});delete (globalThis as any).window;});
 test('existing modes flow: actual name, date and edit readback; both levels back navigation',async()=>{const back=jest.fn();await act(async()=>{tree=renderer.create(<CognitionPatternPanel back={back}/>);});expect(JSON.stringify(tree.toJSON())).toContain('3');await press('cognition-pattern-open-'+id);expect(JSON.stringify(tree.toJSON())).toContain('2027-01-02');await press('cognition-pattern-edit');await act(async()=>{host('TextInput','cognition-pattern-name').props.onChangeText('先问清需求');});await press('cognition-pattern-save');expect(mockEdit).toHaveBeenCalledWith(expect.objectContaining({name:'先问清需求',expected_revision:3,permission_epoch:2,base_pattern_revision:1}),expect.anything());expect(JSON.stringify(tree.toJSON())).toContain('先问清需求');await press('cognition-pattern-back');expect(host('Pressable','cognition-pattern-open-'+id)).toBeDefined();await press('cognition-pattern-back');expect(back).toHaveBeenCalledTimes(1);});
-test('server failure clears stale rows, no sample fallback',async()=>{mockList.mockResolvedValue({status:'login-required'});await act(async()=>{tree=renderer.create(<CognitionPatternPanel back={()=>{}}/>);});expect(JSON.stringify(tree.toJSON())).toContain('请先登录');expect(JSON.stringify(tree.toJSON())).not.toContain('先确认标准');});
+test('server failure clears stale rows, no sample fallback',async()=>{mockList.mockResolvedValue({status:'login-required'});await act(async()=>{tree=renderer.create(<CognitionPatternPanel back={()=>undefined}/>);});expect(JSON.stringify(tree.toJSON())).toContain('请先登录');expect(JSON.stringify(tree.toJSON())).not.toContain('先确认标准');});
 test('only successful empty list says nothing is visible; unavailable or forbidden is not empty or retryable',async()=>{
- mockList.mockResolvedValue({status:'not-available'});await act(async()=>{tree=renderer.create(<CognitionPatternPanel back={()=>{}}/>);});
+ mockList.mockResolvedValue({status:'not-available'});await act(async()=>{tree=renderer.create(<CognitionPatternPanel back={()=>undefined}/>);});
  expect(JSON.stringify(tree.toJSON())).toContain('当前尚未启用模式生成');
  expect(JSON.stringify(tree.toJSON())).not.toContain('暂时还没有可显示的模式');
  expect(host('Pressable','cognition-pattern-retry')).toBeUndefined();
  await act(async()=>tree.unmount());
- mockList.mockResolvedValue({status:'not-permitted'});await act(async()=>{tree=renderer.create(<CognitionPatternPanel back={()=>{}}/>);});
+ mockList.mockResolvedValue({status:'not-permitted'});await act(async()=>{tree=renderer.create(<CognitionPatternPanel back={()=>undefined}/>);});
  expect(JSON.stringify(tree.toJSON())).toContain('当前账号尚未开放此功能');
  expect(host('Pressable','cognition-pattern-retry')).toBeUndefined();
  await act(async()=>tree.unmount());
- mockList.mockResolvedValue({...list(),items:[]});await act(async()=>{tree=renderer.create(<CognitionPatternPanel back={()=>{}}/>);});
+ mockList.mockResolvedValue({...list(),items:[]});await act(async()=>{tree=renderer.create(<CognitionPatternPanel back={()=>undefined}/>);});
  expect(JSON.stringify(tree.toJSON())).toContain('暂时还没有可显示的模式');
  expect(host('Pressable','cognition-pattern-retry')).toBeUndefined();
 });
 test('failed read offers only local retry and then actual rows and refreshed discussion date, not exercises',async()=>{
  mockList.mockResolvedValueOnce({status:'try-again'});
- await act(async()=>{tree=renderer.create(<CognitionPatternPanel back={()=>{}}/>);});
+ await act(async()=>{tree=renderer.create(<CognitionPatternPanel back={()=>undefined}/>);});
  expect(JSON.stringify(tree.toJSON())).toContain('暂时无法读取模式');
  await press('cognition-pattern-retry');await press('cognition-pattern-open-'+id);
  expect(JSON.stringify(tree.toJSON())).toContain('2027-01-02');expect(JSON.stringify(tree.toJSON())).not.toContain('开始练习');
