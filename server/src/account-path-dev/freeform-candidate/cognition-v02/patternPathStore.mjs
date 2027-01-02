@@ -26,7 +26,8 @@ export function createPatternPathStore({transaction,authorize,validateConsent,va
  const current=(s,i)=>s.enabled&&s.revision===i.expected_revision&&s.epoch===i.permission_epoch;
  async function bump(tx,a,s,{epoch=false,enabled=s.enabled,watermark=s.watermark,jobId=null}={}){
   const next={revision:s.revision+1,permission_epoch:s.epoch+(epoch?1:0),watermark};
-  await tx.query(`UPDATE ${st} SET revision=$2,permission_epoch=$3,analysis_enabled=$4,watermark=$5 WHERE account_id=$1`,[a,next.revision,next.permission_epoch,enabled,watermark]);
+  if(epoch||enabled!==s.enabled)await tx.query(`UPDATE ${st} SET revision=$2,permission_epoch=$3,analysis_enabled=$4,watermark=$5 WHERE account_id=$1`,[a,next.revision,next.permission_epoch,enabled,watermark]);
+  else await tx.query(`UPDATE ${st} SET revision=$2,watermark=$3 WHERE account_id=$1`,[a,next.revision,watermark]);
   if(jobId)await tx.query(`UPDATE ${job} SET base_revision=$3,status='running' WHERE account_id=$1 AND job_id=$2 AND status IN ('queued','running')`,[a,jobId,next.revision]);
   return next;
  }

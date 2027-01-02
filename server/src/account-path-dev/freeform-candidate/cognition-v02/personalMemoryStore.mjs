@@ -10,8 +10,8 @@ const sens=new Set(['ordinary','sensitive']);const purpose=new Set(['personalize
 const out=(status,data={})=>({status,...data});
 const dates=x=>typeof x==='string'&&Number.isFinite(Date.parse(x));
 const ary=(x,max,check)=>Array.isArray(x)&&x.length<=max&&new Set(x).size===x.length&&x.every(check);
-export function createPersonalMemoryStore({transaction,authorize,validateConsent,validateSource,validateControl,validateJobSources,checkCurrentSources}={}){
- if(![transaction,authorize,validateConsent,validateSource,validateControl,validateJobSources,checkCurrentSources].every(x=>typeof x==='function'))throw TypeError('missing trusted dependency');
+export function createPersonalMemoryStore({transaction,authorize,validateConsent,validateSource,validateControl,validateJobSources,checkCurrentSources,validateCompletion=async()=>false}={}){
+ if(![transaction,authorize,validateConsent,validateSource,validateControl,validateJobSources,checkCurrentSources,validateCompletion].every(x=>typeof x==='function'))throw TypeError('missing trusted dependency');
  async function run(proof,fn,{create=false,readOnly=false}={}){
   return transaction(async tx=>{
    const auth=await authorize(tx,proof);if(!auth||!id(auth.account_id))return out('denied');
@@ -29,7 +29,8 @@ export function createPersonalMemoryStore({transaction,authorize,validateConsent
  const current=(s,i)=>s.revision===i.expected_revision&&s.epoch===i.permission_epoch;
  const bump=async(tx,a,s,{epoch=false,enabled=s.enabled}={})=>{
   const next={revision:s.revision+1,permission_epoch:s.epoch+(epoch?1:0)};
-  await tx.query(`UPDATE ${st} SET revision=$2,permission_epoch=$3,personalization_enabled=$4 WHERE account_id=$1`,[a,next.revision,next.permission_epoch,enabled]);return next;
+  if(epoch||enabled!==s.enabled)await tx.query(`UPDATE ${st} SET revision=$2,permission_epoch=$3,personalization_enabled=$4 WHERE account_id=$1`,[a,next.revision,next.permission_epoch,enabled]);
+  else await tx.query(`UPDATE ${st} SET revision=$2 WHERE account_id=$1`,[a,next.revision]);return next;
  };
  const grant=async(tx,a,gid,p)=>(await tx.query(`SELECT * FROM ${g} WHERE account_id=$1 AND grant_id=$2 AND purpose=$3 AND status='active' AND (expires_at IS NULL OR expires_at>clock_timestamp())`,[a,gid,p])).rows[0];
  const allowed=(gr,c)=>gr&&gr.category_scope.includes(c.category)&&gr.sensitivity_scope.includes(c.sensitivity)&&(!gr.source_scope||gr.source_scope.includes(c.source.source_ref));
@@ -86,11 +87,28 @@ export function createPersonalMemoryStore({transaction,authorize,validateConsent
     if(!job||job.grant_id!==i.grant_id||!['queued','running'].includes(job.state)||Number(job.base_revision)!==s.revision||Number(job.permission_epoch)!==s.epoch||!job.source_turn_ids.includes(c.source.turn_id))return out('stale');
    }
    const old=(await tx.query(`SELECT memory_id,current_version::text,excerpt,status FROM ${m} WHERE account_id=$1 AND memory_key=$2`,[a,c.memory_key])).rows[0];
-   if(old)return old.status==='active'&&old.excerpt===c.excerpt?out('already_exists',{memory_id:old.memory_id,version:Number(old.current_version)}):out('conflict');
+   if(old){
+    if(old.status!=='active'||old.excerpt!==c.excerpt)return out('conflict');
+    if(i.job_id)await tx.query(`UPDATE ${jobs} SET state='completed' WHERE account_id=$1 AND job_id=$2`,[a,i.job_id]);
+    return out('already_exists',{memory_id:old.memory_id,version:Number(old.current_version)});
+   }
    await tx.query(`INSERT INTO ${m}(account_id,memory_id,memory_key,category,subtype,value,excerpt,origin,observed_at,valid_from,valid_to,temporal_precision,sensitivity,status,current_version,permission_epoch,grant_id) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11,$12,$13,'active',1,$14,$15)`,[a,c.memory_id,c.memory_key,c.category,c.subtype??null,JSON.stringify(c.value),c.excerpt,c.origin,c.observed_at,c.valid_from??null,c.valid_to??null,c.temporal_precision,c.sensitivity,s.epoch,i.grant_id]);
    await insertVersion(tx,a,c,1,'created',s.epoch);
    if(i.job_id)await tx.query(`UPDATE ${jobs} SET state='completed' WHERE account_id=$1 AND job_id=$2`,[a,i.job_id]);
    return out('created',{memory_id:c.memory_id,version:1,...await bump(tx,a,s)});
+  });
+ },
+ async completeWithoutCandidate(proof,i,receipt){
+  if(!i||!id(i.job_id)||!id(i.grant_id))return out('invalid');
+  return run(proof,async(tx,a,s,auth)=>{
+   if(!current(s,i))return out('stale');
+   const gr=await grant(tx,a,i.grant_id,'memory_extract');if(!gr)return out('denied');
+   if((await tx.query(`SELECT 1 FROM ${tomb} WHERE account_id=$1 AND target_kind='personalization' LIMIT 1`,[a])).rows.length)return out('denied');
+   const j=(await tx.query(`SELECT * FROM ${jobs} WHERE account_id=$1 AND job_id=$2 FOR UPDATE`,[a,i.job_id])).rows[0];
+   if(!j||j.grant_id!==i.grant_id||j.state!=='running'||Number(j.base_revision)!==s.revision||Number(j.permission_epoch)!==s.epoch)return out('stale');
+   if(await validateJobSources(tx,auth,j.source_turn_ids,gr)!==true||await validateCompletion(tx,auth,j,receipt)!==true)return out('denied');
+   await tx.query(`UPDATE ${jobs} SET state='skipped' WHERE account_id=$1 AND job_id=$2`,[a,i.job_id]);
+   return out('no_candidate',{revision:s.revision,permission_epoch:s.epoch});
   });
  },
  async retrieve(proof,i){

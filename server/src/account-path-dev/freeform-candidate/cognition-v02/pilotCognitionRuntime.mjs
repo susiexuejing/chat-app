@@ -57,10 +57,10 @@ async function validatePatch({auth,turn,context,proposal}){
  }
  return ops;
 }
-export function makeDevPilotCognitionFactory({enabled=false,auditSyntheticReceipt,derivedReceiptEnabled=false,onDerivedReceipt}={}){
+export function makeDevPilotCognitionFactory({enabled=false,auditSyntheticReceipt,recordSynthetic,derivedReceiptEnabled=false,onDerivedReceipt}={}){
  if(enabled!==true||typeof auditSyntheticReceipt!=='function')return undefined;
  return makeRuntimeCognitionFactory({
-  derivedReceiptEnabled,onDerivedReceipt,validateExplicitControls:directUserControls,
+  derivedReceiptEnabled,onDerivedReceipt,recordSynthetic,validateExplicitControls:directUserControls,
   selectContext:async input=>select(input),
   validatePatch,
   // Candidate quality is evaluated by independent real front-end QA. These are

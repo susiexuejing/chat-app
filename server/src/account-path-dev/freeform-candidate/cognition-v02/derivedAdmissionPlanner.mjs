@@ -8,15 +8,18 @@ const receiptJoin=`FROM ${S}.cognition_shown_receipt r
  JOIN ${S}.chat_turn_attempt a ON a.account_id=t.account_id AND a.conversation_id=t.conversation_id AND a.turn_id=t.turn_id AND a.attempt_id=t.committed_attempt_id AND a.permission_epoch=r.permission_epoch
  JOIN ${S}.chat_history_turn h ON h.account_id=t.account_id AND h.conversation_id=t.conversation_id AND h.request_id=t.request_id AND h.user_text=t.user_text AND h.assistant_text=t.assistant_text
  WHERE t.status='committed' AND a.status='committed'`;
-export function createDerivedAdmissionPlanner({enabled=false,environment,transaction,authorize,authorizeSource}={}){
+export function createDerivedAdmissionPlanner({enabled=false,environment,transaction,authorize,authorizeSource,verifiedSourceView=false}={}){
  if(enabled!==true||environment!=='DEV')return Object.freeze({resolveCommittedScope:async()=>null,readAuthorizedPlan:async()=>null});
  if(![transaction,authorize,authorizeSource].every(f=>typeof f==='function'))throw TypeError('trusted scope and source checks required');
+ const from=verifiedSourceView===true?'FROM '+S+'.derived_verified_shown_source r WHERE true':receiptJoin;
+ const projection=verifiedSourceView===true?'r.account_id,r.conversation_id,r.turn_id,r.user_message_id,r.position::text position':'r.account_id,r.conversation_id,r.turn_id,t.user_message_id,h.position::text position';
+ const position=verifiedSourceView===true?'r.position':'h.position';
  async function resolve(tx,proof,trigger){
   if(!uuid(trigger?.conversation_id)||!uuid(trigger?.turn_id))return null;
   const auth=await authorize(tx,proof,trigger.conversation_id);
   if(!auth||!uuid(auth.account_id)||auth.conversation_id!==trigger.conversation_id||!safe(auth.permission_epoch))return null;
-  const {rows}=await tx.query(`SELECT r.account_id,r.conversation_id,r.turn_id,t.user_message_id,h.position::text position
-    ${receiptJoin} AND r.account_id=$1 AND r.conversation_id=$2 AND r.turn_id=$3 AND r.permission_epoch=$4`,[auth.account_id,trigger.conversation_id,trigger.turn_id,auth.permission_epoch]);
+  const {rows}=await tx.query(`SELECT ${projection}
+    ${from} AND r.account_id=$1 AND r.conversation_id=$2 AND r.turn_id=$3 AND r.permission_epoch=$4`,[auth.account_id,trigger.conversation_id,trigger.turn_id,auth.permission_epoch]);
   if(rows.length!==1||!safe(Number(rows[0].position)))return null;
   return {auth,row:rows[0]};
  }
@@ -42,16 +45,16 @@ export function createDerivedAdmissionPlanner({enabled=false,environment,transac
     }
     const state=(await tx.query(`SELECT revision::text,permission_epoch::text,watermark::text FROM ${S}.pattern_analysis_state WHERE account_id=$1 AND analysis_enabled=true`,[a])).rows[0];
     if(!state||![state.revision,state.permission_epoch,state.watermark].every(x=>safe(Number(x))))return null;
-    const from=Number(state.watermark);if(Number(row.position)<=from)return null;
-    const found=(await tx.query(`SELECT r.account_id,r.conversation_id,r.turn_id,t.user_message_id,h.position::text position
-       ${receiptJoin} AND r.account_id=$1 AND h.position>$2 AND h.position<=$3 ORDER BY h.position LIMIT 51`,[a,from,Number(row.position)])).rows;
+    const fromWatermark=Number(state.watermark);if(Number(row.position)<=fromWatermark)return null;
+    const found=(await tx.query(`SELECT ${projection}
+       ${from} AND r.account_id=$1 AND ${position}>$2 AND ${position}<=$3 ORDER BY ${position} LIMIT 51`,[a,fromWatermark,Number(row.position)])).rows;
     if(found.length>50)return null; // independent catch-up requires a new approved bounded batch
     const eligible=[];for(const item of found){
       if(!safe(Number(item.position))||await authorizeSource(tx,auth,purpose,item,state)!==true)return null;
       eligible.push(item.turn_id);
     }
     if(!eligible.includes(row.turn_id)||new Set(eligible).size!==eligible.length)return null;
-    return {account_id:a,granted:true,expected_revision:Number(state.revision),permission_epoch:Number(state.permission_epoch),from_watermark:from,to_watermark:Number(row.position),source_turn_ids:eligible};
+    return {account_id:a,granted:true,expected_revision:Number(state.revision),permission_epoch:Number(state.permission_epoch),from_watermark:fromWatermark,to_watermark:Number(row.position),source_turn_ids:eligible};
    });}catch{return null;}
   }
  });

@@ -6,6 +6,7 @@ import {readCognitionEnrollment} from './cognitionEnrollment.mjs';
 import {createPatternPathStore} from './patternPathStore.mjs';
 import {createPatternUiBoundary} from './patternUiBoundary.mjs';
 import {createSourceGate} from './sourceGate.mjs';
+import {createDerivedFictionalScope} from './derivedFictionalScope.mjs';
 const S='ef_quiz_account_dev';const memory=['memory_account_state','memory_grant','personal_memory','memory_source','memory_index','memory_tombstone'];const mode=['pattern_analysis_state','personal_pattern','pattern_incident','pattern_discussion','pattern_evidence','pattern_theory_reference'];const readTables=[...memory,...mode];
 const blocked=()=>({http:404,headers:{'Cache-Control':'no-store','Content-Type':'application/json; charset=utf-8'},body:{status:'not-found'}});
 const deny=async()=>false;const no=async()=>null;
@@ -16,6 +17,9 @@ export async function verifyDerivedUiStorage(db){
   AND (SELECT count(*) FROM unnest($1::text[]) n WHERE to_regclass('${S}.'||n) IS NOT NULL)=cardinality($1::text[])
   AND (SELECT bool_and(has_table_privilege(current_user,to_regclass('${S}.'||n),'SELECT') AND NOT has_table_privilege(current_user,to_regclass('${S}.'||n),'INSERT,UPDATE,DELETE,TRUNCATE')) FROM unnest($1::text[]) n)
   AND (SELECT bool_and(NOT has_any_column_privilege(current_user,to_regclass('${S}.'||n),'UPDATE')) FROM unnest($2::text[]) n)
+  AND has_table_privilege(current_user,'${S}.derived_authorized_fictional_source','SELECT')
+  AND NOT has_any_column_privilege(current_user,'${S}.derived_fictional_scope','SELECT,INSERT,UPDATE')
+  AND NOT has_table_privilege(current_user,'${S}.derived_fictional_scope','DELETE,TRUNCATE')
   AND has_column_privilege(current_user,'${S}.pattern_analysis_state','revision','UPDATE')
   AND NOT has_column_privilege(current_user,'${S}.pattern_analysis_state','account_id','UPDATE')
   AND NOT has_column_privilege(current_user,'${S}.pattern_analysis_state','analysis_enabled','UPDATE')
@@ -37,16 +41,16 @@ export async function prepareDerivedPatternUi({enabled=false,environment,db,tran
  if(typeof dispatchExisting!=='function')throw TypeError('existing dispatch required');
  const closed={ready:false,dispatch:async(req,ingress)=>typeof req?.path==='string'&&req.path.startsWith('/ceshi/api/auth/v1/cognition-pattern')?blocked():dispatchExisting(req,ingress)};
  if(enabled!==true||environment!=='DEV'||![transaction,resolveExistingSession,checkTheory,verifyFictionalSource,verifyStorage].every(f=>typeof f==='function')||await verifyStorage(db)!==true)return closed;
- const issued=new WeakMap();
+ const issued=new WeakMap(),exactScope=createDerivedFictionalScope({enabled:true,environment});
  async function admitted(tx,proof){
    const user=await resolveAdmittedAccount({enabled:true,environment,db:tx})(proof);if(!user)return null;
    const enrollment=await readCognitionEnrollment(tx,user.id);if(!enrollment)return null;
    // Enrollment is a test scope only, never permission for personal analysis.
    const state=(await tx.query(scopeSql,[user.id])).rows[0];if(state?.analysis_enabled!==true)return null;
    const recheck=await resolveAdmittedAccount({enabled:true,environment,db:tx})(proof);if(recheck?.id!==user.id)return null;
-   return {account_id:user.id,experiment_id:enrollment.experiment_id,ui_action:issued.get(proof)};
+   return {account_id:user.id,experiment_id:enrollment.experiment_id,permission_epoch:enrollment.epoch,ui_action:issued.get(proof)};
  }
- const gate=createSourceGate({authorizePurpose:async(tx,auth,purpose,source)=>purpose==='mode_path_analysis'&&(await tx.query(scopeSql,[auth.account_id])).rows[0]?.analysis_enabled===true&&await verifyFictionalSource(tx,auth,source)===true,authorizeWithdrawal:deny});
+ const gate=createSourceGate({authorizePurpose:async(tx,auth,purpose,source)=>purpose==='mode_path_analysis'&&(await tx.query(scopeSql,[auth.account_id])).rows[0]?.analysis_enabled===true&&await exactScope(tx,auth,purpose,source)===true&&await verifyFictionalSource(tx,auth,source)===true,authorizeWithdrawal:deny});
  const store=createPatternPathStore({transaction,authorize:admitted,validateConsent:deny,validateJob:deny,validateIncident:no,validatePattern:no,checkTheory,checkSources:(tx,auth,refs)=>gate.checkBundle(tx,auth,refs,'mode_path_analysis'),validateControl:async(_tx,auth,i)=>auth.ui_action===i.action&&['rename','accept','reject','withdraw'].includes(i.action),validateCompletion:deny});
  const route=createPatternUiBoundary({enabled:true,environment,resolveExistingSession:async cookie=>{const p=await resolveExistingSession(cookie);return p?Object.freeze({...p}):null;},authorizePatternSurface:async(proof,operation)=>{issued.set(proof,operation);return !!await transaction(tx=>admitted(tx,proof));},store});
  return Object.freeze({ready:true,dispatch:async(req,ingress)=>{

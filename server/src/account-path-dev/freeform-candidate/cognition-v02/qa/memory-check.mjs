@@ -14,6 +14,7 @@ const store=createPersonalMemoryStore({transaction:fn=>db.transaction(fn),author
  validateConsent:async(tx,auth,p)=>p?.explicit===true&&p.owner===auth.account_id?p:null,
  validateSource:async(tx,auth,p)=>p?.durable!==false&&p?.source?.account_id===auth.account_id&&sourceOwners.get(p.source.source_ref)===auth.account_id?p:null,
  validateControl:async(tx,auth,i)=>i?.validated_user_control===true,
+ validateCompletion:async(_tx,auth,_j,receipt)=>receipt?.independently_reviewed===true&&auth.account_id===A,
  validateJobSources:async(tx,auth,ids)=>ids.every(x=>sourceOwners.get(x)===auth.account_id),
  checkCurrentSources:async(tx,auth,ids)=>ids.every(x=>sourceOwners.get(x.source_ref)===auth.account_id&&!revoked.has(x.source_ref)&&x.source_version==='v1'&&x.quote_hash.length===64)});
 const track=(a,r)=>{if(r.revision!==undefined)state[a]={expected_revision:r.revision,permission_epoch:r.permission_epoch};return r};
@@ -33,6 +34,21 @@ const bEdu=create(B,200,'education','life_background','我大学学习图书情�
 const save=async(a,g,c,ext={})=>track(a,await store.save(a,{grant_id:g,...state[a],...ext},c));
 for(const c of [family,edu,work,relationship,skill,resource,goal,narrative])assert.equal((await save(A,ga,c)).status,'created');
 assert.equal((await save(B,gb,bEdu)).status,'created');console.log('PASS 2 fictional A five dimensions and B independent memory stored');
+const ephemeral=create(A,306,'ephemeral','interest_resource','今天路过面包店',{durable:false});
+let emptyJob={job_id:id(334),grant_id:ga,dedup_key:sha('empty-job'),source_turn_ids:[ephemeral.source.turn_id],...state[A]};
+assert.equal((await store.enqueue(A,emptyJob)).status,'queued');
+assert.equal((await store.completeWithoutCandidate(A,emptyJob,{independently_reviewed:true})).status,'stale');
+await db.query("UPDATE ef_quiz_account_dev.memory_job SET state='running' WHERE account_id=$1 AND job_id=$2",[A,emptyJob.job_id]);
+assert.equal((await store.completeWithoutCandidate(A,emptyJob,{})).status,'denied');
+assert.notEqual((await store.completeWithoutCandidate(B,emptyJob,{independently_reviewed:true})).status,'no_candidate');
+assert.equal((await store.completeWithoutCandidate(A,emptyJob,{independently_reviewed:true})).status,'no_candidate');
+assert.equal((await store.completeWithoutCandidate(A,emptyJob,{independently_reviewed:true})).status,'stale');
+const dupJob={job_id:id(335),grant_id:ga,dedup_key:sha('duplicate-job'),source_turn_ids:[family.source.turn_id],...state[A]};
+assert.equal((await store.enqueue(A,dupJob)).status,'queued');await db.query("UPDATE ef_quiz_account_dev.memory_job SET state='running' WHERE account_id=$1 AND job_id=$2",[A,dupJob.job_id]);
+assert.equal((await save(A,ga,family,{job_id:dupJob.job_id})).status,'already_exists');
+assert.equal((await db.query('SELECT state FROM ef_quiz_account_dev.memory_job WHERE account_id=$1 AND job_id=$2',[A,dupJob.job_id])).rows[0].state,'completed');
+console.log('PASS 2B no-candidate completion requires actual running job and independent review; duplicate memory completes same job safely');
+
 const denied=create(A,300,'health','life_background','脚踝疾病详述',{sensitivity:'sensitive'});assert.equal((await save(A,ga,denied)).status,'denied');
 assert.equal((await save(A,ga,{...narrative,origin:'hypothesis'})).status,'denied');
 assert.equal((await save(A,ga,bEdu)).status,'denied');console.log('PASS 3 ungranted sensitive, hypothetical and other-account source rejected');

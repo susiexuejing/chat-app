@@ -9,7 +9,7 @@ const actualUsage=provider=>{
  return Number.isSafeInteger(u?.prompt_tokens)&&u.prompt_tokens>=0&&Number.isSafeInteger(u?.completion_tokens)&&u.completion_tokens>=0?
   {input_tokens:u.prompt_tokens,output_tokens:u.completion_tokens}:null;
 };
-export function createExperimentalOrchestrator({enabled=false,environment,verifyLiveScope,authorizeRetrieval,retrieveEvidence,sendApproved,validateVisibleAndPatch,now=Date.now,maxElapsedMs=18000}={}){
+export function createExperimentalOrchestrator({enabled=false,environment,verifyLiveScope,authorizeRetrieval,retrieveEvidence,sendApproved,validateVisibleAndPatch,recordSynthetic,now=Date.now,maxElapsedMs=18000}={}){
  if(enabled!==true||environment!=='DEV')return async()=>failed('disabled');
  if(![verifyLiveScope,authorizeRetrieval,retrieveEvidence,sendApproved,validateVisibleAndPatch,now].every(f=>typeof f==='function')||!Number.isSafeInteger(maxElapsedMs)||maxElapsedMs<1||maxElapsedMs>20000)throw TypeError('missing trusted dependencies');
  return async function orchestrate({proof,turn,variant,text,history,context,initialEvidence=[],allowedRetrieval=[],signal}={}){
@@ -24,11 +24,13 @@ export function createExperimentalOrchestrator({enabled=false,environment,verify
    const plan=buildExperimentalPayload({variant,text,history,context,selectedEvidence:selected,allowedRetrieval:remaining});
    if(!plan||!await live())return failed('invalid_plan',receipts);
    const providerRequestId=randomUUID();
+   const audit=async(provider)=>{if(typeof recordSynthetic==='function')try{await recordSynthetic({proof,turn,plan,provider,provider_request_id:providerRequestId,signal});}catch{/* evidence failure is not a new response or retry */}};
    // This call is the sole paid dispatch per round, never retried on uncertainty.
    let provider;
    try{
     provider=await sendApproved({proof,turn,provider_request_id:providerRequestId,body:plan.body,body_sha256:plan.body_sha256,model:plan.model,signal});
-   }catch{return failed('unknown_attempt',[...receipts,{provider_request_id:providerRequestId,body_sha256:plan.body_sha256,usage:null,outcome:'unknown'}]);}
+   }catch{await audit(undefined);return failed('unknown_attempt',[...receipts,{provider_request_id:providerRequestId,body_sha256:plan.body_sha256,usage:null,outcome:'unknown'}]);}
+   await audit(provider);
    const receipt={provider_request_id:providerRequestId,actual_provider_id:typeof provider?.id==='string'?provider.id:null,body_sha256:plan.body_sha256,actual_model:typeof provider?.model==='string'?provider.model:null,usage:actualUsage(provider),outcome:'returned'};
    receipts.push(receipt);
    if(provider?.accountSendStatus==='limited')return failed('limited',receipts);

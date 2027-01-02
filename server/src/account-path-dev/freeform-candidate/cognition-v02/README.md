@@ -95,3 +95,74 @@ worker and independent live theory/source authorization remain separate.
 
 ### EF-426/427 eligible background wake
 `derived-ack.candidate.sql` is an additive, not-yet-deployed migration for a durable receipt of a successfully committed and browser-acknowledged logical turn. It has no text and grants the existing account role only SELECT and insert of the four scope fields (no UPDATE or DELETE). A receipt does **not** grant memory or pattern analysis permission. A separate enabled runtime option records it only after the existing shown acknowledgement, verifies actual history and the current committed attempt epoch, and can pass only turn/conversation references to a trusted independent job scheduler. The live chat reply does not wait for derived analysis. An independent worker must still verify the applicable consent, source eligibility, permissions, and versions and recover from the receipt if its in-process wake was missed. There is no real worker activation or model call here. The role-bound pilot exercises no receipt before acknowledgement, duplicate replay, cross-account, stale epoch, actual browser-operation acknowledgment, and the single wake (with no raw text).
+
+### EF-426/427 reviewed background worker (isolated integration, default off)
+
+The candidate has a complete isolated database/role chain; no real DEV worker,
+consent, additional role/migration, model dispatch, or public user interface flag
+has been enabled by these files. No production use. Run the isolated
+PostgreSQL-compatible PGlite checks from this directory:
+
+    node --test *.test.mjs
+    node qa/queue-check.mjs
+    node qa/completion-check.mjs
+    node qa/worker-flow-check.mjs
+    node qa/integration-check.mjs
+
+The worker flow check uses a local deterministic transport and independently
+predeclared **synthetic** semantic decisions, not real Bailian or general QA
+acceptance. Its database exercises the real stores, role ACLs, and dated paths.
+
+Sequence and trust boundaries:
+1. Normal account UI commits, then explicitly acknowledges a visible reply
+   (cognition_shown_receipt). A silent prefetch or failed attempt is not a source.
+2. An independently approved frozen synthetic manifest binds exact account,
+   conversation, logical turn, user message, SHA256, purpose, epoch, and expiry.
+   Operator registration reads only hashes/IDs and stores provenance plus purpose,
+   only for a matched shown original. No prefix-based authorization, no extension
+   or revival of a revoked source; no automatic grant from a receipt.
+3. Queue-only role admits IDs and revisions for memory/pattern independently;
+   lost wake recovery scans bounded durable receipts and deduplicates.
+4. Dispatch role claims a particular queued job once, at current permission and
+   revision. Running after an ambiguous process/transport failure is not retried
+   automatically. It cannot read chat text or write derived data.
+5. Model reader obtains only independently approved, registered exact synthetic
+   quotes through the restricted view. A private opaque receipt is checked
+   immediately before dispatch and after return. It is not an entitlement itself.
+6. Payload is the same fixed model/cap with source aliases, literal quote,
+   discussion date and optional separately verified theory excerpts. Response
+   allows no candidate, one durable self-reported memory candidate, or a pattern
+   proposal with independent experience candidates/support/counter, uncertainty
+   and actual provided theory IDs. Aliases are mapped server-side, never sent as
+   account or grant IDs. No theory is invented when no material was provided.
+7. Private owner gate requires separate purpose/job permit and existing common
+   budget guard; ordinary chat approval does not authorize background model work.
+   No automatic provider retry; UI-initiated synthetic job proof must survive.
+8. Independent evidence review issues a short-lived receipt tied to provider
+   request and current job. Two discussions of one incident do not qualify as
+   two supports. One transaction writes any approved memory or pattern, distinct
+   experiences, dated discussions and completion/watermark. On any reject no
+   partial candidate becomes visible. User edits and revoked sources are protected
+   by stores plus restricted role/DB trigger. No-candidate is a valid outcome.
+9. Existing My → My Modes route reads only verified allowed records, not fixtures.
+
+DEV migration order (explicit review and rollback backups first; never run from
+application import): existing baseline tables → derived-ack → derived-queue-acl
+→ derived-fictional-scope → derived-dispatch-acl → derived-model-source
+→ derived-result-writer → derived-synthetic-registration → derived-ui-runtime-acl.
+Provision distinct, non-inherited roles before applying their grants and enforce
+exact existing fixture identity, artifact hashes, local role/ACL readiness checks.
+Do not grant raw history access to queue, dispatch, model reader or result writer.
+The separately configured operator may authorize only an already approved exact
+synthetic manifest; do not reuse real user history or silently activate opt-in.
+No change to production or protected GitHub gates.
+
+Outstanding before any actual provider worker: wire real private worker identity
+and authorization, durable scheduling, exact approved source registration and
+reviewer policy, budget-owner transport, role-local DB connections, safe failure
+and rollback, front-end shown acknowledgement and existing mode route + build
+flag. Validate these on DEV using a newly scoped synthetic interaction. Provider
+audit of actual payload/public response requires a separately authorized private
+store and exact synthetic request/complete-history scope; no hidden reasoning,
+credentials, or ordinary user chats. Do not claim real mode generation or final
+30–50-turn EF-428 acceptance solely from isolated fixtures.
