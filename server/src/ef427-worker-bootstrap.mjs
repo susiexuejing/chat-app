@@ -21,11 +21,11 @@ async function manifest(workerGid){
 }
 async function main(env=process.env){
  const actual=process.getuid?.(),workerUid=nat(env.EF427_DEV_PRIVATE_WORKER_UID),workerGid=nat(env.EF427_DEV_PRIVATE_WORKER_GID),ownerUid=nat(env.EF399_STANDING_BUDGET_OWNER_UID),accountUid=nat(env.EF399_DEV_PRIVATE_ACCOUNT_UID),sourceEpoch=nat(env.EF427_DEV_WORKER_SOURCE_EPOCH);
- if(env.NODE_ENV!=='development'||env.EF427_DEV_WORKER!=='1'||!actual||actual!==workerUid||process.getgid?.()!==workerGid||![ownerUid,accountUid,workerUid,workerGid,sourceEpoch].every(Number.isSafeInteger)||new Set([ownerUid,accountUid,workerUid]).size!==3||env.DASHSCOPE_API_KEY||env.DASHSCOPE_API_KEY_LIGHT||!id(env.EF427_DEV_WORKER_ACCOUNT)||!env.EF427_DEV_WORKER_EXPERIMENT)return {status:'disabled'};
+ if(env.NODE_ENV!=='development'||env.EF427_DEV_WORKER!=='1'||!actual||actual!==workerUid||process.getgid?.()!==workerGid||![ownerUid,accountUid,workerUid,workerGid,sourceEpoch].every(Number.isSafeInteger)||new Set([ownerUid,accountUid,workerUid]).size!==3||env.DASHSCOPE_API_KEY||env.DASHSCOPE_API_KEY_LIGHT||env.PGPASSWORD||env.PGPASSFILE||!id(env.EF427_DEV_WORKER_ACCOUNT)||!env.EF427_DEV_WORKER_EXPERIMENT)return {status:'disabled'};
  const m=await manifest(workerGid),review=makeFrozenQaReviewer(m),approvedJobs=jobs(env.EF427_DEV_BACKGROUND_JOBS);
  if(!m||!review||!approvedJobs||m.account_id!==env.EF427_DEV_WORKER_ACCOUNT||m.experiment_id!==env.EF427_DEV_WORKER_EXPERIMENT||m.source_permission_epoch!==sourceEpoch)return {status:'manifest_denied'};
  const roles={queue:'ef_derived_queue_qa',dispatch:'ef_derived_dispatch_qa',reader:'ef_derived_model_reader_qa',writer:'ef_derived_result_writer_qa'};
- const pools=Object.fromEntries(Object.entries(roles).map(([name,user])=>[name,new Pool({host:'/run/ef-quiz-postgres-dev',port:55439,database:'ef_quiz_qa_dev',user,password:undefined,max:1,connectionTimeoutMillis:1500,idleTimeoutMillis:1500,allowExitOnIdle:true})]));
+ const pools=Object.fromEntries(Object.entries(roles).map(([name,user])=>[name,new Pool({host:'/run/ef-quiz-postgres-dev',port:55439,database:'ef_quiz_qa_dev',user,max:1,connectionTimeoutMillis:1500,idleTimeoutMillis:1500,allowExitOnIdle:true})]));
  const approveJob=async j=>j.account_id===m.account_id&&j.experiment_id===m.experiment_id&&approvedJobs.get(j.job_id)===j.purpose;
  const recordAudit=createDerivedWorkerAudit({enabled:true,environment:'DEV',workerUid,authorizeAudit:async({claimed})=>approvedJobs.get(claimed.job_id)===claimed.purpose?{approved:true,experiment_id:m.experiment_id}:null});
  try{
