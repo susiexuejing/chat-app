@@ -1,15 +1,27 @@
 import {PGlite} from '@electric-sql/pglite';import {readFile} from 'node:fs/promises';import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';
+import {createDerivedShownReceipt} from '../derivedShownReceipt.mjs';
+import {createDerivedAdmissionPlanner} from '../derivedAdmissionPlanner.mjs';
 import {composeGenericAccountConversation} from '../../composeGenericAccountConversation.mjs';import {createChatHistoryPg} from '../../chatHistoryPg.mjs';import {makeDevPilotCognitionFactory} from '../pilotCognitionRuntime.mjs';
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),A=id(1),B=id(2),db=new PGlite(),S='ef_quiz_account_dev';
 const pa={browserDigest:'a'.repeat(64),sessionDigest:'b'.repeat(64)},pb={browserDigest:'c'.repeat(64),sessionDigest:'d'.repeat(64)};
 await db.exec('CREATE SCHEMA ef_quiz_account_dev; CREATE TABLE ef_quiz_account_dev.account(id uuid PRIMARY KEY); CREATE TABLE ef_quiz_account_dev.session(account_id uuid,browser_digest text,token_digest text,expires_at timestamptz); CREATE TABLE ef_quiz_account_dev.chat_path_fixture_account(account_id uuid,expires_at timestamptz); CREATE TABLE ef_quiz_account_dev.chat_path_preference(account_id uuid,capture_enabled boolean)');
 for(const [a,p] of [[A,pa],[B,pb]]){await db.query('INSERT INTO '+S+'.account VALUES($1)',[a]);await db.query("INSERT INTO "+S+".session VALUES($1,$2,$3,now()+interval '1 hour')",[a,p.browserDigest,p.sessionDigest]);await db.query("INSERT INTO "+S+".chat_path_fixture_account VALUES($1,now()+interval '1 hour')",[a]);await db.query('INSERT INTO '+S+'.chat_path_preference VALUES($1,false)',[a]);}
-for(const p of ['../../chat-history.postgres.candidate.sql','../cognition-state.candidate.sql','../cognition-enrollment.candidate.sql'])await db.exec(await readFile(new URL(p,import.meta.url),'utf8'));
+for(const p of ['../../chat-history.postgres.candidate.sql','../cognition-state.candidate.sql','../cognition-enrollment.candidate.sql','../cognition-source.candidate.sql','../personal-memory.candidate.sql','../pattern-path.candidate.sql'])await db.exec(await readFile(new URL(p,import.meta.url),'utf8'));
 await db.query("INSERT INTO "+S+".cognition_enrollment VALUES($1,true,true,1,'B','fixture',now()+interval '1 hour',now())",[A]);
-const transaction=f=>db.transaction(f),history=createChatHistoryPg({db,transaction});let ordinary=0,experiment=0,receipts=0,invalidPatch=false,sendWindowOpen=true;
+await db.exec('CREATE ROLE ef_quiz_account_qa_runtime; GRANT USAGE ON SCHEMA ef_quiz_account_dev TO ef_quiz_account_qa_runtime; GRANT SELECT ON ef_quiz_account_dev.account,ef_quiz_account_dev.session,ef_quiz_account_dev.chat_path_fixture_account,ef_quiz_account_dev.chat_path_preference TO ef_quiz_account_qa_runtime');
+for(const p of ['../../chat-history-runtime-acl.proposal.sql','../cognition-runtime-acl.candidate.sql','../derived-ack.candidate.sql'])await db.exec(await readFile(new URL(p,import.meta.url),'utf8'));
+await db.query('INSERT INTO '+S+'.memory_account_state(account_id) VALUES($1)',[A]);
+await db.query("INSERT INTO "+S+".memory_grant(account_id,grant_id,purpose,category_scope,sensitivity_scope,consent_source_ref,status,permission_epoch) VALUES($1,$2,'memory_extract',ARRAY['life_event'],ARRAY['ordinary'],$3,'active',0)",[A,id(80),id(81)]);
+await db.query('INSERT INTO '+S+'.pattern_analysis_state(account_id,analysis_enabled) VALUES($1,true)',[A]);
+await db.exec('GRANT SELECT ON '+S+'.memory_account_state,'+S+'.memory_grant,'+S+'.pattern_analysis_state TO ef_quiz_account_qa_runtime');
+await db.exec('SET ROLE ef_quiz_account_qa_runtime');
+const acl=(await db.query("SELECT has_table_privilege(current_user,'ef_quiz_account_dev.chat_history_turn','INSERT') AS table_insert,has_column_privilege(current_user,'ef_quiz_account_dev.chat_history_turn','user_text','INSERT') AS column_insert,has_any_column_privilege(current_user,'ef_quiz_account_dev.chat_history_turn','UPDATE') AS history_update")).rows[0];
+assert.deepEqual(acl,{table_insert:false,column_insert:true,history_update:false});
+console.log('PASS legacy history column-only write, no table-level INSERT or history UPDATE');
+const transaction=f=>db.transaction(f),history=createChatHistoryPg({db,transaction});let ordinary=0,experiment=0,receipts=0,invalidPatch=false,sendWindowOpen=true,controlFixture=false;const derivedWakes=[],controlPayloads=[];
 const sender=async()=>{ordinary++;return{choices:[{finish_reason:'stop',message:{role:'assistant',content:'旧链路fixture'}}]}};
-Object.defineProperty(sender,'sendCognitionPlan',{value:async plan=>{assert.equal(sendWindowOpen,true);experiment++;assert.equal(plan.scope.owner,A);assert.equal(JSON.parse(plan.body).model,'qwen3.6-plus');return {model:'qwen3.6-plus',id:'fixture-provider-id',choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify({kind:'answer',answer_text:'新链路fixture',answer_source_refs:[],state_patch_proposal:{base_revision:plan.state_revision,ops:[{op_id:'op1',op:'add_user_report',evidence_ref:'U1',scope:'current_conversation',value:{quote:invalidPatch?'我不是老师':'虚构A用户',text:invalidPatch?'老师':'虚构A用户'}}]}})}}]}}});
-const factory=makeDevPilotCognitionFactory({enabled:true,auditSyntheticReceipt:({receipts:r})=>{receipts+=r.length}});
+Object.defineProperty(sender,'sendCognitionPlan',{value:async plan=>{assert.equal(sendWindowOpen,true);experiment++;assert.equal(plan.scope.owner,A);assert.equal(JSON.parse(plan.body).model,'qwen3.6-plus');if(controlFixture){controlPayloads.push(JSON.parse(plan.body));return {model:'qwen3.6-plus',id:'fixture-control-receipt',choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify({kind:'answer',answer_text:'确认新事实，尊重停止。',answer_source_refs:[],state_patch_proposal:null})}}]};}return {model:'qwen3.6-plus',id:'fixture-provider-id',choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify({kind:'answer',answer_text:'新链路fixture',answer_source_refs:[],state_patch_proposal:{base_revision:plan.state_revision,ops:[{op_id:'op1',op:'add_user_report',evidence_ref:'U1',scope:'current_conversation',value:{quote:invalidPatch?'我不是老师':'虚构A用户',text:invalidPatch?'老师':'虚构A用户'}}]}})}}]}}});
+const factory=makeDevPilotCognitionFactory({enabled:true,derivedReceiptEnabled:true,onDerivedReceipt:async(_proof,wake)=>derivedWakes.push(wake),auditSyntheticReceipt:({receipts:r})=>{receipts+=r.length}});
 const baseStore={listPaths:async()=>({status:'signed-in',records:[]}),editNote:async()=>({status:'not-current'}),unlinkObservation:async()=>({status:'not-current'})};
 const candidate=composeGenericAccountConversation({enabled:true,environment:'DEV',db,transaction,history,verifyStorage:async()=>true,enableCognition:true,cognitionFactory:factory,sendWithSharedBudget:sender});
 assert.equal(candidate.cognitionReady,true);
@@ -20,7 +32,40 @@ assert.equal((await account(pa,'rename',{conversation:a.conversation,title:'虚�
 const b=await account(pb,'start',{previous:null});assert.equal(b.cognitionContract,undefined);
 const r1=randomUUID(),r2=randomUUID();
 let r=await account(pa,'send',{conversation:a.conversation,requestId:r1,text:'虚构A用户',consent:false});assert.equal(r.reply,'新链路fixture');
-assert.equal(await account(pa,'shown',{conversation:a.conversation,requestId:r1}).then(x=>x.status),'shown');
+let shown=false,epoch=1;
+const receipt=createDerivedShownReceipt({enabled:true,environment:'DEV',transaction,
+ authorize:async(_tx,p,c)=>p===pa&&c===a.conversation?{account_id:A,conversation_id:c,permission_epoch:epoch}:null,
+ verifyShown:async(p,c,r)=>shown&&p===pa&&c===a.conversation&&r===r1});
+assert.equal((await receipt.record(pa,a.conversation,r1)).status,'denied');
+assert.equal(await account(pa,'shown',{conversation:a.conversation,requestId:r1}).then(x=>x.status),'shown');shown=true;
+assert.equal((await receipt.record(pa,a.conversation,r1)).status,'already-recorded');
+assert.equal((await receipt.record(pa,a.conversation,r1)).status,'already-recorded');
+assert.equal((await receipt.record(pb,a.conversation,r1)).status,'denied');
+assert.equal((await receipt.record(pa,a.conversation,r2)).status,'denied');
+epoch=2;assert.equal((await receipt.record(pa,a.conversation,r1)).status,'not-current');epoch=1;
+assert.equal((await db.query('SELECT count(*)::int n FROM '+S+'.cognition_shown_receipt')).rows[0].n,1);
+assert.equal(derivedWakes.length,1);assert.deepEqual(Object.keys(derivedWakes[0]).sort(),['conversation_id','turn_id']);
+assert.equal(await account(pa,'shown',{conversation:a.conversation,requestId:r1}).then(x=>x.status),'shown');assert.equal(derivedWakes.length,1);
+assert.deepEqual((await db.query("SELECT has_any_column_privilege(current_user,'"+S+".cognition_shown_receipt','UPDATE') u,has_table_privilege(current_user,'"+S+".cognition_shown_receipt','DELETE') d")).rows[0],{u:false,d:false});
+console.log('PASS durable shown receipt only for exact committed turn, verified acknowledgement and original epoch; duplicate harmless and not a grant');
+let permitDerived=true;
+const planner=createDerivedAdmissionPlanner({enabled:true,environment:'DEV',transaction,
+ authorize:async(_tx,p,c)=>p===pa&&c===a.conversation?{account_id:A,conversation_id:c,permission_epoch:epoch}:null,
+ authorizeSource:async(_tx,auth,purpose,source)=>permitDerived&&auth.account_id===A&&source.account_id===A&&['memory_extract','mode_path_analysis'].includes(purpose)});
+const wake=derivedWakes[0],scope=await planner.resolveCommittedScope(pa,wake);
+assert.equal(scope.shown,true);assert.equal((await planner.resolveCommittedScope(pb,wake)),null);
+const memPlan=await planner.readAuthorizedPlan(pa,scope,'memory_extract');assert.equal(memPlan.grant_id,id(80));assert.deepEqual(memPlan.source_turn_ids,[wake.turn_id]);
+const patPlan=await planner.readAuthorizedPlan(pa,scope,'mode_path_analysis');assert.deepEqual(patPlan.source_turn_ids,[wake.turn_id]);assert.equal(patPlan.from_watermark,0);assert.ok(patPlan.to_watermark>0);
+assert.equal(JSON.stringify([scope,memPlan,patPlan]).includes('虚构A用户'),false);
+permitDerived=false;assert.equal(await planner.readAuthorizedPlan(pa,scope,'memory_extract'),null);assert.equal(await planner.readAuthorizedPlan(pa,scope,'mode_path_analysis'),null);
+epoch=2;assert.equal(await planner.resolveCommittedScope(pa,wake),null);epoch=1;
+await db.exec('RESET ROLE');
+await db.query("UPDATE "+S+".memory_grant SET status='revoked' WHERE account_id=$1",[A]);
+await db.query("UPDATE "+S+".pattern_analysis_state SET analysis_enabled=false WHERE account_id=$1",[A]);
+await db.exec('SET ROLE ef_quiz_account_qa_runtime');permitDerived=true;
+assert.equal(await planner.readAuthorizedPlan(pa,scope,'memory_extract'),null);assert.equal(await planner.readAuthorizedPlan(pa,scope,'mode_path_analysis'),null);
+console.log('PASS durable background admission reads actual grant/analysis state and ordered receipt positions; no text or cross-account access; withdrawn permission denies');
+
 r=await account(pb,'send',{conversation:b.conversation,requestId:r2,text:'虚构B用户',consent:false});assert.equal(r.reply,'旧链路fixture');
 assert.equal(ordinary,1);assert.equal(experiment,1);assert.equal(receipts,1);
 assert.equal((await db.query('SELECT count(*)::int n FROM '+S+'.chat_history_turn')).rows[0].n,2);
@@ -34,6 +79,18 @@ assert.deepEqual((await db.query('SELECT context FROM '+S+'.chat_context_state')
 assert.equal((await db.query('SELECT count(*)::int n FROM '+S+'.chat_history_turn')).rows[0].n,2);
 console.log('PASS negative quote truncation rejected; no false fact or visible history');
 console.log('PASS pilot literal validation and actual existing composition, real SQL enrollment: A negotiated candidate, B ordinary path, one each, existing history preserved, A shown receipt and B isolation');
+controlFixture=true;invalidPatch=false;
+const c=await account(pa,'start',{previous:a.conversation});assert.equal(c.cognitionContract,'cognition-v02');
+const c1=randomUUID(),c2=randomUUID();
+assert.equal((await account(pa,'send',{conversation:c.conversation,requestId:c1,text:'我知道这些道理，但现在不想听建议，也不要分析我。就是有点累。',consent:false})).status,'complete');
+assert.equal((await account(pa,'send',{conversation:c.conversation,requestId:c2,text:'刚才说错了，不是同事一句话没说，是主管没有回应。这个话题先别聊了。',consent:false})).status,'complete');
+const controlState=(await db.query('SELECT context FROM '+S+'.chat_context_state WHERE conversation_id=$1',[c.conversation])).rows[0].context;
+assert.deepEqual(controlState.facts.map(f=>f.text),['主管没有回应']);
+assert.deepEqual(controlState.constraints.map(f=>f.kind).sort(),['avoid_analysis','avoid_suggestion','correction','stop_topic']);
+assert.equal(controlPayloads.length,2);assert.match(controlPayloads[1].messages[0].content,/主管没有回应/);assert.match(controlPayloads[1].messages[0].content,/停止旧话题/);
+const cDup=await account(pa,'send',{conversation:c.conversation,requestId:c2,text:'刚才说错了，不是同事一句话没说，是主管没有回应。这个话题先别聊了。',consent:false});
+assert.equal(cDup.status,'complete');assert.equal(controlPayloads.length,2);
+console.log('PASS current explicit controls are stored before model send even when response patch=null; corrected literal and stop context supplied, no duplicate paid dispatch');
 sendWindowOpen=false;
 const before=[ordinary,experiment];
 let t=await account(pa,'read',{conversation:a.conversation,after:null});

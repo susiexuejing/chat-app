@@ -5,7 +5,9 @@ import {createCognitionStorePg} from '../cognitionStorePg.mjs';
 import {createPersonalMemoryStore} from '../personalMemoryStore.mjs';
 import {createPatternPathStore} from '../patternPathStore.mjs';
 import {createSourceGate} from '../sourceGate.mjs';
+import {createDerivedSourceValidators} from '../derivedSourceValidators.mjs';
 import {createSourceCleanupWorker} from '../sourceCleanupWorker.mjs';
+import {prepareDerivedPatternUi} from '../derivedAccountRuntime.mjs';
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),sha=x=>createHash('sha256').update(x).digest('hex');
 const A=id(1),B=id(2),C=id(3),D=id(4),db=new PGlite(),S='ef_quiz_account_dev';
 const q=(sql,args=[])=>db.query(sql,args),tx=fn=>db.transaction(fn);
@@ -42,6 +44,10 @@ assert.equal(await tx(t=>gate.validate(t,auth(A),{...claim(S1),source_version:'i
 assert.equal(await tx(t=>gate.validate(t,auth(A),{...claim(S1),quote_hash:sha('not quote')},'memory_extract')),null);
 assert.equal(await tx(t=>gate.validate(t,auth(B),claim(S1),'memory_extract')),null);
 console.log('PASS 2 server-owned registry ID/version/hash and owner verified');
+const derivedValidators=createDerivedSourceValidators({sourceGate:gate,reviewMemory:async()=>({approved:true,durable:true,memory_key:sha('fictional-resource'),category:'interest_resource',sensitivity:'ordinary'}),reviewIncident:async()=>({approved:true,incident_key:sha('fictional-event'),identity_assessment:'uncertain',temporal_precision:'unknown'})});
+const validatedMemory=await tx(t=>derivedValidators.validateMemory(t,auth(A),{...claim(S3),excerpt:U3.user,origin:'externally_verified',value:{literal:'invented'}}));assert.equal(validatedMemory.origin,'user_report');assert.equal(validatedMemory.value.literal,U3.user);assert.equal(await tx(t=>derivedValidators.validateMemory(t,auth(B),{...claim(S3),excerpt:U3.user})),null);
+const validatedIncident=await tx(t=>derivedValidators.validateIncident(t,auth(A),{...claim(S1),excerpt:U1.user,event_date:'2018-05-01'}));assert.equal(validatedIncident.source.discussion_date,'2027-01-01');assert.equal(validatedIncident.event_date,null);assert.equal(validatedIncident.identity_assessment,'uncertain');console.log('PASS 2B actual persisted source adapters reject invented content and cross-account read; unknown event date stays unknown');
+
 const allCats=['life_event','identity_context','role_relationship','communication_preference','value_goal','interest_resource','life_background'];
 const mem=createPersonalMemoryStore({transaction:tx,authorize:authorized,validateConsent:async(t,a,p)=>p.explicit?p:null,
  validateSource:async(t,a,c)=>{const source=await gate.validate(t,a,c.claim,'memory_extract');return source?{...c,source}:null},
@@ -78,10 +84,25 @@ assert.equal((await incident(601,S2,U2,'2022-04-01')).status,'incident_created')
 let p=await patterns.commitPattern(A,{pattern_id:P,job_id:J,...ps},{fixture_semantic_review:true,name:'遇到不清楚的工作标准会先确认',description:'两次自述，候选观察',uncertainty:'不等于全部场景',support:[id(600),id(601)],counter:[],theories:[]});
 assert.equal(p.status,'stored');const path=await patterns.path(A,P);assert.equal(path.items.length,2);assert.equal(path.items[0].discussion_date,'2027-01-01');assert.equal(path.items[1].discussion_date,'2027-01-02');assert.equal(path.items[0].event_date,'2018-05-01');
 console.log('PASS 4 actual persisted turn sources, database-derived discussion dates → candidate pattern and paths (semantic fixture only)');
+// Exact dedicated-role fixture: existing history is SELECT-only, no grant of
+// legacy mutation. Actual new read/edit ACL applied to isolated DB, not DEV.
+await db.exec(await readFile(new URL('../cognition-enrollment.candidate.sql',import.meta.url),'utf8'));
+await db.exec(`CREATE ROLE ef_quiz_account_qa_runtime; CREATE TABLE ${S}.session(account_id uuid,browser_digest text,token_digest text,expires_at timestamptz); CREATE TABLE ${S}.chat_path_fixture_account(account_id uuid,expires_at timestamptz); GRANT USAGE ON SCHEMA ${S} TO ef_quiz_account_qa_runtime; GRANT SELECT ON ${S}.session,${S}.chat_path_fixture_account,${S}.cognition_enrollment,${S}.chat_history_turn,${S}.chat_logical_turn,${S}.cognition_source,${S}.cognition_source_revocation TO ef_quiz_account_qa_runtime; GRANT UPDATE(status) ON ${S}.chat_logical_turn,${S}.cognition_source TO ef_quiz_account_qa_runtime;`);
+await q(`INSERT INTO ${S}.session VALUES($1,$2,$3,clock_timestamp()+interval '1 hour'),($4,$5,$6,clock_timestamp()+interval '1 hour')`,[A,sha('browserA'),sha('sessionA'),B,sha('browserB'),sha('sessionB')]);await q(`INSERT INTO ${S}.chat_path_fixture_account VALUES($1,clock_timestamp()+interval '1 hour'),($2,clock_timestamp()+interval '1 hour')`,[A,B]);await q(`INSERT INTO ${S}.cognition_enrollment(account_id,enabled,current_context_enabled,epoch,variant,experiment_id,expires_at,approved_at) VALUES($1,true,true,0,'B','fixture-run',clock_timestamp()+interval '1 hour',clock_timestamp())`,[A]);
+await db.exec(await readFile(new URL('../derived-ui-runtime-acl.candidate.sql',import.meta.url),'utf8'));
+const ap=await prepareDerivedPatternUi({enabled:true,environment:'DEV',db,transaction:tx,dispatchExisting:async()=>({http:200,body:{old:true}}),resolveExistingSession:async c=>c==='A'?{browserDigest:sha('browserA'),sessionDigest:sha('sessionA')}:c==='B'?{browserDigest:sha('browserB'),sessionDigest:sha('sessionB')}:null,checkTheory:async()=>false,verifyFictionalSource:async(_t,a,s)=>a.experiment_id==='fixture-run'&&s.conversation_id===C,verifyStorage:async()=>true});
+const realUi=(cookie,body)=>ap.dispatch({path:'/ceshi/api/auth/v1/cognition-pattern',method:'POST',headers:{host:'dev.douhaoyu.cn',origin:'https://dev.douhaoyu.cn','content-type':'application/json',cookie},rawBody:JSON.stringify(body)},true);
+await db.exec('SET ROLE ef_quiz_account_qa_runtime');const acl=(await q(`SELECT has_any_column_privilege(current_user,'${S}.chat_history_turn','UPDATE') h,has_any_column_privilege(current_user,'${S}.memory_grant','UPDATE') g,has_column_privilege(current_user,'${S}.pattern_analysis_state','analysis_enabled','UPDATE') a,has_column_privilege(current_user,'${S}.personal_pattern','description','UPDATE') d,has_column_privilege(current_user,'${S}.personal_pattern','name','UPDATE') n`)).rows[0];assert.deepEqual(acl,{h:false,g:false,a:false,d:false,n:true});
+const memRoleRead=await get(A,PA,['工作日']);assert.equal(memRoleRead.status,'found');assert.equal(memRoleRead.items.length,1);
+const accountList=await realUi('A',{operation:'list'});assert.equal(accountList.http,200);assert.equal(accountList.body.items[0].pattern_id,P);const accountPath=await realUi('A',{operation:'detail',pattern_id:P});assert.equal(accountPath.http,200);assert.equal(accountPath.body.items.length,2);assert.equal((await realUi('B',{operation:'list'})).http,404);assert.equal((await realUi('bogus',{operation:'list'})).http,401);assert.equal((await ap.dispatch({path:'/old-existing-route'},true)).body.old,true);
+const renamed=await realUi('A',{operation:'rename',pattern_id:P,name:'先确认标准再做',base_pattern_revision:accountPath.body.pattern_revision,expected_revision:accountPath.body.revision,permission_epoch:accountPath.body.permission_epoch});assert.equal(renamed.http,200);assert.equal((await realUi('A',{operation:'list'})).body.items[0].name,'先确认标准再做');
+await db.exec('RESET ROLE');console.log('PASS 4B dedicated account role: existing history read-only, memory read and actual authenticated pattern list/date/edit work; unenrolled account denied');
+
 const overlap=await reg(A,{...U1,span_start:1,span_end:5},'memory_extract');assert.equal(overlap.status,'registered');
 assert.equal((await tx(t=>gate.withdraw(t,auth(A),S1.source_ref,{explicit:true,mode:'suppress'}))).status,'withdrawn');
 assert.equal((await reg(A,{...U1,span_start:2,span_end:4},'memory_extract')).status,'denied');
 assert.equal(await tx(t=>gate.validate(t,auth(A),claim(overlap),'memory_extract')),null);
+assert.equal(await tx(t=>derivedValidators.validateIncident(t,auth(A),{...claim(S1),excerpt:U1.user})),null);
 assert.equal((await get(A,PA,['验收标准'])).items.length,0);assert.deepEqual((await patterns.list(A)).items,[]);
 assert.equal((await patterns.path(A,P)).status,'not_found');
 assert.equal((await get(A,PA,['工作日'])).items.length,1);assert.equal((await get(B,PB,['图书馆'])).items.length,1);

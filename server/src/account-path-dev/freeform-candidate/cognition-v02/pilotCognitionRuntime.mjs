@@ -3,9 +3,10 @@
 // This is not a validated understanding model or comprehensive control parser.
 import {randomUUID} from 'node:crypto';
 import {makeRuntimeCognitionFactory} from './cognitionRuntimeFactory.mjs';
+import {directUserControls} from './explicitUserControls.mjs';
 const nonempty=(x,n)=>typeof x==='string'&&x.trim()&&[...x].length<=n;
 const factsFor=state=>(state.facts??[]).filter(f=>f.status==='active'&&['user_report','verified'].includes(f.origin)).slice(-4);
-const constraintText={stop_topic:'用户明确停止旧话题',avoid_analysis:'用户明确要求不分析',avoid_suggestion:'用户明确要求不建议',correction:'用户更正了旧理解',other:'用户明确提出限制'};
+const constraintText={stop_topic:'用户明确停止旧话题',avoid_analysis:'用户明确要求不分析',avoid_suggestion:'用户明确要求不建议',correction:'用户明确更正了旧事实；如当前回合同时有停止要求，简短确认新事实并停止旧话题，不展开解释',other:'用户明确提出限制'};
 function select({revision,state}){
  const ctx=state.context, facts=factsFor(ctx);
  return {context:{revision,current_user_ref:'U1',topic:ctx.topic_summary??null,goal:ctx.goal??null,
@@ -24,8 +25,10 @@ async function validatePatch({auth,turn,context,proposal}){
   const common={op_id:randomUUID(),scope:'current_conversation',source_message_id:turn.user_message_id,source_quote:v.quote};
   if(p.op==='add_user_report'){
     if(!nonempty(v.text,240)||v.quote!==v.text)return null;
+    if(facts.some(f=>f.text===v.text&&f.source_refs?.includes(turn.user_message_id)))continue;
     ops.push({...common,op:p.op,fact_id:randomUUID(),value:v.text});
   }else if(p.op==='correct_fact'){
+    if(nonempty(v.text,240)&&v.quote.includes(v.text)&&/(不是|更正|说错|纠正)/u.test(v.quote)&&facts.some(f=>f.text===v.text&&f.source_refs?.includes(turn.user_message_id))&&(context.constraints??[]).some(c=>c.kind==='correction'&&c.source_ref===turn.user_message_id))continue;
     const index=/^F[0-3]$/.test(p.target_ref??'')?Number(p.target_ref.slice(1)):-1;
     const old=facts[index];
     if(!old||!nonempty(v.old_text,120)||!old.text.includes(v.old_text)||!v.quote.includes(v.old_text)||
@@ -33,6 +36,7 @@ async function validatePatch({auth,turn,context,proposal}){
     ops.push({...common,op:p.op,target_ref:old.fact_id,fact_id:randomUUID(),value:v.text});
   }else if(p.op==='set_topic'){
     if(!nonempty(v.summary,120))return null;
+    if((context.constraints??[]).some(c=>c.kind==='stop_topic'&&c.source_ref===turn.user_message_id)&&/(别聊|不聊|停止讨论)/u.test(v.quote))continue;
     ops.push({...common,op:p.op,topic_id:randomUUID(),summary:v.summary});
   }else if(p.op==='set_goal'){
     if(!nonempty(v.text,100)||v.quote!==v.text)return null;
@@ -40,19 +44,23 @@ async function validatePatch({auth,turn,context,proposal}){
   }else if(p.op==='close_topic'){
     // Explicit literal STOP control is a conservative safety boundary, not an
     // emotion/intent classifier. Ambiguous paraphrases need real experiment.
-    if(!context.topic_id||!/(别再聊|不想讨论|停止|换个话题|别聊)/u.test(v.quote))return null;
+    if(!/(别再聊|不想讨论|停止|换个话题|别聊)/u.test(v.quote))return null;
+    if(!context.topic_id&&(context.constraints??[]).some(c=>c.kind==='stop_topic'&&c.source_ref===turn.user_message_id))continue;
+    if(!context.topic_id)return null;
     ops.push({...common,op:p.op,target_ref:context.topic_id});
   }else if(p.op==='add_constraint'){
     const accepted={avoid_analysis:/(不用分析|不要分析|别分析|不想分析)/u,avoid_suggestion:/(不要建议|别建议|不想听建议|不给建议)/u,stop_topic:/(别再聊|不想讨论|停止|换个话题|别聊)/u};
     if(!accepted[v.kind]?.test(v.quote))return null;
+    if((context.constraints??[]).some(c=>c.kind===v.kind&&c.active===true&&c.source_ref===turn.user_message_id))continue;
     ops.push({...common,op:p.op,constraint_id:randomUUID(),kind:v.kind,scope_ref:v.kind==='stop_topic'&&context.topic_id?context.topic_id:auth.conversation_id});
   }else return null;
  }
  return ops;
 }
-export function makeDevPilotCognitionFactory({enabled=false,auditSyntheticReceipt}={}){
+export function makeDevPilotCognitionFactory({enabled=false,auditSyntheticReceipt,derivedReceiptEnabled=false,onDerivedReceipt}={}){
  if(enabled!==true||typeof auditSyntheticReceipt!=='function')return undefined;
  return makeRuntimeCognitionFactory({
+  derivedReceiptEnabled,onDerivedReceipt,validateExplicitControls:directUserControls,
   selectContext:async input=>select(input),
   validatePatch,
   // Candidate quality is evaluated by independent real front-end QA. These are
