@@ -35,14 +35,15 @@ export function createCognitionStorePg({transaction,authorize,validatePatch,vali
  const current=(s,input)=>s.active_turn_id===input.turn_id&&Number(s.revision)===input.expected_revision;
  const validKey=i=>i&&validId(i.turn_id)&&validId(i.attempt_id)&&rev(i.expected_revision);
  const checkRunning=(s,a,i,auth)=>current(s,i)&&a?.status==='running'&&Number(a.expected_revision)===i.expected_revision&&Number(a.permission_epoch)===auth.permission_epoch;
- async function applyPatch(proof,conversation,i,makeOps){
+ async function applyPatch(proof,conversation,i,makeOps,includeControls=false){
   if(!validKey(i))return res('invalid');
   return run(proof,conversation,async(tx,p,s,auth)=>{
    const a=await getAttempt(tx,p,i.turn_id,i.attempt_id);if(!checkRunning(s,a,i,auth))return res('stale');
    const t=await getTurn(tx,p,i.turn_id);if(!t)return res('not_current');
    const ops=await makeOps({tx,auth,turn:t,context:s.context}); // internal verifier
    if(!Array.isArray(ops)||ops.length>12||ops.some(o=>!validId(o?.op_id)))return res('invalid_patch');
-   if(!ops.length)return res('no_change',{revision:Number(s.revision)});
+   const controls=ctx=>includeControls?{verified_control_kinds:[...new Set((ctx.constraints??[]).filter(x=>x.active===true&&x.source_ref===t.user_message_id).map(x=>x.kind))]}:{};
+   if(!ops.length)return res('no_change',{revision:Number(s.revision),...controls(s.context)});
    const dup=(await tx.query(`SELECT op_id FROM ${opTable} WHERE account_id=$1 AND conversation_id=$2 AND op_id=ANY($3::uuid[])`,[...p,ops.map(o=>o.op_id)])).rows;
    const ctx=s.context;
    const state={...ctx,account_id:p[0],conversation_id:p[1],permission_epoch:auth.permission_epoch,revision:Number(s.revision),active_turn_id:s.active_turn_id,
@@ -56,7 +57,7 @@ export function createCognitionStorePg({transaction,authorize,validatePatch,vali
    for(const o of ops)await tx.query(`INSERT INTO ${opTable}(account_id,conversation_id,op_id,turn_id,applied_revision) VALUES($1,$2,$3,$4,$5)`,[...p,o.op_id,i.turn_id,v]);
    await tx.query(`UPDATE ${stateTable} SET context=$3::jsonb,revision=$4,updated_at=clock_timestamp() WHERE account_id=$1 AND conversation_id=$2`,[...p,contextText,v]);
    await tx.query(`UPDATE ${attemptTable} SET expected_revision=$5 WHERE account_id=$1 AND conversation_id=$2 AND turn_id=$3 AND attempt_id=$4`,[...p,i.turn_id,i.attempt_id,v]);
-   return res('applied',{revision:v});
+   return res('applied',{revision:v,...controls(changed.state)});
   });
  }
  return Object.freeze({
@@ -114,7 +115,7 @@ export function createCognitionStorePg({transaction,authorize,validatePatch,vali
   });
  },
  async patch(proof,conversation,i,proposal){return applyPatch(proof,conversation,i,args=>validatePatch({...args,proposal}));},
- async patchExplicitControls(proof,conversation,i){return applyPatch(proof,conversation,i,validateExplicitControls);},
+ async patchExplicitControls(proof,conversation,i){return applyPatch(proof,conversation,i,validateExplicitControls,true);},
  // Explicit control from trusted app adapter; never accept frontend/model boolean.
  async cancel(proof,conversation,i,control){
   if(!validKey(i))return res('invalid');
