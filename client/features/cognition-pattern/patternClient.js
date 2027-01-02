@@ -1,4 +1,5 @@
 'use strict';
+/* global exports */
 const BASE='/ceshi/api/auth/v1/cognition-pattern',ORIGIN='https://dev.douhaoyu.cn';
 const id=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
 const rev=v=>Number.isSafeInteger(v)&&v>=0;const txt=(v,n)=>typeof v==='string'&&v.trim()&&Array.from(v).length<=n;const date=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
