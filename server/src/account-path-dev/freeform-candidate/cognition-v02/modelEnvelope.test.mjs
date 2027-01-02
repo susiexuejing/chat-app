@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {buildExperimentalPayload,parseExperimentalReply} from './modelEnvelope.mjs';import {createExperimentalOrchestrator} from './experimentalOrchestrator.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {buildExperimentalPayload,parseExperimentalReply,diagnoseExperimentalReply} from './modelEnvelope.mjs';import {createExperimentalOrchestrator} from './experimentalOrchestrator.mjs';
 const text='虚构用户：今天只想聊几句。',history=[{role:'user',content:'前一轮'},{role:'assistant',content:'知道了'}];const context={revision:3,current_user_ref:'U1',topic:'当前',goal:'分享',relevant_facts:[],constraints:[]};
 const make=over=>buildExperimentalPayload({variant:'B',text,history,context,...over});
 const modelResponse=x=>({model:'qwen3.6-plus',choices:[{finish_reason:'stop',message:{role:'assistant',content:typeof x==='string'?x:JSON.stringify(x)}}],usage:{prompt_tokens:50,completion_tokens:25}});
@@ -65,3 +65,6 @@ test('structural output alone is insufficient, semantic gate can reject',async()
 test('scope becomes stale after real dispatch, no visible reply',async()=>{
  let n=0;const q=fixture([modelResponse(ans)],{scope:()=>++n<3});assert.equal((await q.run(input)).status,'stale');assert.equal(q.counts().sends,1);
 });
+
+test('one exact fenced JSON envelope only; no surrounding prose or invented refs',()=>{const p=make({});const fenced='```json\n'+JSON.stringify(ans)+'\n```';assert.equal(parseExperimentalReply(modelResponse(fenced),p).answer_text,ans.answer_text);assert.equal(parseExperimentalReply(modelResponse('Here is the result:'+fenced),p),null);assert.equal(diagnoseExperimentalReply(modelResponse('not JSON'),p),'invalid_json');assert.equal(diagnoseExperimentalReply(modelResponse({...ans,answer_source_refs:['fake']}),p),'unverified_answer_ref');assert.equal(diagnoseExperimentalReply(modelResponse({...ans,state_patch_proposal:{base_revision:9,ops:[]}}),p),'invalid_patch_shape_or_revision');assert.equal(diagnoseExperimentalReply(modelResponse({...ans,reasoning:'hidden'}),p),'invalid_top_level_fields');assert.equal(diagnoseExperimentalReply(modelResponse(ans),p),'valid');});
+test('failure status contains only fixed diagnosis, never raw model output',async()=>{const q=fixture([modelResponse('fictional unparseable reply')]);const r=await q.run(input);assert.equal(r.status,'invalid_response');assert.equal(r.failure_code,'invalid_json');assert.ok(!JSON.stringify(r).includes('fictional unparseable reply'));assert.equal(q.counts().sends,1);});

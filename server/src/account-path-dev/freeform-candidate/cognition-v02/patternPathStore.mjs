@@ -10,12 +10,13 @@ const ary=(x,n,check)=>Array.isArray(x)&&x.length<=n&&new Set(x).size===x.length
 const out=(status,fields={})=>({status,...fields});
 export function createPatternPathStore({transaction,authorize,validateConsent,validateJob,validateIncident,validatePattern,checkTheory,checkSources,validateControl,validateCompletion}={}){
  if(![transaction,authorize,validateConsent,validateJob,validateIncident,validatePattern,checkTheory,checkSources,validateControl,validateCompletion].every(f=>typeof f==='function'))throw TypeError('missing trusted dependency');
- async function run(proof,fn,{create=false}={}){
+ async function run(proof,fn,{create=false,readOnly=false}={}){
   return transaction(async tx=>{
    const a=await authorize(tx,proof);if(!a||!id(a.account_id))return out('denied');
    const owner=a.account_id;
+   await tx.query(`SELECT pg_advisory_xact_lock${readOnly?'_shared':''}(hashtextextended($1,427))`,[owner]);
    if(create)await tx.query(`INSERT INTO ${st}(account_id) VALUES($1) ON CONFLICT DO NOTHING`,[owner]);
-   const row=(await tx.query(`SELECT revision::text,permission_epoch::text,analysis_enabled,watermark::text FROM ${st} WHERE account_id=$1 FOR UPDATE`,[owner])).rows[0];
+   const row=(await tx.query(`SELECT revision::text,permission_epoch::text,analysis_enabled,watermark::text FROM ${st} WHERE account_id=$1 ${readOnly?'':'FOR UPDATE'}`,[owner])).rows[0];
    if(!row)return out('denied');
    const s={revision:Number(row.revision),epoch:Number(row.permission_epoch),enabled:row.analysis_enabled,watermark:Number(row.watermark)};
    if(![s.revision,s.epoch,s.watermark].every(rev))return out('invalid_state');
@@ -62,7 +63,7 @@ export function createPatternPathStore({transaction,authorize,validateConsent,va
    if(!i.source_turn_ids.length)return out('skipped');
    if(await validateJob(tx,auth,i)!==true)return out('denied');
    const prior=(await tx.query(`SELECT job_id,status FROM ${job} WHERE account_id=$1 AND dedup_key=$2`,[a,i.dedup_key])).rows[0];
-   if(prior)return out('duplicate',{job_id:prior.job_id,status:prior.status});
+   if(prior)return out('duplicate',{job_id:prior.job_id,job_status:prior.status});
    await tx.query(`INSERT INTO ${job}(account_id,job_id,dedup_key,base_revision,permission_epoch,from_watermark,to_watermark,source_turn_ids,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'queued')`,[a,i.job_id,i.dedup_key,s.revision,s.epoch,i.from_watermark,i.to_watermark,i.source_turn_ids]);
    return out('queued',{job_id:i.job_id});
   });
@@ -124,10 +125,10 @@ export function createPatternPathStore({transaction,authorize,validateConsent,va
  },
  async list(proof){
   return run(proof,async(tx,a,s,auth)=>{
-   const items=(await tx.query(`SELECT p.pattern_id,p.name,p.description,p.uncertainty,p.evidence_state,p.activity_state,p.user_state,p.revision::text, (SELECT count(*)::int FROM ${evid} e JOIN ${inc} x ON x.account_id=e.account_id AND x.incident_id=e.incident_id AND x.revision=e.incident_revision AND x.status='active' WHERE e.account_id=p.account_id AND e.pattern_id=p.pattern_id AND e.evidence_role='support') independent_count FROM ${pat} p WHERE account_id=$1 AND visibility='visible' ORDER BY pattern_id LIMIT 50`,[a])).rows;
+   const items=(await tx.query(`SELECT p.pattern_id,p.name,p.description,p.uncertainty,p.evidence_state,p.activity_state,p.user_state,p.revision::text, (SELECT count(*)::int FROM ${evid} e JOIN ${inc} x ON x.account_id=e.account_id AND x.incident_id=e.incident_id AND x.revision=e.incident_revision AND x.status='active' WHERE e.account_id=p.account_id AND e.pattern_id=p.pattern_id AND e.evidence_role='support') independent_count, (SELECT count(*)::int FROM ${evid} e JOIN ${inc} x ON x.account_id=e.account_id AND x.incident_id=e.incident_id AND x.revision=e.incident_revision AND x.status='active' JOIN ${disc} d ON d.account_id=x.account_id AND d.incident_id=x.incident_id AND d.status='active' WHERE e.account_id=p.account_id AND e.pattern_id=p.pattern_id) discussion_count FROM ${pat} p WHERE account_id=$1 AND visibility='visible' ORDER BY pattern_id LIMIT 50`,[a])).rows;
    const verified=[];if(s.enabled)for(const p of items)if(await visibleEvidence(tx,a,p.pattern_id,auth))verified.push(p);
    return out('ready',{items:verified,revision:s.revision,permission_epoch:s.epoch});
-  });
+  },{readOnly:true});
  },
  async path(proof,patternId){
   if(!id(patternId))return out('invalid');
@@ -137,8 +138,8 @@ export function createPatternPathStore({transaction,authorize,validateConsent,va
    const rows=(await tx.query(`SELECT d.discussion_id,d.incident_id,d.discussion_date::text,i.event_date::text,d.excerpt,e.evidence_role,d.source_ref,d.source_version,d.quote_hash FROM ${evid} e JOIN ${inc} i ON i.account_id=e.account_id AND i.incident_id=e.incident_id AND i.revision=e.incident_revision AND i.status='active' JOIN ${disc} d ON d.account_id=i.account_id AND d.incident_id=i.incident_id AND d.status='active' WHERE e.account_id=$1 AND e.pattern_id=$2 ORDER BY d.discussion_date,d.discussion_id LIMIT 100`,[a,patternId])).rows;
    const items=[];
    for(const r of rows)if(await checkSources(tx,auth,[{source_ref:r.source_ref,source_version:r.source_version,quote_hash:r.quote_hash}],r.incident_id)===true)items.push({path_id:r.discussion_id,incident_id:r.incident_id,discussion_date:r.discussion_date,event_date:r.event_date,excerpt:r.excerpt,evidence_role:r.evidence_role,entry_type:'EXPERIENCE_DISCUSSION'});
-   return out('ready',{pattern_id:patternId,name:owned.name,items});
-  });
+   return out('ready',{pattern_id:patternId,name:owned.name,pattern_revision:Number(owned.revision),revision:s.revision,permission_epoch:s.epoch,items,...(rows.length===100?{partial:true}:{})});
+  },{readOnly:true});
  },
  async edit(proof,i){
   if(!i||!id(i.pattern_id)||!['rename','accept','reject','withdraw'].includes(i.action)||i.action==='rename'&&!text(i.name,80))return out('invalid');
@@ -147,7 +148,9 @@ export function createPatternPathStore({transaction,authorize,validateConsent,va
    if(!p)return out('not_found');if(Number(p.revision)!==i.base_pattern_revision||await validateControl(tx,auth,i)!==true)return out('conflict');
    if(i.action==='rename')await tx.query(`UPDATE ${pat} SET name=$3,user_named=true,revision=revision+1 WHERE account_id=$1 AND pattern_id=$2`,[a,i.pattern_id,i.name]);
    else await tx.query(`UPDATE ${pat} SET user_state=$3,visibility=CASE WHEN $3 IN ('rejected','withdrawn') THEN 'hidden' ELSE visibility END,revision=revision+1 WHERE account_id=$1 AND pattern_id=$2`,[a,i.pattern_id,({accept:'accepted',reject:'rejected',withdraw:'withdrawn'})[i.action]]);
-   return out('updated',{pattern_revision:Number(p.revision)+1,...await bump(tx,a,s)});
+   // UI edits cannot change analysis permission, epoch or watermark.
+   await tx.query(`UPDATE ${st} SET revision=$2 WHERE account_id=$1`,[a,s.revision+1]);
+   return out('updated',{pattern_revision:Number(p.revision)+1,revision:s.revision+1,permission_epoch:s.epoch,watermark:s.watermark});
   });
  },
  async withdrawSource(proof,i){

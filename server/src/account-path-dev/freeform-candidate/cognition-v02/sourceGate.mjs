@@ -11,10 +11,14 @@ export function createSourceGate({authorizePurpose,authorizeWithdrawal}={}){
  if(![authorizePurpose,authorizeWithdrawal].every(x=>typeof x==='function'))throw Error('trusted authorization dependencies required');
  // No source creation for drafts/failed attempts, missing history, cross-account,
  // or assistant text. Account, conversation & logical turn IDs are all verified.
+ // The real DEV account role has SELECT-only existing history turns; locking h
+ // would require UPDATE privileges and would force an unsafe legacy ACL grant.
+ // Lock the logical turn instead; source read rechecks the immutable projection
+ // after acquiring the source lock, and again per later disclosure.
  async function original(tx,a,conversation,turn,message,lockWrite=false){
   if(![a,conversation,turn,message].every(uuid))return null;
   const {rows}=await tx.query(`SELECT t.user_text,to_char(t.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at FROM ${turns} t JOIN ${history} h ON h.account_id=t.account_id AND h.conversation_id=t.conversation_id AND h.request_id=t.request_id AND h.user_text=t.user_text AND h.assistant_text=t.assistant_text
-    WHERE t.account_id=$1 AND t.conversation_id=$2 AND t.turn_id=$3 AND t.user_message_id=$4 AND t.status='committed' ${lockWrite?'FOR UPDATE OF t FOR SHARE OF h':'FOR SHARE OF t,h'}`,[a,conversation,turn,message]);
+    WHERE t.account_id=$1 AND t.conversation_id=$2 AND t.turn_id=$3 AND t.user_message_id=$4 AND t.status='committed' ${lockWrite?'FOR UPDATE OF t':'FOR SHARE OF t'}`,[a,conversation,turn,message]);
   return rows.length===1?rows[0]:null;
  }
  const invalidated=async(tx,a,m,start,end)=>(await tx.query(`SELECT 1 FROM ${revokes} WHERE account_id=$1 AND message_id=$2 AND span_start<$4 AND span_end>$3 LIMIT 1`,[a,m,start,end])).rows.length>0;
@@ -26,8 +30,9 @@ export function createSourceGate({authorizePurpose,authorizeWithdrawal}={}){
   const parent=await original(tx,a,r.conversation_id,r.turn_id,r.message_id);
   const current=(await tx.query(`SELECT status FROM ${sources} WHERE account_id=$1 AND source_ref=$2 FOR SHARE`,[a,sourceRef])).rows[0];
   if(!current||current.status!=='active'||await invalidated(tx,a,r.message_id,r.span_start,r.span_end))return null;
-  if(parent===null||r.source_version!=='u-v1:'+hash(parent.user_text))return null;
-  const chars=[...parent.user_text];if(r.span_end>chars.length)return null;
+  const latest=await original(tx,a,r.conversation_id,r.turn_id,r.message_id);
+  if(parent===null||latest===null||latest.user_text!==parent.user_text||r.source_version!=='u-v1:'+hash(latest.user_text))return null;
+  const chars=[...latest.user_text];if(r.span_end>chars.length)return null;
   const quote=chars.slice(r.span_start,r.span_end).join('');if(hash(quote)!==r.quote_hash)return null;
   return {...r,role:'user',quote,created_at:parent.created_at};
  }

@@ -32,3 +32,63 @@ No production activation or guest route changes are proposed.
 Run `node qa/pilot-check.mjs` after `npm ci --prefix qa --ignore-scripts`, plus
 the storage QA and Node unit tests listed above. The provider is a fixture;
 independent real model evaluation must be initiated in the real DEV frontend.
+
+### Derived job admission coordinator (EF-426 / EF-427 incremental candidate)
+`derivedJobCoordinator.mjs` is an independently schedulable server-side adapter,
+not a chat reply handler. It accepts only an authenticated, committed and shown
+turn wake reference; a trusted permission planner supplies per-purpose source turn
+IDs, revision/epoch and grant or analysis watermark. The existing durable stores
+revalidate permissions and scope in their own transactions. It schedules memory
+and analysis independently; the analysis threshold only controls scheduling,
+not evidence independence or the decision to create a pattern. There is no
+provider request, content copy, auto-consent, scheduler activation or live UI
+binding in this increment. The same source set/permission epoch yields an existing
+job; unrelated accounts and revoked or late work are rejected. Pattern job status
+is now distinct from admission status so duplicate wakes are identifiable.
+
+Run `node --test derivedJobCoordinator.test.mjs` and
+`node qa/derived-job-check.mjs` (isolated PGlite, fictional accounts). A real
+background scheduler, actual source/consent planner, extraction validator,
+selective memory path, model quality and existing live mode UI integration remain
+separate gates; no real provider calls or production changes.
+
+`derivedSourceValidators.mjs` provides trusted adapters for an already registered,
+persisted source. It derives the literal user report and Beijing discussion date
+from the source gate, not from a proposal's invented fields. Independent review
+must still authorize durable memory or incident identity/date; otherwise no
+candidate is returned. Separate purpose permissions are checked at readback.
+The source-adapter unit suite and the shared real-database source integration
+fixture cover wrong account, source revocation, invented text and unknown dates.
+These are structural/fixture gates, not a real semantic assessor.
+
+`personalMemoryRetrieval.mjs` selects at most two authorized relevant excerpts and
+assigns private short provider aliases. An opaque in-process receipt can be
+revalidated for identical current scope, grant, revision, source versions and text
+immediately before dispatch. The owner dispatcher integration and real permission
+planner remain disabled; no memory is sent merely by building this adapter.
+
+`patternUiBoundary.mjs` defines a default-off DEV account route for real list,
+path detail and versioned edits. It exposes chronological discussion dates and
+separate independent-event and discussion counts, never raw source refs or
+account IDs. Real list/rename round trips are covered by the isolated DB fixture.
+The client candidate `CognitionPatternPanel` is integrated into existing 我的 →
+我的模式 behind the separate EXPO_PUBLIC_EF427_PATTERNS build switch, which is not
+enabled by the EF421 cognition QA workflow. It has no mock fallback; the service
+route and separate purpose authority must be registered before enabling. No
+changes to live mode data or real UI acceptance are claimed.
+
+The DEV actual role preflight found old chat history SELECT-only and the new
+memory/pattern tables intentionally ungranted. Source locking now locks the
+logical turn, not the immutable history projection, and rechecks the persisted
+projection after obtaining the source lock. Memory reads use shared account
+advisory locks; writers/cleanup use matching exclusive locks. The new isolated
+request-role ACL candidate grants only SELECT for memory and SELECT plus narrow
+user-edit columns for patterns: no history write, consent/epoch/analysis state
+change, pattern creation or evidence mutation. `derivedAccountRuntime.mjs`
+composes the mode route with existing verified session and fixture admission,
+explicit analysis and current enrollment, independently authorized fictional
+source scope and source checking. It passes all other existing routes unchanged.
+The isolated dedicated-role fixture uses exact narrow grants to validate actual
+memory read and authenticated pattern list, date detail, rename and cross-account
+rejection. The grant bundle and route remain uninstalled on the real DEV service;
+worker and independent live theory/source authorization remain separate.

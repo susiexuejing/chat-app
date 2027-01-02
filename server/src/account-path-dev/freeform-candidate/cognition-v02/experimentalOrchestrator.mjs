@@ -2,7 +2,7 @@
 // sendApproved must be the existing budget owner's independently verified,
 // scoped dispatcher; never accept a frontend URL or credentials. Default off.
 import {randomUUID} from 'node:crypto';
-import {buildExperimentalPayload,parseExperimentalReply} from './modelEnvelope.mjs';
+import {buildExperimentalPayload,parseExperimentalReply,diagnoseExperimentalReply} from './modelEnvelope.mjs';
 const failed=(status,receipts=[])=>({status,receipts});
 const actualUsage=provider=>{
  const u=provider?.usage;
@@ -36,7 +36,7 @@ export function createExperimentalOrchestrator({enabled=false,environment,verify
    // Guard may omit actual model metadata; do not falsely label it as known.
    if(receipt.actual_model!==null&&receipt.actual_model!==plan.model)return failed('model_mismatch',receipts);
    const output=parseExperimentalReply(provider,plan);
-   if(!output)return failed('invalid_response',receipts);
+   if(!output)return {...failed('invalid_response',receipts),failure_code:diagnoseExperimentalReply(provider,plan)};
    if(output.kind==='answer'){
     // This trusted gate checks semantic support, actual sources and current
     // control/patch. Merely having parseable fields never grants persistence.

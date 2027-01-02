@@ -65,5 +65,6 @@ export function makeDevPilotCognitionFactory({enabled=false,auditSyntheticReceip
   validateControl:async()=>false,
   authorizeRetrieval:async()=>null,retrieveEvidence:async()=>[],
   onProviderReceipts:async({conversation,logicalTurn,attemptId,receipts})=>auditSyntheticReceipt({conversation,logicalTurn,attemptId,receipts}),
+  onDiagnostic:({stage,code})=>console.info(JSON.stringify({event:'ef421.dev.cognition.diagnostic',stage,code})),
  });
 }
