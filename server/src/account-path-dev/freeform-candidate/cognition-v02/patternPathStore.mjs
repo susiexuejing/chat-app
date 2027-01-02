@@ -8,7 +8,7 @@ const text=(x,n)=>typeof x==='string'&&x.trim()&&[...x].length<=n;
 const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x));
 const ary=(x,n,check)=>Array.isArray(x)&&x.length<=n&&new Set(x).size===x.length&&x.every(check);
 const out=(status,fields={})=>({status,...fields});
-export function createPatternPathStore({transaction,authorize,validateConsent,validateJob,validateIncident,validatePattern,checkTheory,checkSources,validateControl,validateCompletion}={}){
+export function createPatternPathStore({transaction,authorize,validateConsent,validateJob,validateIncident,validatePattern,checkTheory,checkSources,validateControl,validateCompletion,orderByVerifiedDiscussionPosition=false}={}){
  if(![transaction,authorize,validateConsent,validateJob,validateIncident,validatePattern,checkTheory,checkSources,validateControl,validateCompletion].every(f=>typeof f==='function'))throw TypeError('missing trusted dependency');
  async function run(proof,fn,{create=false,readOnly=false}={}){
   return transaction(async tx=>{
@@ -136,7 +136,12 @@ export function createPatternPathStore({transaction,authorize,validateConsent,va
   return run(proof,async(tx,a,s,auth)=>{
    if(!s.enabled)return out('denied');
    const owned=(await tx.query(`SELECT name,revision::text FROM ${pat} WHERE account_id=$1 AND pattern_id=$2 AND visibility='visible'`,[a,patternId])).rows[0];if(!owned||!await visibleEvidence(tx,a,patternId,auth))return out('not_found');
-   const rows=(await tx.query(`SELECT d.discussion_id,d.incident_id,d.discussion_date::text,i.event_date::text,d.excerpt,e.evidence_role,d.source_ref,d.source_version,d.quote_hash FROM ${evid} e JOIN ${inc} i ON i.account_id=e.account_id AND i.incident_id=e.incident_id AND i.revision=e.incident_revision AND i.status='active' JOIN ${disc} d ON d.account_id=i.account_id AND d.incident_id=i.incident_id AND d.status='active' WHERE e.account_id=$1 AND e.pattern_id=$2 ORDER BY d.discussion_date,d.discussion_id LIMIT 100`,[a,patternId])).rows;
+   // In the DEV UI, the already-authorized source view owns the original global
+   // chat position; random discussion UUIDs cannot establish same-day chronology.
+   const ordered=orderByVerifiedDiscussionPosition===true;
+   if(ordered&&(!text(auth.experiment_id,120)||!rev(auth.permission_epoch)))return out('denied');
+   const sourceOrder=ordered?` JOIN ${S}.derived_authorized_fictional_source q ON q.account_id=d.account_id AND q.conversation_id=d.conversation_id AND q.turn_id=d.turn_id AND q.user_message_id=d.message_id AND q.purpose='mode_path_analysis' AND q.experiment_id=$3 AND q.permission_epoch=$4`:'';
+   const rows=(await tx.query(`SELECT d.discussion_id,d.incident_id,d.discussion_date::text,i.event_date::text,d.excerpt,e.evidence_role,d.source_ref,d.source_version,d.quote_hash FROM ${evid} e JOIN ${inc} i ON i.account_id=e.account_id AND i.incident_id=e.incident_id AND i.revision=e.incident_revision AND i.status='active' JOIN ${disc} d ON d.account_id=i.account_id AND d.incident_id=i.incident_id AND d.status='active'${sourceOrder} WHERE e.account_id=$1 AND e.pattern_id=$2 ORDER BY d.discussion_date,${ordered?'q.position,':''}d.discussion_id LIMIT 100`,ordered?[a,patternId,auth.experiment_id,auth.permission_epoch]:[a,patternId])).rows;
    const items=[];
    for(const r of rows)if(await checkSources(tx,auth,[{source_ref:r.source_ref,source_version:r.source_version,quote_hash:r.quote_hash}],r.incident_id)===true)items.push({path_id:r.discussion_id,incident_id:r.incident_id,discussion_date:r.discussion_date,event_date:r.event_date,excerpt:r.excerpt,evidence_role:r.evidence_role,entry_type:'EXPERIENCE_DISCUSSION'});
    return out('ready',{pattern_id:patternId,name:owned.name,pattern_revision:Number(owned.revision),revision:s.revision,permission_epoch:s.epoch,items,...(rows.length===100?{partial:true}:{})});

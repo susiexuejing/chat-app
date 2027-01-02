@@ -84,11 +84,29 @@ assert.equal((await db.query('SELECT count(*)::int n FROM '+S+'.personal_pattern
 assert.equal((await db.query('SELECT count(*)::int n FROM '+S+'.pattern_discussion WHERE account_id=$1',[A])).rows[0].n,3);
 assert.equal((await db.query('SELECT count(*)::int n FROM '+S+'.pattern_incident WHERE account_id=$1',[A])).rows[0].n,2);
 assert.equal((await db.query('SELECT count(*)::int n FROM '+S+'.personal_pattern WHERE account_id=$1',[B])).rows[0].n,0);
+
 // Separately authorized, actual database-backed cross-conversation lookup.
 // Use the previously stored real DB memory, not an injected excerpt. No new provider.
 const {createPersonalMemoryReadRuntime,resolveLiteralRecallAttention}=await import('../personalMemoryReadRuntime.mjs');
 for(const name of ['cognition-enrollment.candidate.sql','cognition-runtime-acl.candidate.sql','derived-ui-runtime-acl.candidate.sql'])await db.exec(await readFile(new URL('../'+name,import.meta.url),'utf8'));
 await db.exec('GRANT USAGE ON SCHEMA '+S+' TO ef_quiz_account_qa_runtime; GRANT SELECT ON '+S+'.chat_history_turn TO ef_quiz_account_qa_runtime');
+// Same-day ordering regression: deliberately reverse random discussion UUIDs
+// for the two same-date rows. Account UI must use the verified source position.
+await db.query('UPDATE '+S+'.pattern_discussion SET discussion_id=$1 WHERE account_id=$2 AND turn_id=$3',[id(900),A,repeat.turn_id]);
+await db.query('UPDATE '+S+'.pattern_discussion SET discussion_id=$1 WHERE account_id=$2 AND turn_id=$3',[id(800),A,b.turn_id]);
+const {createPatternPathStore:makeOrderStore}=await import('../patternPathStore.mjs');
+const {createSourceGate:makeOrderGate}=await import('../sourceGate.mjs');
+const pathNo=async()=>null,pathDeny=async()=>false;
+const uiAuth={account_id:A,experiment_id:'frozen-qa',permission_epoch:1};
+const uiSourceGate=makeOrderGate({authorizePurpose:(t,x,p,y)=>scope(t,x,p,y),authorizeWithdrawal:pathDeny});
+const pathStore=makeOrderStore({transaction:roleTx('ef_quiz_account_qa_runtime'),authorize:async(_t,proof)=>proof==='path-owner'?uiAuth:null,orderByVerifiedDiscussionPosition:true,validateConsent:pathDeny,validateJob:pathDeny,validateIncident:pathNo,validatePattern:pathNo,checkTheory:pathDeny,checkSources:(t,x,refs)=>uiSourceGate.checkBundle(t,x,refs,'mode_path_analysis'),validateControl:pathDeny,validateCompletion:pathDeny});
+const savedPatternId=(await db.query('SELECT pattern_id FROM '+S+'.personal_pattern WHERE account_id=$1',[A])).rows[0].pattern_id;
+const orderedPath=await pathStore.path('path-owner',savedPatternId);assert.equal(orderedPath.status,'ready');
+assert.deepEqual(orderedPath.items.map(x=>x.excerpt),[a.quote,repeat.quote,b.quote]);assert.equal(orderedPath.items[1].discussion_date,orderedPath.items[2].discussion_date);
+assert.equal((await pathStore.path('other-owner',savedPatternId)).status,'denied');
+console.log('PASS same-day path chronology uses approved source position, not random UUIDs, under actual account role.');
+
+
 const recallConversation=id(300),recallTurn=id(301),recallAttempt=id(302),recallProof={conversation:recallConversation},wrongProof={conversation:recallConversation};
 const recallText='你还记得我以前做项目时先确认什么吗？';
 await db.query('INSERT INTO '+S+'.chat_context_state(account_id,conversation_id,permission_epoch,revision) VALUES($1,$2,7,1)',[A,recallConversation]);
