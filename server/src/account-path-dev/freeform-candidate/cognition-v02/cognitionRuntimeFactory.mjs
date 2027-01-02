@@ -7,7 +7,7 @@ import {createExperimentalOrchestrator} from './experimentalOrchestrator.mjs';
 import {createChatHistoryPg} from '../chatHistoryPg.mjs';
 import {buildVisibleProviderHistory} from '../visibleProviderHistory.mjs';
 import {createDerivedShownReceipt} from './derivedShownReceipt.mjs';
-export function makeRuntimeCognitionFactory({selectContext,validatePatch,validateResponse,validateControl,validateVisibleAndPatch,authorizeRetrieval,retrieveEvidence,onProviderReceipts,onDiagnostic=()=>{},derivedReceiptEnabled=false,onDerivedReceipt,validateExplicitControls}={}){
+export function makeRuntimeCognitionFactory({selectContext,validatePatch,validateResponse,validateControl,validateVisibleAndPatch,authorizeRetrieval,retrieveEvidence,onProviderReceipts,recordSynthetic,onDiagnostic=()=>{},derivedReceiptEnabled=false,onDerivedReceipt,validateExplicitControls}={}){
  if(![selectContext,validatePatch,validateResponse,validateControl,validateVisibleAndPatch,authorizeRetrieval,retrieveEvidence,onProviderReceipts].every(f=>typeof f==='function'))return undefined;
  return ({db,transaction,history,enrollment,resolveRegistry,context,book,sendPlan,getDraftTitle,now=Date.now})=>{
   if(!history||!enrollment||![transaction,resolveRegistry,sendPlan,now].every(f=>typeof f==='function'))return Object.freeze({ready:false});
@@ -24,7 +24,7 @@ export function makeRuntimeCognitionFactory({selectContext,validatePatch,validat
    const scope=await scoped(proof,turn.conversation_id);if(!scope)return false;
    return await enrollment.verifyPendingPlan(proof,scope,{owner:scope.owner,conversation_id:scope.thread,attempt_id:turn.attempt_id,state_revision:turn.base_revision,permission_epoch:turn.permission_epoch})===true;
   };
-  const orchestrateBase=createExperimentalOrchestrator({enabled:true,environment:'DEV',verifyLiveScope,authorizeRetrieval,retrieveEvidence,validateVisibleAndPatch,now,
+  const orchestrateBase=createExperimentalOrchestrator({enabled:true,environment:'DEV',verifyLiveScope,authorizeRetrieval,retrieveEvidence,validateVisibleAndPatch,recordSynthetic,now,
    sendApproved:async({proof,turn,provider_request_id,body,body_sha256,signal})=>{
     const scope=await scoped(proof,turn.conversation_id);if(!scope)return {choices:[]};
     return sendPlan({verifiedSession:proof,scope,provider_request_id,attempt_id:turn.attempt_id,state_revision:turn.base_revision,permission_epoch:turn.permission_epoch,body,body_sha256,signal});
