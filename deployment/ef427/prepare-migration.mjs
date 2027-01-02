@@ -34,7 +34,7 @@ BEGIN
 END
 $check$;
 ${roles.map(r=>'CREATE ROLE '+r+' LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;').join('\n')}
-${chunks.join('\n')}
+-- DB-level CONNECT is revoked from PUBLIC in the real DEV cluster.\nGRANT CONNECT ON DATABASE ef_quiz_qa_dev TO ${roles.join(',')};\n${chunks.join('\n')}
 -- Readback names and counts, never the contents of the user tables.
 SELECT current_database() AS database, (SELECT count(*) FROM pg_roles WHERE rolname IN (${a(roles)})) AS worker_roles,
  (SELECT count(*) FROM unnest(ARRAY[${a(absent)}]) n WHERE to_regclass('ef_quiz_account_dev.'||n) IS NOT NULL) AS candidate_objects;
