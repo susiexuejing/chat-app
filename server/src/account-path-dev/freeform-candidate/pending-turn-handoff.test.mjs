@@ -32,3 +32,12 @@ test('production, invalid history and aborted input do not reach the owner',asyn
  assert.deepEqual(await relay.sendWithSharedBudget({...req,history:[{role:'system',content:'untrusted'}]}),{choices:[]});
 });
 
+
+test('provider handoff fails closed for selected personal memory without fresh receipt; revocation during owner resolution denies dispatch',async()=>{
+ const {buildExperimentalPayload}=await import('./cognition-v02/modelEnvelope.mjs');const memory={ref_id:'M0',excerpt:'我曾学工业设计',kind:'approved_personal_memory',usable:true};
+ const plan=buildExperimentalPayload({variant:'B',text:'我学过什么专业？',history:[],context:{revision:3,current_user_ref:'U1',relevant_facts:[],constraints:[]},selectedEvidence:[memory]});
+ const payload={scope,verifiedSession:proof,provider_request_id:id,attempt_id:'bc600e1a-36ee-4ce1-8d34-9f714c4568bf',state_revision:3,permission_epoch:1,body:plan.body,body_sha256:plan.body_sha256};
+ let relay,calls=0,allowed=true;relay=composePendingTurnHandoff({enabled:true,environment:'DEV',enableCognition:true,resolveScope:async p=>p===proof?scope:null,verifyCognitionPlan:async()=>true,requestFromBudgetOwner:async({requestId})=>{calls++;const pending=await relay.resolvePending(requestId);assert.ok(pending);assert.equal(JSON.stringify(pending).includes('verifyEvidence'),false);allowed=false;assert.equal(await relay.resolvePending(requestId),null);return {choices:[]};}});
+ assert.deepEqual(await relay.sendCognitionPlan(payload),{choices:[]});assert.equal(calls,0);
+ assert.deepEqual(await relay.sendCognitionPlan({...payload,verifyEvidence:async({evidence})=>allowed&&JSON.stringify(evidence)===JSON.stringify([memory])}),{choices:[]});assert.equal(calls,1);
+});
