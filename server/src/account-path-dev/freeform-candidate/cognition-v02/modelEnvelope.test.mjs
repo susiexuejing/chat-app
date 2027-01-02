@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {buildExperimentalPayload,parseExperimentalReply,diagnoseExperimentalReply} from './modelEnvelope.mjs';import {createExperimentalOrchestrator} from './experimentalOrchestrator.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {buildExperimentalPayload,parseExperimentalReply,diagnoseExperimentalReply,parseVerifiedControlReply} from './modelEnvelope.mjs';import {createExperimentalOrchestrator} from './experimentalOrchestrator.mjs';
 const text='虚构用户：今天只想聊几句。',history=[{role:'user',content:'前一轮'},{role:'assistant',content:'知道了'}];const context={revision:3,current_user_ref:'U1',topic:'当前',goal:'分享',relevant_facts:[],constraints:[]};
 const make=over=>buildExperimentalPayload({variant:'B',text,history,context,...over});
 const modelResponse=x=>({model:'qwen3.6-plus',choices:[{finish_reason:'stop',message:{role:'assistant',content:typeof x==='string'?x:JSON.stringify(x)}}],usage:{prompt_tokens:50,completion_tokens:25}});
@@ -78,4 +78,24 @@ test('only retained verified history aliases can be cited; no earlier turn patch
  assert.equal(parseExperimentalReply(modelResponse(bad),p),null);
  const full=Array.from({length:6},()=>[{role:'user',content:'字'.repeat(1200)},{role:'assistant',content:'答'.repeat(900)}]).flat();
  const trimmed=make({history:full});assert.ok(trimmed.dropped_pairs>0);assert.ok(!trimmed.refs.includes('H1U'));assert.equal(parseExperimentalReply(modelResponse({...ans,answer_source_refs:['H1U']}),trimmed),null);
+});
+
+test('verified current user controls own state; an independently verified visible answer may discard an invalid optional patch, not apply it',()=>{
+ const controlContext={...context,current_control_kinds:['correction','stop_topic'],constraints:[{ref_id:'C0',kind:'correction',text:'更正事实'},{ref_id:'C1',kind:'stop_topic',text:'停止旧话题'}]};
+ const plan=make({context:controlContext});assert.equal(plan.controlOnly,true);assert.match(JSON.parse(plan.body).messages[0].content,/state_patch_proposal必须为null/);
+ const bad={...ans,answer_text:'明白，是主管没有回应。这个话题先放下。',answer_source_refs:['U1'],state_patch_proposal:{base_revision:3,ops:[{op_id:'bad',op:'invented_op',evidence_ref:'U1'}]}};
+ assert.equal(diagnoseExperimentalReply(modelResponse(bad),plan),'invalid_patch_op');assert.equal(parseExperimentalReply(modelResponse(bad),plan),null);
+ const safe=parseVerifiedControlReply(modelResponse(bad),plan);assert.equal(safe.ignored,true);assert.equal(safe.output.state_patch_proposal,null);assert.equal(safe.output.answer_text,bad.answer_text);
+ assert.equal(parseVerifiedControlReply(modelResponse({...bad,answer_source_refs:['invented']}),plan),null);
+ assert.equal(parseVerifiedControlReply(modelResponse({...bad,hidden_reasoning:'not allowed'}),plan),null);
+ assert.equal(parseVerifiedControlReply(modelResponse(bad),make({})),null);
+ assert.equal(make({context:{...controlContext,current_control_kinds:['avoid_analysis']}}),null);
+ assert.equal(make({context:controlContext,allowedRetrieval:['general_knowledge']}),null);
+ assert.equal(parseVerifiedControlReply(modelResponse({...bad,state_patch_proposal:{base_revision:0,ops:[]}}),plan).output.state_patch_proposal,null);
+});
+test('ordinary new topic does not inherit current control-only mode; no auto resend in control mode',async()=>{
+ const cx={...context,constraints:[{ref_id:'C0',kind:'stop_topic',text:'旧话题已停止'}],current_control_kinds:['stop_topic']};
+ const bad={...ans,state_patch_proposal:{base_revision:3,ops:[{op_id:'wrong',op:'wrong'}]}};
+ const ctl=fixture([modelResponse(bad)]);const r=await ctl.run({...input,context:cx,allowedRetrieval:[]});assert.equal(r.status,'validated_candidate');assert.equal(r.control_patch_ignored,true);assert.deepEqual(ctl.counts(),{sends:1,lookups:0});
+ const next=fixture([modelResponse(bad)]);const failure=await next.run({...input,context:{...cx,current_control_kinds:[]},allowedRetrieval:[]});assert.equal(failure.status,'invalid_response');assert.equal(failure.failure_code,'invalid_patch_op');
 });
