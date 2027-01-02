@@ -135,7 +135,8 @@ export function composeGenericAccountConversation({
      if(!registry.resume(live,thread))return {status:'try-again'};
      const scope=registry.resolve(live,thread);
      if(!scope||!book.restore(scope,prior.rows))return {status:'try-again'};
-     return {status:'ready',conversation:thread,...(await contract(verified,thread)==='cognition-v02'?{cognitionContract:'cognition-v02'}:{})};
+     const cognitionContract=await contract(verified,thread)==='cognition-v02';
+     return {status:'ready',conversation:thread,...(cognitionContract?{cognitionContract:'cognition-v02',...(cognition.derivedReceiptRecoveryReady===true?{derivedReceiptContract:'shown-recovery-v1'}:{})}:{})};
    },
  });
  const bindGenericStanding=async({baseStore,bindStore,dispatchStanding,resolveExistingSession}={})=>{
