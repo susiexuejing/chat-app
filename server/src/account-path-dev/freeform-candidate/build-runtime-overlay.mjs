@@ -8,7 +8,7 @@ const injection=`    if (standing && env.EF399_STANDING_GENERIC==='1' && typeof 
         const {preparePairedStandingDispatcher}=await import('../account-path-dev/freeform-candidate/preparePairedStandingDispatcher.mjs');
         const validUid=v=>typeof v==='string'&&/^[0-9]{1,9}$/.test(v)?Number(v):undefined;
         const enableCognition=env.EF421_DEV_COGNITION_ACCOUNT==='1';
-        const cognitionFactory=enableCognition?(await import('../account-path-dev/freeform-candidate/cognition-v02/pilotCognitionRuntime.mjs')).makeDevPilotCognitionFactory({enabled:true,derivedReceiptEnabled:env.EF427_DEV_SHOWN_RECEIPT==='1',auditSyntheticReceipt:({receipts})=>{
+        const cognitionFactory=enableCognition?(await import('../account-path-dev/freeform-candidate/cognition-v02/pilotCognitionRuntime.mjs')).makeDevPilotCognitionFactory({enabled:true,derivedReceiptEnabled:env.EF427_DEV_SHOWN_RECEIPT==='1',memoryChatEnabled:env.EF426_DEV_MEMORY_CHAT==='1',auditSyntheticReceipt:({receipts})=>{
           for(const receipt of receipts)console.info(JSON.stringify({event:'ef421.dev.cognition.receipt',...receipt}));
         }}):undefined;
         const owner=bindStandingAccountToOwner({enabled:true,environment:'DEV',enableCognition,

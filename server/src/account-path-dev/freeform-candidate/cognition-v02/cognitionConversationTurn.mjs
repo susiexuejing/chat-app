@@ -45,7 +45,7 @@ export function createCognitionConversationTurn({enabled=false,environment,store
     if(!['applied','no_change'].includes(control.status)){note('explicit_control',control.status);await store.fail(proof,conversation,k);return out('try-again');}
     revision=control.revision??revision;k.expected_revision=revision;controlKinds=control.verified_control_kinds??[];
    }
-   stage='context';const context=await assembleContext({proof,conversation,logicalTurn,revision,controlKinds,text:input.text,variant:experiment.variant,signal});
+   stage='context';const context=await assembleContext({proof,conversation,logicalTurn,attemptId,revision,controlKinds,text:input.text,variant:experiment.variant,signal});
    if(!context){note('context','missing_context');await store.fail(proof,conversation,k);return out('try-again');}
    // The caller must bind the experiment to this actual current registered UI turn.
    stage='orchestrate';const generated=await orchestrate({proof,turn:{turn_id:logicalTurn,attempt_id:attemptId,base_revision:revision},variant:experiment.variant,text:input.text,history:context.history,context:context.context,initialEvidence:context.initialEvidence,allowedRetrieval:context.allowedRetrieval,signal});

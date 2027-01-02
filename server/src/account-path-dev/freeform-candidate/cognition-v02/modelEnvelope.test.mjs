@@ -99,3 +99,12 @@ test('ordinary new topic does not inherit current control-only mode; no auto res
  const ctl=fixture([modelResponse(bad)]);const r=await ctl.run({...input,context:cx,allowedRetrieval:[]});assert.equal(r.status,'validated_candidate');assert.equal(r.control_patch_ignored,true);assert.deepEqual(ctl.counts(),{sends:1,lookups:0});
  const next=fixture([modelResponse(bad)]);const failure=await next.run({...input,context:{...cx,current_control_kinds:[]},allowedRetrieval:[]});assert.equal(failure.status,'invalid_response');assert.equal(failure.failure_code,'invalid_patch_op');
 });
+
+test('personal memory evidence requires an attempt-bound recheck before any provider send and after return',async()=>{
+ const memory={ref_id:'M0',excerpt:'虚构档案中的教育经历',kind:'approved_personal_memory',usable:true};
+ const i={...input,initialEvidence:[memory],allowedRetrieval:[]};let sends=0,live=true;
+ const deps={enabled:true,environment:'DEV',verifyLiveScope:async()=>true,authorizeRetrieval:async()=>null,retrieveEvidence:async()=>[],validateVisibleAndPatch:async()=>({answer_text:'知道了'}),sendApproved:async({verifyEvidence})=>{assert.equal(await verifyEvidence({evidence:[memory]}),true);sends++;live=false;return modelResponse({...ans,answer_source_refs:['M0']});}};
+ assert.equal((await createExperimentalOrchestrator(deps)(i)).status,'denied');assert.equal(sends,0);
+ const run=createExperimentalOrchestrator({...deps,verifyPersonalEvidence:async({proof,turn,evidence})=>proof===i.proof&&turn.attempt_id===i.turn.attempt_id&&live&&JSON.stringify(evidence)===JSON.stringify([memory])});
+ const result=await run(i);assert.equal(result.status,'stale');assert.equal(sends,1);assert.equal(result.validated,undefined);
+});

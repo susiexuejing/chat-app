@@ -4,6 +4,7 @@
 import {randomUUID} from 'node:crypto';
 import {makeRuntimeCognitionFactory} from './cognitionRuntimeFactory.mjs';
 import {directUserControls} from './explicitUserControls.mjs';
+import {createPersonalMemoryReadRuntime} from './personalMemoryReadRuntime.mjs';
 const nonempty=(x,n)=>typeof x==='string'&&x.trim()&&[...x].length<=n;
 const factsFor=state=>(state.facts??[]).filter(f=>f.status==='active'&&['user_report','verified'].includes(f.origin)).slice(-4);
 const constraintText={stop_topic:'用户明确停止旧话题；不要主动重开。用户另起话题时正常回应新意图',avoid_analysis:'用户明确要求不分析',avoid_suggestion:'用户明确要求不建议',correction:'用户明确更正了旧事实；如当前回合同时有停止要求，简短确认新事实并停止旧话题，不展开解释',other:'用户明确提出限制'};
@@ -57,10 +58,11 @@ async function validatePatch({auth,turn,context,proposal}){
  }
  return ops;
 }
-export function makeDevPilotCognitionFactory({enabled=false,auditSyntheticReceipt,recordSynthetic,derivedReceiptEnabled=false,onDerivedReceipt}={}){
+export function makeDevPilotCognitionFactory({enabled=false,auditSyntheticReceipt,recordSynthetic,derivedReceiptEnabled=false,onDerivedReceipt,memoryChatEnabled=false}={}){
  if(enabled!==true||typeof auditSyntheticReceipt!=='function')return undefined;
  return makeRuntimeCognitionFactory({
   derivedReceiptEnabled,onDerivedReceipt,recordSynthetic,validateExplicitControls:directUserControls,
+  ...(memoryChatEnabled===true?{createPersonalMemoryRuntime:deps=>createPersonalMemoryReadRuntime({enabled:true,environment:'DEV',...deps})}:{}),
   selectContext:async input=>select(input),
   validatePatch,
   // Candidate quality is evaluated by independent real front-end QA. These are

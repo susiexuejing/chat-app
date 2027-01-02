@@ -12,6 +12,7 @@ const CONTROL='本轮用户的明确控制动作已由服务端依据当前原�
 const targets=new Set(['general_knowledge','approved_personal_memory']);
 const keysOnly=(obj,allowed)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).every(k=>allowed.includes(k));
 const bytes=x=>Buffer.byteLength(x,'utf8');
+const CONTEXT_MARKER='\n本轮已验证/允许的最小上下文：';
 const sha=x=>createHash('sha256').update(x,'utf8').digest('hex');
 export function buildExperimentalPayload({variant,model='qwen3.6-plus',maxTokens=500,text,history,context,selectedEvidence=[],allowedRetrieval=[]}={}){
  if(!['A','B'].includes(variant)||model!=='qwen3.6-plus'||!safeInt(maxTokens)||maxTokens<1||maxTokens>1200||!validText(text,1200)||!Array.isArray(history)||history.length>12||history.length%2!==0)return null;
@@ -49,9 +50,25 @@ export function buildExperimentalPayload({variant,model='qwen3.6-plus',maxTokens
    goal:validText(context.goal,120)?context.goal:null,facts,constraints,retrieval_scope:allowedRetrieval,evidence:selectedEvidence.map(({ref_id,excerpt,kind})=>({ref_id,excerpt,kind}))};
   if(priorRefs(0).some(x=>refs.has(x.user_ref)||refs.has(x.assistant_ref)))return null;
  }else if(selectedEvidence.length||allowedRetrieval.length)return null;
- const body=skip=>JSON.stringify({model,stream:true,enable_thinking:false,max_tokens:maxTokens,temperature:0.35,...(variant==='B'?{response_format:{type:'json_object'}}:{}),messages:[{role:'system',content:variant==='B'?BASE+'\n'+SYSTEM+(controlOnly?'\n'+CONTROL:'')+'\n本轮已验证/允许的最小上下文：'+JSON.stringify({...supply,recent_history_ref_index:priorRefs(skip)}):BASE},...history.slice(skip).map(({role,content})=>({role,content})),{role:'user',content:text}]});
+ const body=skip=>JSON.stringify({model,stream:true,enable_thinking:false,max_tokens:maxTokens,temperature:0.35,...(variant==='B'?{response_format:{type:'json_object'}}:{}),messages:[{role:'system',content:variant==='B'?BASE+'\n'+SYSTEM+(controlOnly?'\n'+CONTROL:'')+CONTEXT_MARKER+JSON.stringify({...supply,recent_history_ref_index:priorRefs(skip)}):BASE},...history.slice(skip).map(({role,content})=>({role,content})),{role:'user',content:text}]});
  let skip=0,serialized=body(skip);while(bytes(serialized)>8192&&skip<history.length){skip+=2;serialized=body(skip);}if(bytes(serialized)>8192)return null;
  return Object.freeze({body:serialized,body_sha256:sha(serialized),model,maxTokens,variant,controlOnly,baseRevision:variant==='B'?context.revision:null,currentUserRef:variant==='B'?context.current_user_ref:null,refs:variant==='B'?[...refs,...priorRefs(skip).flatMap(x=>[x.user_ref,x.assistant_ref])]:[],allowedRetrieval:variant==='B'?[...allowedRetrieval]:[],dropped_pairs:skip/2});
+}
+// Read exactly the serialized evidence that would cross the provider boundary.
+// The caller must still verify the opaque, current account/attempt receipt.
+export function extractPersonalMemoryEvidence(body){
+ try{
+  const j=JSON.parse(body),m=j.messages?.[0];
+  if(m?.role!=='system'||typeof m.content!=='string')return null;
+  const index=m.content.indexOf(CONTEXT_MARKER);
+  if(j.response_format===undefined)return index===-1?[]:null;
+  if(j.response_format?.type!=='json_object'||index<0)return null;
+  const data=JSON.parse(m.content.slice(index+CONTEXT_MARKER.length));
+  if(!Array.isArray(data.evidence)||data.evidence.length>2)return null;
+  const found=data.evidence.filter(e=>e.kind==='approved_personal_memory');
+  if(found.some(e=>!keysOnly(e,['ref_id','excerpt','kind'])||!short(e.ref_id)||!validText(e.excerpt,600))||new Set(found.map(e=>e.ref_id)).size!==found.length)return null;
+  return found.map(e=>({ref_id:e.ref_id,excerpt:e.excerpt,kind:e.kind,usable:true}));
+ }catch{return null;}
 }
 // Accept a single well-delimited JSON fence, but never surrounding prose,
 // truncated objects, loose fields or unverified references.
