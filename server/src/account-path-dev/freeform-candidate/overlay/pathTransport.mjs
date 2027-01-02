@@ -25,7 +25,7 @@ function pathReadBody(records) {
   return {status:'signed-in',records:shown,...(shown.length<records.length?{partial:true}:{})};
 }
 
-export function createDevPathTransport({enabled=false, resolveExistingSession, authorizeFixtureAccount, store, syntheticTurn, enableAccountTurn=false, accountTurn, acknowledgeShown, capturePreference, accountConversation}={}) {
+export function createDevPathTransport({enabled=false, resolveExistingSession, authorizeFixtureAccount, store, syntheticTurn, enableAccountTurn=false, accountTurn, acknowledgeShown, capturePreference, accountConversation,enableCognitionRetry=false}={}) {
   if (enabled!==true) return async()=>hidden();
   if (typeof resolveExistingSession!=='function' || typeof authorizeFixtureAccount!=='function'
     || typeof store?.listPaths!=='function'
@@ -57,9 +57,9 @@ export function createDevPathTransport({enabled=false, resolveExistingSession, a
       try { input=JSON.parse(rawBody); } catch {return bad();}
       const start=scoped&&freeform&&input?.operation==='start';
       const history=scoped&&freeform&&Object.hasOwn(historyOperations,input?.operation)?['operation',...historyOperations[input.operation]]:null;
-      const keys=history??(preference?['captureEnabled']:acknowledging?(scoped?['conversation','requestId']:['requestId']):start?['operation','previous']:freeform&&scoped?['conversation','requestId','text','consent']:(sending||freeform)?['requestId','text','consent']:unlinking?['id','revision']:['id','revision','note']);
+      const keys=history??(preference?['captureEnabled']:acknowledging?(scoped?['conversation','requestId']:['requestId']):start?['operation','previous']:freeform&&scoped?['conversation','requestId','text','consent',...(enableCognitionRetry===true&&Object.hasOwn(input??{},'retryOfRequestId')?['retryOfRequestId']:[])]:(sending||freeform)?['requestId','text','consent']:unlinking?['id','revision']:['id','revision','note']);
       if (!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==keys.length
-        || !keys.every(k=>Object.hasOwn(input,k))) return bad();
+        || !keys.every(k=>Object.hasOwn(input,k))||Object.hasOwn(input,'retryOfRequestId')&&(!UUID.test(input.retryOfRequestId??'')||input.requestId===input.retryOfRequestId)) return bad();
     } else if (rawBody!==undefined&&rawBody!=='') return bad();
     try {
       // This adapter is injected by the standing account listener: it rejects duplicate cookies
