@@ -9,12 +9,13 @@ const cats=new Set(['life_event','identity_context','role_relationship','communi
 const list=(v,n,fn)=>Array.isArray(v)&&v.length>0&&v.length<=n&&v.every(fn)&&new Set(v).size===v.length;
 const empty=()=>({status:'no_memory',evidence:[],receipt:null});
 const canonicalItems=items=>items.map(r=>({id:r.memory_id,v:r.version,excerpt:r.excerpt,origin:r.origin,refs:[...r.source_refs].sort()}));
+const equalEvidence=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((e,i)=>e&&Object.keys(e).length===4&&e.ref_id===b[i].ref_id&&e.excerpt===b[i].excerpt&&e.kind===b[i].kind&&e.usable===true&&b[i].usable===true);
 export function createPersonalMemoryRetrieval({enabled=false,environment,memoryStore,resolveReadPlan,verifyConversation}={}){
  if(enabled!==true||environment!=='DEV')return Object.freeze({prepare:async()=>empty(),verify:async()=>false});
  if(![memoryStore?.retrieve,resolveReadPlan,verifyConversation].every(f=>typeof f==='function'))throw TypeError('trusted attention/read checks required');
  const issued=new WeakMap();
  async function read(proof,turn,attention,signal){
-  if(!id(turn?.conversation_id)||!id(turn?.turn_id)||!int(turn?.base_revision)||signal?.aborted||await verifyConversation(proof,turn)!==true)return null;
+  if(!id(turn?.conversation_id)||!id(turn?.turn_id)||!id(turn?.attempt_id)||!int(turn?.base_revision)||signal?.aborted||await verifyConversation(proof,turn)!==true)return null;
   // Trusted backend verifies current priority/goal and explicit purpose grant;
   // raw model retrieval instructions cannot be used as an entitlement or query.
   const p=await resolveReadPlan(proof,turn,attention);
@@ -34,12 +35,12 @@ export function createPersonalMemoryRetrieval({enabled=false,environment,memoryS
    if(!attention||signal?.aborted)return empty();
    let r;try{r=await read(proof,turn,attention,signal);}catch{return empty();}if(!r)return empty();
    // Only this instance can issue receipts: never trust a client/provider receipt.
-   const receipt=Object.freeze({});issued.set(receipt,{turn_id:turn.turn_id,conversation_id:turn.conversation_id,base_revision:turn.base_revision,query:r.query,items:r.items});
-   return {status:'selected',evidence:r.evidence,receipt};
+   const receipt=Object.freeze({});issued.set(receipt,{turn_id:turn.turn_id,attempt_id:turn.attempt_id,conversation_id:turn.conversation_id,base_revision:turn.base_revision,query:r.query,items:r.items,evidence:r.evidence.map(e=>Object.freeze({...e}))});
+   return {status:'selected',evidence:r.evidence.map(e=>({...e})),receipt};
   },
-  async verify({proof,turn,attention,receipt,signal}={}){
-   const prior=receipt&&issued.get(receipt);if(!prior||prior.turn_id!==turn?.turn_id||prior.conversation_id!==turn?.conversation_id||prior.base_revision!==turn?.base_revision||signal?.aborted)return false;
-   try{const r=await read(proof,turn,attention,signal);return !!r&&JSON.stringify(r.query)===JSON.stringify(prior.query)&&JSON.stringify(r.items)===JSON.stringify(prior.items);}catch{return false;}
+  async verify({proof,turn,attention,receipt,evidence,signal}={}){
+   const prior=receipt&&issued.get(receipt);if(!prior||prior.turn_id!==turn?.turn_id||prior.attempt_id!==turn?.attempt_id||prior.conversation_id!==turn?.conversation_id||prior.base_revision!==turn?.base_revision||!equalEvidence(evidence,prior.evidence)||signal?.aborted)return false;
+   try{const r=await read(proof,turn,attention,signal);return !!r&&JSON.stringify(r.query)===JSON.stringify(prior.query)&&JSON.stringify(r.items)===JSON.stringify(prior.items)&&equalEvidence(r.evidence,prior.evidence);}catch{return false;}
   },
  });
 }
