@@ -27,10 +27,12 @@ export function createDerivedReviewedCompletion({enabled=false,environment,trans
    if(r.kind==='pattern_candidate'){
     if(!id(r.pattern_id)||!Array.isArray(r.incidents)||r.incidents.length<2||r.incidents.length>4||!Array.isArray(r.support)||r.support.length<2||!Array.isArray(r.counter))throw Error('review missing independent evidence');
     const resolved=new Map();
-    for(const item of r.incidents){
+    const ordered=[...r.incidents].sort((a,b)=>Number(a.incident_review?.identity_assessment!=='independent')-Number(b.incident_review?.identity_assessment!=='independent'));
+    for(const item of ordered){
      if(signal?.aborted||!id(item.source_ref)||resolved.has(item.source_ref))throw Error('invalid incident');
      const result=await stores.pattern.upsertIncident(proof,req,item.proposal);
-     if(!['incident_created','discussion_added','already_recorded'].includes(result?.status)||!id(result.incident_id))throw Error('invalid incident');
+     const uncertain=item.incident_review?.identity_assessment==='uncertain';
+     if(!(['incident_created','discussion_added','already_recorded'].includes(result?.status)||uncertain&&result?.status==='needs_review'&&rev(result.revision))||!id(result.incident_id))throw Error('invalid incident');
      resolved.set(item.source_ref,result.incident_id);
      if(rev(result.revision))req={...req,expected_revision:result.revision,permission_epoch:result.permission_epoch};
     }

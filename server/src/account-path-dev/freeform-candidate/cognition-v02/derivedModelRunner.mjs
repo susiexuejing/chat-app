@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto';
 import {buildDerivedModelPayload,parseDerivedModelResponse} from './derivedModelContract.mjs';
 const id=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][a-f0-9]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(x);
 const fail=status=>({status});
-export function createDerivedModelRunner({enabled=false,environment,claim,modelSources,authorizeDispatch,sendApproved,reviewCandidate,completeReviewed,now=Date.now}={}){
+export function createDerivedModelRunner({enabled=false,environment,claim,modelSources,authorizeDispatch,sendApproved,reviewCandidate,completeReviewed,recordAudit,now=Date.now}={}){
  if(enabled!==true||environment!=='DEV')return async()=>fail('disabled');
  if(![claim,modelSources?.read,modelSources?.verify,authorizeDispatch,sendApproved,reviewCandidate,completeReviewed,now].every(x=>typeof x==='function'))throw TypeError('trusted worker, authorization, budget and review required');
  return async function run(proof,{job_id,purpose,signal}={}){
@@ -31,9 +31,10 @@ export function createDerivedModelRunner({enabled=false,environment,claim,modelS
    // Trusted budget owner must re-evaluate the immutable plan and source
    // authorization right before its actual single network dispatch.
    provider=await sendApproved({proof,claimed,plan,provider_request_id,approval,verify,signal});
-  }catch{return fail('unknown_attempt');}
+  }catch{if(typeof recordAudit==='function')try{if(await verify())await recordAudit({proof,claimed,plan,provider:undefined,provider_request_id,signal});}catch{}return fail('unknown_attempt');}
   if(provider?.accountSendStatus==='limited')return fail('limited');
   if(!await verify().catch(()=>false))return fail('stale');
+  if(typeof recordAudit==='function')try{await recordAudit({proof,claimed,plan,provider,provider_request_id,signal});}catch{/* audit failure never fabricates a reply */}
   if(provider?.model&&provider.model!=='qwen3.6-plus')return fail('model_mismatch');
   const candidate=parseDerivedModelResponse(provider,plan);if(!candidate)return fail('invalid_response');
   try{

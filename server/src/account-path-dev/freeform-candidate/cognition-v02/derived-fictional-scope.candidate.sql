@@ -10,6 +10,7 @@ CREATE TABLE ef_quiz_account_dev.derived_fictional_scope (
  conversation_id uuid NOT NULL,
  turn_id uuid NOT NULL,
  user_message_id uuid NOT NULL,
+ experiment_id text NOT NULL CHECK(char_length(btrim(experiment_id)) BETWEEN 1 AND 120),
  purpose text NOT NULL CHECK(purpose IN ('memory_extract','personalize_chat','mode_path_analysis')),
  expected_user_sha256 text NOT NULL CHECK(expected_user_sha256 ~ '^[0-9a-f]{64}$'),
  permission_epoch bigint NOT NULL CHECK(permission_epoch>=0),
@@ -22,7 +23,7 @@ CREATE TABLE ef_quiz_account_dev.derived_fictional_scope (
 );
 REVOKE ALL ON ef_quiz_account_dev.derived_fictional_scope FROM PUBLIC,ef_derived_queue_qa,ef_quiz_account_qa_runtime;
 CREATE VIEW ef_quiz_account_dev.derived_authorized_fictional_source WITH (security_barrier=true) AS
- SELECT q.account_id,q.conversation_id,q.turn_id,q.user_message_id,q.purpose,q.permission_epoch
+ SELECT q.account_id,q.conversation_id,q.turn_id,q.user_message_id,q.purpose,q.permission_epoch,q.experiment_id,r.position
  FROM ef_quiz_account_dev.derived_fictional_scope q
  JOIN ef_quiz_account_dev.derived_verified_shown_source r USING(account_id,conversation_id,turn_id,user_message_id,permission_epoch)
  JOIN ef_quiz_account_dev.chat_logical_turn t USING(account_id,conversation_id,turn_id,user_message_id)

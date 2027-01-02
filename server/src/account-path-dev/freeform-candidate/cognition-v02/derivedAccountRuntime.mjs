@@ -7,6 +7,7 @@ import {createPatternPathStore} from './patternPathStore.mjs';
 import {createPatternUiBoundary} from './patternUiBoundary.mjs';
 import {createSourceGate} from './sourceGate.mjs';
 import {createDerivedFictionalScope} from './derivedFictionalScope.mjs';
+import {makeDerivedPatternUiScope,verifyDerivedPatternUiScopeStorage} from './derivedPatternUiScope.mjs';
 const S='ef_quiz_account_dev';const memory=['memory_account_state','memory_grant','personal_memory','memory_source','memory_index','memory_tombstone'];const mode=['pattern_analysis_state','personal_pattern','pattern_incident','pattern_discussion','pattern_evidence','pattern_theory_reference'];const readTables=[...memory,...mode];
 const blocked=()=>({http:404,headers:{'Cache-Control':'no-store','Content-Type':'application/json; charset=utf-8'},body:{status:'not-found'}});
 const deny=async()=>false;const no=async()=>null;
@@ -37,12 +38,18 @@ export async function verifyDerivedUiStorage(db){
   AND NOT has_column_privilege(current_user,'${S}.personal_pattern','uncertainty','UPDATE')
   AND NOT has_column_privilege(current_user,'${S}.personal_pattern','activity_state','UPDATE') AS ready`,[readTables,readTables.filter(n=>!['pattern_analysis_state','personal_pattern'].includes(n))]);return r.rows?.length===1&&r.rows[0].ready===true;}catch{return false;}
 }
-export async function prepareDerivedPatternUi({enabled=false,environment,db,transaction,dispatchExisting,resolveExistingSession,checkTheory,verifyFictionalSource,verifyStorage=verifyDerivedUiStorage}={}){
+export async function prepareDerivedPatternUi({enabled=false,environment,db,transaction,dispatchExisting,resolveExistingSession,checkTheory,verifyFictionalSource,independentUiScope=false,verifyUiScopeStorage=verifyDerivedPatternUiScopeStorage,verifyStorage=verifyDerivedUiStorage}={}){
  if(typeof dispatchExisting!=='function')throw TypeError('existing dispatch required');
  const closed={ready:false,dispatch:async(req,ingress)=>typeof req?.path==='string'&&req.path.startsWith('/ceshi/api/auth/v1/cognition-pattern')?blocked():dispatchExisting(req,ingress)};
- if(enabled!==true||environment!=='DEV'||![transaction,resolveExistingSession,checkTheory,verifyFictionalSource,verifyStorage].every(f=>typeof f==='function')||await verifyStorage(db)!==true)return closed;
- const issued=new WeakMap(),exactScope=createDerivedFictionalScope({enabled:true,environment});
+ if(enabled!==true||environment!=='DEV'||![transaction,resolveExistingSession,checkTheory,verifyFictionalSource,verifyStorage].every(f=>typeof f==='function')||await verifyStorage(db)!==true||independentUiScope===true&&await verifyUiScopeStorage(db)!==true)return closed;
+ const issued=new WeakMap(),exactScope=createDerivedFictionalScope({enabled:true,environment}),resolveUiScope=makeDerivedPatternUiScope({enabled:independentUiScope,environment});
  async function admitted(tx,proof){
+   if(independentUiScope===true){
+    const permit=await resolveUiScope(tx,proof);if(!permit)return null;
+    const state=(await tx.query(scopeSql,[permit.account_id])).rows[0];if(state?.analysis_enabled!==true)return null;
+    const recheck=await resolveUiScope(tx,proof);if(JSON.stringify(recheck)!==JSON.stringify(permit))return null;
+    return {account_id:permit.account_id,experiment_id:permit.experiment_id,permission_epoch:permit.source_permission_epoch,ui_action:issued.get(proof)};
+   }
    const user=await resolveAdmittedAccount({enabled:true,environment,db:tx})(proof);if(!user)return null;
    const enrollment=await readCognitionEnrollment(tx,user.id);if(!enrollment)return null;
    // Enrollment is a test scope only, never permission for personal analysis.
