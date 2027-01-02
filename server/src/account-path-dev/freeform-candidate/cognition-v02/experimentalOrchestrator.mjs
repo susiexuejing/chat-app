@@ -2,7 +2,7 @@
 // sendApproved must be the existing budget owner's independently verified,
 // scoped dispatcher; never accept a frontend URL or credentials. Default off.
 import {randomUUID} from 'node:crypto';
-import {buildExperimentalPayload,parseExperimentalReply,diagnoseExperimentalReply} from './modelEnvelope.mjs';
+import {buildExperimentalPayload,parseExperimentalReply,diagnoseExperimentalReply,parseVerifiedControlReply} from './modelEnvelope.mjs';
 const failed=(status,receipts=[])=>({status,receipts});
 const actualUsage=provider=>{
  const u=provider?.usage;
@@ -35,14 +35,15 @@ export function createExperimentalOrchestrator({enabled=false,environment,verify
    if(!await live())return failed('stale',receipts);
    // Guard may omit actual model metadata; do not falsely label it as known.
    if(receipt.actual_model!==null&&receipt.actual_model!==plan.model)return failed('model_mismatch',receipts);
-   const output=parseExperimentalReply(provider,plan);
+   const control=plan.controlOnly?parseVerifiedControlReply(provider,plan):null;
+   const output=plan.controlOnly?control?.output:parseExperimentalReply(provider,plan);
    if(!output)return {...failed('invalid_response',receipts),failure_code:diagnoseExperimentalReply(provider,plan)};
    if(output.kind==='answer'){
     // This trusted gate checks semantic support, actual sources and current
     // control/patch. Merely having parseable fields never grants persistence.
     const validated=await validateVisibleAndPatch({proof,turn,plan,output,selectedEvidence:selected});
     if(!validated||!await live())return failed('invalid_or_stale',receipts);
-    return {status:'validated_candidate',validated,receipts,actual_supplied_refs:selected.map(e=>e.ref_id)};
+    return {status:'validated_candidate',validated,receipts,actual_supplied_refs:selected.map(e=>e.ref_id),...(control?.ignored?{control_patch_ignored:true}:{})};
    }
    if(round!==0||variant!=='B')return failed('retrieval_exhausted',receipts);
    // An independently authorized lookup may happen once, if the backend can
