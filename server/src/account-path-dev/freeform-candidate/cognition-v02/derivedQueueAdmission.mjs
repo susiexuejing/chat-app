@@ -31,7 +31,7 @@ export async function verifyDerivedQueueStorage(db){
 export function createDerivedQueueAdmission({enabled=false,environment,transaction,authorize,authorizeSource,verifyStorage,minNewTurns=4}={}){
  if(enabled!==true||environment!=='DEV')return async()=>blocked();
  if(![transaction,authorize,authorizeSource,verifyStorage].every(f=>typeof f==='function'))throw TypeError('trusted separate worker required');
- const plannerFor=t=>createDerivedAdmissionPlanner({enabled:true,environment,transaction:t,authorize,authorizeSource,verifiedSourceView:true});
+ const plannerFor=t=>createDerivedAdmissionPlanner({enabled:true,environment,transaction:t,authorize,authorizeSource,verifiedSourceView:true,approvedSourceView:true});
  return async function admit(proof,trigger){
   if(!trigger||!id(trigger.turn_id)||!id(trigger.conversation_id)||Object.keys(trigger).some(k=>!['turn_id','conversation_id'].includes(k)))return blocked();
   try{if(await verifyStorage()!==true)return blocked();}catch{return blocked();}

@@ -39,14 +39,14 @@ export function makeDerivedResultStoreFactory({enabled=false,environment,authori
   // commit: a failed downstream operation throws, rolling back earlier writes.
   const transaction=fn=>fn(tx),authorize=async(t,proof)=>{
    const a=await authorizeWriter(t,proof,material);
-   return a?.account_id===material.account_id&&Number.isSafeInteger(a.source_permission_epoch)&&a.source_permission_epoch>=0?a:null;
+   return a?.account_id===material.account_id&&Number.isSafeInteger(a.source_permission_epoch)&&a.source_permission_epoch>=0&&typeof a.experiment_id==='string'&&a.experiment_id?a:null;
   };
   const validators=createDerivedSourceValidators({sourceGate:gate,
    reviewMemory:async(_tx,_auth,{source,proposal})=>material.kind==='memory_candidate'&&source.source_ref===material.proposal?.source_ref&&same(proposal,material.proposal)?material.memory_review:null,
    reviewIncident:async(_tx,_auth,{source,proposal})=>{const r=material.incidents?.find(i=>i.source_ref===source.source_ref);return r&&same(proposal,r.proposal)?r.incident_review:null;}});
   const validatedJobSources=async(t,auth,ids,grant)=>{
    if(!Array.isArray(ids)||!ids.length||ids.length>20||!ids.every(id))return false;
-   const {rows}=await t.query('SELECT turn_id,source_ref FROM '+S+'.derived_model_source WHERE account_id=$1 AND purpose=$2 AND permission_epoch=$3 AND turn_id=ANY($4::uuid[])',[auth.account_id,material.purpose,auth.source_permission_epoch,ids]);
+   const {rows}=await t.query('SELECT turn_id,source_ref FROM '+S+'.derived_model_source WHERE account_id=$1 AND purpose=$2 AND permission_epoch=$3 AND turn_id=ANY($4::uuid[]) AND experiment_id=$5',[auth.account_id,material.purpose,auth.source_permission_epoch,ids,auth.experiment_id]);
    return rows.length===ids.length&&new Set(rows.map(r=>r.turn_id)).size===ids.length&&ids.every(x=>rows.some(r=>r.turn_id===x))&&(!grant?.source_scope||rows.every(r=>grant.source_scope.includes(r.source_ref)));
   };
   const verifiedReceipt=async(_tx,auth,job,receipt)=>auth.account_id===material.account_id&&job.job_id===material.job_id&&receipt===material.receipt;

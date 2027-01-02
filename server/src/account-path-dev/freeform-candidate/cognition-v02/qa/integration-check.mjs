@@ -92,18 +92,18 @@ await db.exec(`CREATE ROLE ef_quiz_account_qa_runtime; CREATE TABLE ${S}.session
 await q(`INSERT INTO ${S}.session VALUES($1,$2,$3,clock_timestamp()+interval '1 hour'),($4,$5,$6,clock_timestamp()+interval '1 hour')`,[A,sha('browserA'),sha('sessionA'),B,sha('browserB'),sha('sessionB')]);await q(`INSERT INTO ${S}.chat_path_fixture_account VALUES($1,clock_timestamp()+interval '1 hour'),($2,clock_timestamp()+interval '1 hour')`,[A,B]);await q(`INSERT INTO ${S}.cognition_enrollment(account_id,enabled,current_context_enabled,epoch,variant,experiment_id,expires_at,approved_at) VALUES($1,true,true,0,'B','fixture-run',clock_timestamp()+interval '1 hour',clock_timestamp())`,[A]);
 await db.exec(await readFile(new URL('../derived-ui-runtime-acl.candidate.sql',import.meta.url),'utf8'));
 await db.exec('CREATE ROLE ef_derived_queue_qa; CREATE ROLE ef_derived_dispatch_qa; CREATE ROLE ef_derived_model_reader_qa; CREATE ROLE ef_derived_result_writer_qa');
-for(const path of ['../derived-ack.candidate.sql','../derived-queue-acl.candidate.sql','../derived-fictional-scope.candidate.sql','../derived-model-source.candidate.sql','../derived-result-writer.candidate.sql'])await db.exec(await readFile(new URL(path,import.meta.url),'utf8'));
+for(const path of ['../derived-ack.candidate.sql','../derived-queue-acl.candidate.sql','../derived-fictional-scope.candidate.sql','../derived-model-source.candidate.sql','../derived-result-writer.candidate.sql','../derived-pattern-ui-scope.candidate.sql'])await db.exec(await readFile(new URL(path,import.meta.url),'utf8'));
 for(const u of [U1,U2]){
  await q("INSERT INTO "+S+".cognition_shown_receipt(account_id,conversation_id,turn_id,permission_epoch) VALUES($1,$2,$3,0)",[A,C,u.turn_id]);
- await q("INSERT INTO "+S+".derived_fictional_scope(account_id,conversation_id,turn_id,user_message_id,purpose,expected_user_sha256,permission_epoch,approval_ref,expires_at) VALUES($1,$2,$3,$4,'mode_path_analysis',$5,0,'local frozen fixture',clock_timestamp()+interval '1 hour')",[A,C,u.turn_id,u.message_id,sha(u.user)]);
+ await q("INSERT INTO "+S+".derived_fictional_scope(account_id,conversation_id,turn_id,user_message_id,experiment_id,purpose,expected_user_sha256,permission_epoch,approval_ref,expires_at) VALUES($1,$2,$3,$4,'fixture-run','mode_path_analysis',$5,0,'local frozen fixture',clock_timestamp()+interval '1 hour')",[A,C,u.turn_id,u.message_id,sha(u.user)]);
 }
 
-await q("INSERT INTO "+S+".derived_fictional_scope(account_id,conversation_id,turn_id,user_message_id,purpose,expected_user_sha256,permission_epoch,approval_ref,expires_at) VALUES($1,$2,$3,$4,'memory_extract',$5,0,'local frozen fixture',clock_timestamp()+interval '1 hour')",[A,C,U2.turn_id,U2.message_id,sha(U2.user)]);
+await q("INSERT INTO "+S+".derived_fictional_scope(account_id,conversation_id,turn_id,user_message_id,experiment_id,purpose,expected_user_sha256,permission_epoch,approval_ref,expires_at) VALUES($1,$2,$3,$4,'fixture-run','memory_extract',$5,0,'local frozen fixture',clock_timestamp()+interval '1 hour')",[A,C,U2.turn_id,U2.message_id,sha(U2.user)]);
 const memoryWorkerJob=id(1010);assert.equal((await mem.enqueue(A,{job_id:memoryWorkerJob,grant_id:GA,dedup_key:sha('worker-memory'),source_turn_ids:[U2.turn_id],...ms[A]})).status,'queued');
 await q("UPDATE "+S+".memory_job SET state='running' WHERE account_id=$1 AND job_id=$2",[A,memoryWorkerJob]);
 const resultGate=createDerivedWorkerSourceGate({enabled:true,environment:'DEV'});
 await db.exec('SET ROLE ef_derived_result_writer_qa');
-const writerAuth={account_id:A,source_permission_epoch:0};
+const writerAuth={account_id:A,source_permission_epoch:0,experiment_id:'fixture-run'};
 assert.equal((await resultGate.validate(db,writerAuth,claim(S1),'mode_path_analysis')).quote,U1.user);
 assert.equal(await resultGate.validate(db,{...writerAuth,account_id:B},claim(S1),'mode_path_analysis'),null);
 assert.equal(await resultGate.validate(db,writerAuth,claim(S1),'memory_extract'),null);
@@ -122,6 +122,15 @@ await db.exec('SET ROLE ef_quiz_account_qa_runtime');const acl=(await q(`SELECT 
 const memRoleRead=await get(A,PA,['工作日']);assert.equal(memRoleRead.status,'found');assert.equal(memRoleRead.items.length,1);
 const accountList=await realUi('A',{operation:'list'});assert.equal(accountList.http,200);assert.equal(accountList.body.items[0].pattern_id,P);const accountPath=await realUi('A',{operation:'detail',pattern_id:P});assert.equal(accountPath.http,200);assert.equal(accountPath.body.items.length,2);assert.equal((await realUi('B',{operation:'list'})).http,404);assert.equal((await realUi('bogus',{operation:'list'})).http,401);assert.equal((await ap.dispatch({path:'/old-existing-route'},true)).body.old,true);
 const renamed=await realUi('A',{operation:'rename',pattern_id:P,name:'先确认标准再做',base_pattern_revision:accountPath.body.pattern_revision,expected_revision:accountPath.body.revision,permission_epoch:accountPath.body.permission_epoch});assert.equal(renamed.http,200);assert.equal((await realUi('A',{operation:'list'})).body.items[0].name,'先确认标准再做');
+await db.exec('RESET ROLE');
+await q("INSERT INTO "+S+".derived_pattern_ui_scope(account_id,source_permission_epoch,experiment_id,enabled,approved_at,expires_at) VALUES($1,0,'fixture-run',true,clock_timestamp(),clock_timestamp()+interval '1 hour')",[A]);
+await q("UPDATE "+S+".cognition_enrollment SET enabled=false WHERE account_id=$1",[A]);await q("UPDATE "+S+".chat_path_fixture_account SET expires_at=clock_timestamp()-interval '1 second' WHERE account_id=$1",[A]);
+const independentUi=await prepareDerivedPatternUi({enabled:true,environment:'DEV',db,transaction:tx,dispatchExisting:async()=>({http:200,body:{old:true}}),resolveExistingSession:async c=>c==='A'?{browserDigest:sha('browserA'),sessionDigest:sha('sessionA')}:c==='B'?{browserDigest:sha('browserB'),sessionDigest:sha('sessionB')}:null,checkTheory:async()=>false,verifyFictionalSource:async(_t,a,s)=>a.experiment_id==='fixture-run'&&s.conversation_id===C,verifyStorage:async()=>true,independentUiScope:true,verifyUiScopeStorage:async()=>true});
+const liveUi=(cookie,body)=>independentUi.dispatch({path:'/ceshi/api/auth/v1/cognition-pattern',method:'POST',headers:{host:'dev.douhaoyu.cn',origin:'https://dev.douhaoyu.cn','content-type':'application/json',cookie},rawBody:JSON.stringify(body)},true);
+await db.exec('SET ROLE ef_quiz_account_qa_runtime');assert.equal((await realUi('A',{operation:'list'})).http,404);assert.equal((await liveUi('A',{operation:'list'})).body.items[0].name,'先确认标准再做');assert.equal((await liveUi('B',{operation:'list'})).http,404);
+await db.exec('RESET ROLE');await q("UPDATE "+S+".derived_pattern_ui_scope SET enabled=false WHERE account_id=$1",[A]);await db.exec('SET ROLE ef_quiz_account_qa_runtime');assert.equal((await liveUi('A',{operation:'list'})).http,404);
+await db.exec('RESET ROLE');await q("UPDATE "+S+".cognition_enrollment SET enabled=true WHERE account_id=$1",[A]);await q("UPDATE "+S+".chat_path_fixture_account SET expires_at=clock_timestamp()+interval '1 hour' WHERE account_id=$1",[A]);await db.exec('SET ROLE ef_quiz_account_qa_runtime');
+console.log('PASS independent mode UI scope remains readable after paid cognition/fixture window closes, expires/revokes separately, user session and other account enforced.');
 await db.exec('RESET ROLE');await db.exec('SET ROLE ef_derived_result_writer_qa');
 let nameDenied=false;try{await q("UPDATE "+S+".personal_pattern SET name='override' WHERE account_id=$1 AND pattern_id=$2",[A,P]);}catch{nameDenied=true;}assert.equal(nameDenied,true);
 await db.exec('RESET ROLE');

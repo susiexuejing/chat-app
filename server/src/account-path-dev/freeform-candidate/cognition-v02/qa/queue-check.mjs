@@ -17,13 +17,13 @@ await db.query('INSERT INTO '+S+'.memory_account_state(account_id) VALUES($1)',[
 await db.exec(await readFile(new URL('../derived-queue-acl.candidate.sql',import.meta.url),'utf8'));
 await db.exec(await readFile(new URL('../derived-fictional-scope.candidate.sql',import.meta.url),'utf8'));
 const digest=createHash('sha256').update('虚构输入','utf8').digest('hex');
-async function approve(t,msg,purpose,d=digest,until='1 hour'){return db.query('INSERT INTO '+S+".derived_fictional_scope(account_id,conversation_id,turn_id,user_message_id,purpose,expected_user_sha256,permission_epoch,approval_ref,expires_at) VALUES($1,$2,$3,$4,$5,$6,1,'synthetic frozen QA matrix',clock_timestamp()+$7::interval)",[A,C,t.turn_id,msg,purpose,d,until]);}
+async function approve(t,msg,purpose,d=digest,until='1 hour'){return db.query('INSERT INTO '+S+".derived_fictional_scope(account_id,conversation_id,turn_id,user_message_id,experiment_id,purpose,expected_user_sha256,permission_epoch,approval_ref,expires_at) VALUES($1,$2,$3,$4,'fixture-run',$5,$6,1,'synthetic frozen QA matrix',clock_timestamp()+$7::interval)",[A,C,t.turn_id,msg,purpose,d,until]);}
 for(const [t,msg] of [[first,id(12)],[second,id(22)]])for(const purpose of ['memory_extract','mode_path_analysis'])await approve(t,msg,purpose);
 await approve(first,id(12),'personalize_chat','0'.repeat(64)); // exact ID, wrong digest
 await approve(second,id(22),'personalize_chat',digest,'-1 second'); // expired
 await approve(notShown,id(32),'memory_extract'); // approved but never shown
 await db.exec('SET ROLE ef_derived_queue_qa');
-const sourceScope=createDerivedFictionalScope({enabled:true,environment:'DEV'}),auth={account_id:A,permission_epoch:1};
+const sourceScope=createDerivedFictionalScope({enabled:true,environment:'DEV'}),auth={account_id:A,permission_epoch:1,experiment_id:'fixture-run'};
 const ref=(t,m)=>({...t,user_message_id:m,account_id:A});
 assert.equal(await sourceScope(db,auth,'memory_extract',ref(first,id(12))),true);
 assert.equal(await sourceScope(db,auth,'personalize_chat',ref(first,id(12))),false);
@@ -31,14 +31,15 @@ assert.equal(await sourceScope(db,auth,'personalize_chat',ref(second,id(22))),fa
 assert.equal(await sourceScope(db,auth,'memory_extract',ref(notShown,id(32))),false);
 assert.equal(await sourceScope(db,auth,'memory_extract',ref(first,id(22))),false);
 assert.equal(await sourceScope(db,{...auth,permission_epoch:2},'memory_extract',ref(first,id(12))),false);
+assert.equal(await sourceScope(db,{...auth,experiment_id:'different-experiment'},'memory_extract',ref(first,id(12))),false);
 assert.equal(await sourceScope(db,{...auth,account_id:B},'memory_extract',ref(first,id(12))),false);
 assert.equal(await sourceScope(db,auth,'memory_extract',{...other,user_message_id:id(42)}),false);
 const scopeAcl=(await db.query("SELECT has_table_privilege(current_user,'"+S+".derived_fictional_scope','SELECT,INSERT,UPDATE,DELETE') reg,has_table_privilege(current_user,'"+S+".derived_authorized_fictional_source','SELECT') view")).rows[0];assert.deepEqual(scopeAcl,{reg:false,view:true});
 let sourceAllowed=true,epoch=1;
-const worker=createDerivedQueueAdmission({enabled:true,environment:'DEV',transaction:f=>db.transaction(f),authorize:async(_tx,p,c)=>p==='trusted-A'&&c===C?{account_id:A,conversation_id:C,permission_epoch:epoch}:null,authorizeSource:async(tx,a,p,s)=>sourceAllowed&&await sourceScope(tx,a,p,s),verifyStorage:async()=>true,minNewTurns:2});
+const worker=createDerivedQueueAdmission({enabled:true,environment:'DEV',transaction:f=>db.transaction(f),authorize:async(_tx,p,c)=>p==='trusted-A'&&c===C?{account_id:A,conversation_id:C,permission_epoch:epoch,experiment_id:'fixture-run'}:null,authorizeSource:async(tx,a,p,s)=>sourceAllowed&&await sourceScope(tx,a,p,s),verifyStorage:async()=>true,minNewTurns:2});
 assert.deepEqual(await worker('trusted-A',notShown),{memory:{status:'skipped'},pattern:{status:'skipped'}});
 assert.deepEqual(await worker('trusted-A',other),{memory:{status:'skipped'},pattern:{status:'skipped'}});
-const sweep=createDerivedAdmissionSweep({enabled:true,environment:'DEV',transaction:f=>db.transaction(f),authorizeSweep:async(_tx,p)=>p==='trusted-A'?{account_id:A,permission_epoch:epoch}:null,verifyStorage:async()=>true,admit:worker,maxBatch:1});
+const sweep=createDerivedAdmissionSweep({enabled:true,environment:'DEV',transaction:f=>db.transaction(f),authorizeSweep:async(_tx,p)=>p==='trusted-A'?{account_id:A,permission_epoch:epoch,experiment_id:'fixture-run'}:null,verifyStorage:async()=>true,admit:worker,maxBatch:1});
 assert.equal((await sweep('other')).status,'denied');
 const recovered=await sweep('trusted-A');assert.equal(recovered.status,'complete');assert.equal(recovered.has_more,true);assert.equal(recovered.outcomes[0].memory,'queued');
 const one=await worker('trusted-A',first);assert.equal(one.memory.status,'duplicate');assert.equal(one.pattern.status,'skipped');
@@ -52,7 +53,7 @@ const acl=(await db.query("SELECT has_table_privilege(current_user,'"+S+".person
 await db.exec('RESET ROLE');
 await db.exec(await readFile(new URL('../derived-dispatch-acl.candidate.sql',import.meta.url),'utf8'));
 await db.exec('SET ROLE ef_derived_dispatch_qa');
-const dispatch=createDerivedDispatchClaim({enabled:true,environment:'DEV',transaction:f=>db.transaction(f),authorizeWorker:async(_tx,p)=>p==='worker-A'?{account_id:A,permission_epoch:epoch}:null,verifyStorage:async()=>true});
+const dispatch=createDerivedDispatchClaim({enabled:true,environment:'DEV',transaction:f=>db.transaction(f),authorizeWorker:async(_tx,p)=>p==='worker-A'?{account_id:A,permission_epoch:epoch,experiment_id:'fixture-run'}:null,verifyStorage:async()=>true});
 assert.equal((await dispatch('worker-B',{purpose:'memory_extract',job_id:one.memory.job_id})).status,'denied');
 assert.equal((await dispatch('worker-A',{purpose:'memory_extract',job_id:one.memory.job_id,account_id:B})).status,'invalid');
 const claimed=await dispatch('worker-A',{purpose:'memory_extract',job_id:one.memory.job_id});
@@ -68,7 +69,7 @@ for(const [t,msg,n] of [[first,id(12),110],[second,id(22),120]]){
 }
 await db.exec(await readFile(new URL('../derived-model-source.candidate.sql',import.meta.url),'utf8'));
 await db.exec('SET ROLE ef_derived_model_reader_qa');
-const readModel=createDerivedModelSources({enabled:true,environment:'DEV',transaction:f=>db.transaction(f),resolveRunningJob:makeRunningJobResolver({authorizeWorker:async(_tx,p)=>p==='model-A'?{account_id:A,source_permission_epoch:1}:null}),verifyStorage:async()=>true});
+const readModel=createDerivedModelSources({enabled:true,environment:'DEV',transaction:f=>db.transaction(f),resolveRunningJob:makeRunningJobResolver({authorizeWorker:async(_tx,p)=>p==='model-A'?{account_id:A,source_permission_epoch:1,experiment_id:'fixture-run'}:null}),verifyStorage:async()=>true});
 const modelArgs={proof:'model-A',job_id:two.pattern.job_id,purpose:'mode_path_analysis'};
 assert.equal(await readModel.read({...modelArgs,proof:'other'}),null);
 const mr=await readModel.read(modelArgs);assert.equal(mr.sources.length,2);assert.equal(mr.sources[0].quote,'虚构输入');assert.equal(await readModel.verify({...modelArgs,receipt:mr.receipt}),true);assert.equal(await readModel.verify({...modelArgs,receipt:{}}),false);

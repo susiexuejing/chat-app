@@ -11,7 +11,7 @@ const unavailable=()=>({choices:[]});
 
 // Attach to an already-authenticated private duplex only. Neither side opens
 // a socket/port or trusts client headers for peer authentication.
-function attachFrames(socket,signal){
+export function attachFrames(socket,signal){
  if(!socket||typeof socket.destroy!=='function'||typeof socket[Symbol.asyncIterator]!=='function'||typeof socket.write!=='function')
    throw TypeError('private duplex required');
  const stop=()=>socket.destroy();

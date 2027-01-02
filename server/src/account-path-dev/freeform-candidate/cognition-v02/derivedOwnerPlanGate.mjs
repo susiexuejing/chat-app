@@ -15,8 +15,8 @@ function valid(p,request){
  Array.isArray(x.messages)&&x.messages.length===2&&x.messages[0]?.role==='system'&&x.messages[1]?.role==='user'&&x.messages.every(m=>typeof m.content==='string'&&Object.keys(m).sort().join(',')==='content,role');
 }
 const same=(a,b,rid)=>valid(b,rid)&&['job_id','owner','purpose','body_sha256','body','base_revision','permission_epoch'].every(k=>a[k]===b[k]);
-export function createDerivedOwnerPlanGate({enabled=false,environment,isVerifiedPrivatePeer,resolveRunningPlan,resolveApproval,guardedDispatch,dispatchProvider}={}){
- if(enabled!==true||environment!=='DEV'||![isVerifiedPrivatePeer,resolveRunningPlan,resolveApproval,guardedDispatch,dispatchProvider].every(x=>typeof x==='function'))return async()=>closed();
+export function createDerivedOwnerPlanGate({enabled=false,environment,isVerifiedPrivatePeer,resolveRunningPlan,resolveApproval,reserveJobOnce,guardedDispatch,dispatchProvider}={}){
+ if(enabled!==true||environment!=='DEV'||![isVerifiedPrivatePeer,resolveRunningPlan,resolveApproval,reserveJobOnce,guardedDispatch,dispatchProvider].every(x=>typeof x==='function'))return async()=>closed();
  return async function send(peer,{provider_request_id,...extra}={},signal){
   if(!id(provider_request_id)||Object.keys(extra).length||signal?.aborted)return closed();
   try{
@@ -25,7 +25,7 @@ export function createDerivedOwnerPlanGate({enabled=false,environment,isVerified
    const approval=await resolveApproval(first.owner,first.job_id,first.purpose,signal);
    if(!approval||approval.owner!==first.owner||approval.job_id!==first.job_id||approval.purpose!==first.purpose||approval.config?.owner!==first.owner||approval.backgroundCognitionApproved!==true||approval.approvedModel!=='qwen3.6-plus'||approval.approvedOutputCap!==500)return closed();
    const live=async()=>!signal?.aborted&&await isVerifiedPrivatePeer(peer)===true&&same(first,await resolveRunningPlan(peer,provider_request_id,signal),provider_request_id)&&!signal?.aborted;
-   if(!await live())return closed();
+   if(!await live()||await reserveJobOnce({owner:first.owner,job_id:first.job_id,purpose:first.purpose,provider_request_id})!==true||!await live())return closed();
    const cap=AbortSignal.timeout(18000),active=signal?AbortSignal.any([cap,signal]):cap;
    const response=await guardedDispatch({owner:first.owner,approvedUntil:approval.config.approvedUntil,requestId:provider_request_id,signal:active},endpoint,first.body,{...approval.config,experimentalCognitionJson:true},async(url,init)=>{
     if(active.aborted||!await live())throw Error('expired background source scope');

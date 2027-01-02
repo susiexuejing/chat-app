@@ -9,7 +9,7 @@ function isPrivateOwnerListener(server: Server, env: NodeJS.ProcessEnv): boolean
   if (!server.listening) return false;
   const address = server.address();
   if (address === privateSocket) return true;
-  if (address !== null || env.LISTEN_PID !== String(process.pid) || env.LISTEN_FDS !== '1') return false;
+  if (address !== null || env.LISTEN_PID !== String(process.pid) || (env.LISTEN_FDS !== '1' && !(env.LISTEN_FDS==='2' && env.EF427_DEV_BACKGROUND_OWNER==='1'))) return false;
   // Verify the handle actually adopted by Node. Neither a path string in the
   // environment nor the existence of a filesystem socket proves its identity.
   const fd = (server as Server & { _handle?: { fd?: number } })._handle?.fd;

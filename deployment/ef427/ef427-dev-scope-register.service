@@ -1,0 +1,18 @@
+[Unit]
+Description=EF427 exact frozen DEV source registration (no provider)
+
+[Service]
+Type=oneshot
+User=ef_derived_scope_operator_qa
+Group=ef_derived_scope_operator_qa
+EnvironmentFile=/run/ef427-dev-scope-operator/operator.env
+WorkingDirectory=/var/lib/ef427-dev-runtime/server
+ExecStart=/usr/bin/node /var/lib/ef427-dev-runtime/server/dist/ef427-scope-register-bootstrap.js
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadOnlyPaths=/run/ef427-dev-scope-operator /run/ef-quiz-postgres-dev
+TimeoutStartSec=40
+UMask=0077
