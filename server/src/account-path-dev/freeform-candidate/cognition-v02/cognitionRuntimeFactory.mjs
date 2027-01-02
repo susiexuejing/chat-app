@@ -6,7 +6,7 @@ import {createCognitionConversationTurn} from './cognitionConversationTurn.mjs';
 import {createExperimentalOrchestrator} from './experimentalOrchestrator.mjs';
 import {createChatHistoryPg} from '../chatHistoryPg.mjs';
 import {buildVisibleProviderHistory} from '../visibleProviderHistory.mjs';
-export function makeRuntimeCognitionFactory({selectContext,validatePatch,validateResponse,validateControl,validateVisibleAndPatch,authorizeRetrieval,retrieveEvidence,onProviderReceipts}={}){
+export function makeRuntimeCognitionFactory({selectContext,validatePatch,validateResponse,validateControl,validateVisibleAndPatch,authorizeRetrieval,retrieveEvidence,onProviderReceipts,onDiagnostic=()=>{}}={}){
  if(![selectContext,validatePatch,validateResponse,validateControl,validateVisibleAndPatch,authorizeRetrieval,retrieveEvidence,onProviderReceipts].every(f=>typeof f==='function'))return undefined;
  return ({db,transaction,history,enrollment,resolveRegistry,context,book,sendPlan,getDraftTitle,now=Date.now})=>{
   if(!history||!enrollment||![transaction,resolveRegistry,sendPlan,now].every(f=>typeof f==='function'))return Object.freeze({ready:false});
@@ -41,7 +41,7 @@ export function makeRuntimeCognitionFactory({selectContext,validatePatch,validat
      const experiment=await enrollment.resolveExperiment(args.proof,args.proof.conversation);if(!experiment)return {status:'denied',receipts:[]};
      return orchestrateBase({...args,turn:{...args.turn,conversation_id:args.proof.conversation,permission_epoch:experiment.epoch}});
     },
-    onProviderReceipts,onCommitted:async({proof,conversation,requestId,logicalRequestId,userText,reply})=>{
+    onProviderReceipts,onDiagnostic,onCommitted:async({proof,conversation,requestId,logicalRequestId,userText,reply})=>{
       const scope=await scoped(proof,conversation);if(!scope)return;
       const prior=book.read(scope).find(x=>x.requestId===logicalRequestId);
       if(!prior&&book.latestCompleted(scope)!==logicalRequestId)book.stage(scope,{requestId:logicalRequestId,userText,reply,captureConfirmed:false,verdict:'complete-visible'});

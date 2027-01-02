@@ -12,12 +12,15 @@ const dates=x=>typeof x==='string'&&Number.isFinite(Date.parse(x));
 const ary=(x,max,check)=>Array.isArray(x)&&x.length<=max&&new Set(x).size===x.length&&x.every(check);
 export function createPersonalMemoryStore({transaction,authorize,validateConsent,validateSource,validateControl,validateJobSources,checkCurrentSources}={}){
  if(![transaction,authorize,validateConsent,validateSource,validateControl,validateJobSources,checkCurrentSources].every(x=>typeof x==='function'))throw TypeError('missing trusted dependency');
- async function run(proof,fn,{create=false}={}){
+ async function run(proof,fn,{create=false,readOnly=false}={}){
   return transaction(async tx=>{
    const auth=await authorize(tx,proof);if(!auth||!id(auth.account_id))return out('denied');
    const account=auth.account_id;
+   // The live chat reader is SELECT-only. Concurrent memory control and
+   // cleanup writers take the matching exclusive per-account advisory lock.
+   await tx.query(`SELECT pg_advisory_xact_lock${readOnly?'_shared':''}(hashtextextended($1,426))`,[account]);
    if(create)await tx.query(`INSERT INTO ${st}(account_id) VALUES($1) ON CONFLICT DO NOTHING`,[account]);
-   const state=(await tx.query(`SELECT revision::text,permission_epoch::text,personalization_enabled FROM ${st} WHERE account_id=$1 FOR UPDATE`,[account])).rows[0];
+   const state=(await tx.query(`SELECT revision::text,permission_epoch::text,personalization_enabled FROM ${st} WHERE account_id=$1 ${readOnly?'':'FOR UPDATE'}`,[account])).rows[0];
    if(!state)return out('denied');
    const s={revision:Number(state.revision),epoch:Number(state.permission_epoch),enabled:state.personalization_enabled};
    if(!rev(s.revision)||!rev(s.epoch))return out('invalid_state');return fn(tx,account,s,auth);
@@ -28,7 +31,7 @@ export function createPersonalMemoryStore({transaction,authorize,validateConsent
   const next={revision:s.revision+1,permission_epoch:s.epoch+(epoch?1:0)};
   await tx.query(`UPDATE ${st} SET revision=$2,permission_epoch=$3,personalization_enabled=$4 WHERE account_id=$1`,[a,next.revision,next.permission_epoch,enabled]);return next;
  };
- const grant=async(tx,a,gid,p)=>(await tx.query(`SELECT * FROM ${g} WHERE account_id=$1 AND grant_id=$2 AND purpose=$3 AND status='active' AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR SHARE`,[a,gid,p])).rows[0];
+ const grant=async(tx,a,gid,p)=>(await tx.query(`SELECT * FROM ${g} WHERE account_id=$1 AND grant_id=$2 AND purpose=$3 AND status='active' AND (expires_at IS NULL OR expires_at>clock_timestamp())`,[a,gid,p])).rows[0];
  const allowed=(gr,c)=>gr&&gr.category_scope.includes(c.category)&&gr.sensitivity_scope.includes(c.sensitivity)&&(!gr.source_scope||gr.source_scope.includes(c.source.source_ref));
  const blocked=async(tx,a,c)=>(await tx.query(`SELECT 1 FROM ${tomb} WHERE account_id=$1 AND ((target_kind='memory_key' AND target_ref=$2) OR (target_kind='source_ref' AND target_ref=$3) OR (target_kind='category' AND target_ref=$4) OR target_kind='personalization') LIMIT 1`,[a,c.memory_key,c.source.source_ref,c.category])).rows.length>0;
  const checkCandidate=async(tx,auth,proposal)=>{
@@ -116,7 +119,7 @@ export function createPersonalMemoryStore({transaction,authorize,validateConsent
     if(items.length===i.max_items)break;
    }
    return out(items.length?'found':'no_match',{items,revision:s.revision,permission_epoch:s.epoch});
-  });
+  },{readOnly:true});
  },
  async correct(proof,i,proposal){
   if(!i||![i.memory_id,i.grant_id].every(id)||!rev(i.base_version))return out('invalid');
@@ -172,7 +175,7 @@ export function createPersonalMemoryStore({transaction,authorize,validateConsent
   return run(proof,async(tx,a,s)=>{
    const rows=(await tx.query(`SELECT memory_id,category,current_version::text,status FROM ${m} WHERE account_id=$1 ORDER BY memory_id LIMIT 50`,[a])).rows;
    return out('ready',{items:rows,revision:s.revision,permission_epoch:s.epoch,personalization_enabled:s.enabled});
-  });
+  },{readOnly:true});
  }
  });
 }

@@ -71,6 +71,10 @@ export function createSourceCleanupWorker({transaction,authorizeWorker}={}){
   try{return await transaction(async tx=>{
    const auth=await authorizeWorker(tx,proof);if(!auth||!id(auth.account_id)||auth.authorized_cleanup!==true)return out('denied');
    const a=auth.account_id;
+   // Match memory and pattern stores' advisory locks before claiming work.
+   // Stable acquisition order also avoids memory/pattern lock inversion.
+   await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,426))',[a]);
+   await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,427))',[a]);
    const j=(await tx.query(`SELECT source_ref,target,action FROM ${state} WHERE account_id=$1 AND state='pending' ORDER BY requested_at,source_ref,target,action LIMIT 1 FOR UPDATE SKIP LOCKED`,[a])).rows[0];
    if(!j)return out('empty');
    if(!id(j.source_ref)||!['memory','pattern'].includes(j.target)||!['suppress','delete_derived'].includes(j.action))return out('invalid');
