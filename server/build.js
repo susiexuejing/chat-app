@@ -8,7 +8,7 @@ const dependencies = pkg.dependencies || {};
 const externalList = Object.keys(dependencies).filter(dep => dep !== 'dayjs');
 try {
   await esbuild.build({
-    entryPoints: ['src/index.ts', 'src/ef399-owner-bootstrap.ts'],
+    entryPoints: ['src/index.ts', 'src/ef399-owner-bootstrap.ts', 'src/ef427-worker-bootstrap.mjs', 'src/ef427-scope-register-bootstrap.mjs'],
     bundle: true,
     platform: 'node',
     target: 'node18',
