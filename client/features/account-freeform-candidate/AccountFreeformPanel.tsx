@@ -196,7 +196,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
   useEffect(()=>{
     if(!recoveredLast||!send.acknowledgeShown)return;
     const controller=new AbortController();
-    void send.acknowledgeShown(recoveredLast,controller.signal).catch(()=>{});
+    void send.acknowledgeShown(recoveredLast,controller.signal).catch(()=>undefined);
     return ()=>controller.abort();
   },[recoveredLast,send]);
   // Bind the card to its own received turn, never to an external guessed ID.
