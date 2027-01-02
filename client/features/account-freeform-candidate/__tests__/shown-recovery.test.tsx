@@ -7,7 +7,7 @@ jest.mock('@/features/dev-journey/DevConversation',()=>({DevVisualIcon:()=>null}
 const conversation='00000000-0000-4000-8000-000000000001',requestId='00000000-0000-4000-8000-000000000002';
 const messages=[{role:'user',content:'虚构恢复输入',position:'2',requestId},{role:'assistant',content:'虚构已提交回复',position:'3',requestId}];
 const fixture=(readOnly=false,negotiated=true)=>{
- let resolveResume:(value:unknown)=>void=()=>{};
+ let resolveResume:(value:unknown)=>void=()=>undefined;
  const wait=new Promise(r=>resolveResume=r);
  const send=Object.assign(jest.fn(async()=>({status:'try-again'})),{startConversationStatus:jest.fn(async()=> 'ready'),acknowledgeShown:jest.fn(async()=>true),derivedReceiptRecoveryEnabled:negotiated,
  history:{current:()=>conversation,read:jest.fn(async()=>({status:'transcript',conversation,title:'虚构测试',items:messages,next:null,...(readOnly?{readOnly:true}:{})})),resume:jest.fn(()=>wait),latest:jest.fn(),list:jest.fn(),rename:jest.fn()}});
