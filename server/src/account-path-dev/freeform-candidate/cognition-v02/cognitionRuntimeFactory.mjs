@@ -6,12 +6,16 @@ import {createCognitionConversationTurn} from './cognitionConversationTurn.mjs';
 import {createExperimentalOrchestrator} from './experimentalOrchestrator.mjs';
 import {createChatHistoryPg} from '../chatHistoryPg.mjs';
 import {buildVisibleProviderHistory} from '../visibleProviderHistory.mjs';
-export function makeRuntimeCognitionFactory({selectContext,validatePatch,validateResponse,validateControl,validateVisibleAndPatch,authorizeRetrieval,retrieveEvidence,onProviderReceipts,onDiagnostic=()=>{}}={}){
+import {createDerivedShownReceipt} from './derivedShownReceipt.mjs';
+export function makeRuntimeCognitionFactory({selectContext,validatePatch,validateResponse,validateControl,validateVisibleAndPatch,authorizeRetrieval,retrieveEvidence,onProviderReceipts,onDiagnostic=()=>{},derivedReceiptEnabled=false,onDerivedReceipt,validateExplicitControls}={}){
  if(![selectContext,validatePatch,validateResponse,validateControl,validateVisibleAndPatch,authorizeRetrieval,retrieveEvidence,onProviderReceipts].every(f=>typeof f==='function'))return undefined;
  return ({db,transaction,history,enrollment,resolveRegistry,context,book,sendPlan,getDraftTitle,now=Date.now})=>{
   if(!history||!enrollment||![transaction,resolveRegistry,sendPlan,now].every(f=>typeof f==='function'))return Object.freeze({ready:false});
   const scoped=(proof,conversation)=>resolveRegistry({...proof,conversation});
-  const store=createCognitionStorePg({transaction,authorize:enrollment.authorize,validatePatch,validateResponse,validateControl,
+  const shownReceipt=createDerivedShownReceipt({enabled:derivedReceiptEnabled,environment:'DEV',transaction,authorize:enrollment.authorize,
+   verifyShown:async(proof,conversation,logicalRequest)=>{const scope=await scoped(proof,conversation);return !!scope&&book.read(scope).some(x=>x.requestId===logicalRequest&&x.visibility==='shown');}});
+
+  const store=createCognitionStorePg({transaction,authorize:enrollment.authorize,validatePatch,validateResponse,validateControl,validateExplicitControls,
    appendHistoryTx:(tx,a,c,p,proof)=>{
     const defaultTitle=typeof getDraftTitle==='function'?getDraftTitle({owner:a,thread:c,session:proof?.sessionDigest},c):null;
     return createChatHistoryPg({db:tx,transaction:f=>f(tx)}).append(a,c,{...p,...(defaultTitle?{defaultTitle}:{})});
@@ -52,7 +56,14 @@ export function makeRuntimeCognitionFactory({selectContext,validatePatch,validat
     if(signal?.aborted)return null;
     const scope=await resolveRegistry(proof);if(!scope)return null;
     const logical=aliases.get(key(scope,requestId));if(!logical)return null;
-    return book.acknowledge(scope,logical); // no legacy preview or model-triggered write
+    const shown=book.acknowledge(scope,logical);
+    // Record only after browser acknowledgement, not on the reply hot path.
+    // Separate derived failure never changes the original chat acknowledgement.
+    if(shown&&derivedReceiptEnabled===true){
+     const receipt=await shownReceipt.record(proof,scope.thread,logical);
+     if(receipt.status==='recorded'&&typeof onDerivedReceipt==='function')void Promise.resolve().then(()=>onDerivedReceipt(proof,{turn_id:receipt.turn_id,conversation_id:receipt.conversation_id})).catch(()=>{});
+    }
+    return shown; // no legacy preview or model-triggered write
    }});
  };
 }

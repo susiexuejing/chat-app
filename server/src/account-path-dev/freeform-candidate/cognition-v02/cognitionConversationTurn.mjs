@@ -39,6 +39,11 @@ export function createCognitionConversationTurn({enabled=false,environment,store
    const attemptId=newId();
    const k={turn_id:logicalTurn,attempt_id:attemptId,expected_revision:revision};
    stage='begin';const started=await store.begin(proof,conversation,{...k,manual_retry:manual});if(started.status!=='started')return out('try-again');
+   if(experiment.variant==='B'&&typeof store.patchExplicitControls==='function'){
+    stage='explicit_control';const control=await store.patchExplicitControls(proof,conversation,k);
+    if(!['applied','no_change'].includes(control.status)){note('explicit_control',control.status);await store.fail(proof,conversation,k);return out('try-again');}
+    revision=control.revision??revision;k.expected_revision=revision;
+   }
    stage='context';const context=await assembleContext({proof,conversation,logicalTurn,revision,text:input.text,variant:experiment.variant,signal});
    if(!context){note('context','missing_context');await store.fail(proof,conversation,k);return out('try-again');}
    // The caller must bind the experiment to this actual current registered UI turn.

@@ -68,3 +68,14 @@ test('scope becomes stale after real dispatch, no visible reply',async()=>{
 
 test('one exact fenced JSON envelope only; no surrounding prose or invented refs',()=>{const p=make({});const fenced='```json\n'+JSON.stringify(ans)+'\n```';assert.equal(parseExperimentalReply(modelResponse(fenced),p).answer_text,ans.answer_text);assert.equal(parseExperimentalReply(modelResponse('Here is the result:'+fenced),p),null);assert.equal(diagnoseExperimentalReply(modelResponse('not JSON'),p),'invalid_json');assert.equal(diagnoseExperimentalReply(modelResponse({...ans,answer_source_refs:['fake']}),p),'unverified_answer_ref');assert.equal(diagnoseExperimentalReply(modelResponse({...ans,state_patch_proposal:{base_revision:9,ops:[]}}),p),'invalid_patch_shape_or_revision');assert.equal(diagnoseExperimentalReply(modelResponse({...ans,reasoning:'hidden'}),p),'invalid_top_level_fields');assert.equal(diagnoseExperimentalReply(modelResponse(ans),p),'valid');});
 test('failure status contains only fixed diagnosis, never raw model output',async()=>{const q=fixture([modelResponse('fictional unparseable reply')]);const r=await q.run(input);assert.equal(r.status,'invalid_response');assert.equal(r.failure_code,'invalid_json');assert.ok(!JSON.stringify(r).includes('fictional unparseable reply'));assert.equal(q.counts().sends,1);});
+
+test('only retained verified history aliases can be cited; no earlier turn patch or invented references',()=>{
+ const p=make({});assert.deepEqual(p.refs.filter(x=>x.startsWith('H')),['H1U','H1A']);
+ const payload=JSON.parse(p.body);assert.match(payload.messages[0].content,/"recent_history_ref_index":\[{"pair_position":1,"user_ref":"H1U","assistant_ref":"H1A"}\]/);
+ assert.ok(parseExperimentalReply(modelResponse({...ans,answer_source_refs:['H1U']}),p));
+ assert.equal(parseExperimentalReply(modelResponse({...ans,answer_source_refs:['H99U']}),p),null);
+ const bad={...ans,state_patch_proposal:{base_revision:3,ops:[{op_id:'op1',op:'add_user_report',evidence_ref:'H1U',scope:'current_conversation',value:{quote:'前一轮',text:'前一轮'}}]}};
+ assert.equal(parseExperimentalReply(modelResponse(bad),p),null);
+ const full=Array.from({length:6},()=>[{role:'user',content:'字'.repeat(1200)},{role:'assistant',content:'答'.repeat(900)}]).flat();
+ const trimmed=make({history:full});assert.ok(trimmed.dropped_pairs>0);assert.ok(!trimmed.refs.includes('H1U'));assert.equal(parseExperimentalReply(modelResponse({...ans,answer_source_refs:['H1U']}),trimmed),null);
+});
