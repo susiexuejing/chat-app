@@ -21,7 +21,7 @@ const openingNotices: Partial<Record<ChatOpenResult,string>>={
 };
 export type AccountFreeformSend=((input:{text:string;requestId:string;consent:boolean;retryOfRequestId?:string},signal:AbortSignal)=>
   Promise<{status:string;requestId?:string;reply?:string;pathStatus?:string;historyStatus?:'not-saved';hint?:{anchor:string}|null;pathPreview?:PathPreview}>)
-  & {history?:ChatHistoryClient; cognitionRetryEnabled?:boolean;
+  & {history?:ChatHistoryClient; cognitionRetryEnabled?:boolean; derivedReceiptRecoveryEnabled?:boolean;
     startConversation?:(signal:AbortSignal)=>Promise<boolean>;
     startConversationStatus?:(signal:AbortSignal)=>Promise<ChatOpenResult>;
     acknowledgeShown?:(requestId:string,signal:AbortSignal)=>Promise<boolean>;
@@ -189,6 +189,16 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
     },()=>{if(!controller.signal.aborted)setConfirmation({id:last,attempt:displayAttempt,ok:false});});
     return ()=>controller.abort();
   },[last,send,displayAttempt]);
+  // Independent recovery receipt, only after the actual restored reply is
+  // rendered and the active server negotiated this explicit feature. Read-only
+  // history and prefetch do not acknowledge or restart derived work.
+  const recoveredLast=opening==='ready'&&newest?.restored===true&&send.derivedReceiptRecoveryEnabled===true?newest.requestId:undefined;
+  useEffect(()=>{
+    if(!recoveredLast||!send.acknowledgeShown)return;
+    const controller=new AbortController();
+    void send.acknowledgeShown(recoveredLast,controller.signal).catch(()=>undefined);
+    return ()=>controller.abort();
+  },[recoveredLast,send]);
   // Bind the card to its own received turn, never to an external guessed ID.
   const offer=send.acknowledgePreview&&send.confirmPreview&&capture===true&&!syncing?newest?.pathPreview:null;
   const previewId=offer?.previewId??null;

@@ -18,3 +18,5 @@ test('retry of same literal control is idempotent; quoted, hypothetical or ambig
  assert.deepEqual(run('刚才说错了，不是同事一句话没说，是主管没有回应。这个话题先别聊了。',c),[]);
  for(const s of ['他跟我说不要分析我。','如果有人说不要分析我怎么办？','我在书上读到“不要分析我”。','可能是主管没有回应，不确定。','我不想分析这个产品的数据。'])assert.deepEqual(run(s),[]);
 });
+
+test('今天的直接边界同样受尊重，不是长期画像',()=>{const x=run('我不是来找解决办法的。我今天不想听建议，也不要分析我。');assert.deepEqual(x.map(o=>o.kind),['avoid_suggestion','avoid_analysis']);assert.ok(x.every(o=>o.scope==='current_conversation'));});

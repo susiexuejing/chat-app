@@ -32,12 +32,12 @@ export function makeRuntimeCognitionFactory({selectContext,validatePatch,validat
   const aliases=new Map();const key=(s,r)=>JSON.stringify([s.owner,s.thread,s.session,r]);
   const bound=()=>{while(aliases.size>128)aliases.delete(aliases.keys().next().value);};
   const turnBase=createCognitionConversationTurn({enabled:true,environment:'DEV',store,resolveExperiment:enrollment.resolveExperiment,
-    assembleContext:async({proof,conversation,logicalTurn,revision,text,variant,signal})=>{
+    assembleContext:async({proof,conversation,logicalTurn,revision,controlKinds,text,variant,signal})=>{
      const scope=await scoped(proof,conversation);if(!scope||signal?.aborted)return null;
      const state=await store.read(proof,conversation);if(state.status!=='ready'||state.revision!==revision)return null;
      const recent=await context.readOwnedTurnContext(proof);if(!recent||recent.owner!==scope.owner||recent.thread!==scope.thread)return null;
      const history=buildVisibleProviderHistory(recent.rows,{owner:scope.owner,thread:scope.thread});
-     const selected=variant==='A'?{context:null,initialEvidence:[],allowedRetrieval:[]}:await selectContext({proof,conversation,logicalTurn,revision,text,state,signal});
+     const selected=variant==='A'?{context:null,initialEvidence:[],allowedRetrieval:[]}:await selectContext({proof,conversation,logicalTurn,revision,controlKinds,text,state,signal});
      if(!selected||signal?.aborted)return null;
      return {...selected,history};
     },
@@ -51,11 +51,18 @@ export function makeRuntimeCognitionFactory({selectContext,validatePatch,validat
       if(!prior&&book.latestCompleted(scope)!==logicalRequestId)book.stage(scope,{requestId:logicalRequestId,userText,reply,captureConfirmed:false,verdict:'complete-visible'});
       aliases.set(key(scope,requestId),logicalRequestId);bound();
     },now});
-  return Object.freeze({ready:true,resolveExperiment:enrollment.resolveExperiment,turn:turnBase,
+  return Object.freeze({ready:true,derivedReceiptRecoveryReady:derivedReceiptEnabled===true,resolveExperiment:enrollment.resolveExperiment,turn:turnBase,
    async acknowledgeShown(proof,requestId,signal){
     if(signal?.aborted)return null;
     const scope=await resolveRegistry(proof);if(!scope)return null;
-    const logical=aliases.get(key(scope,requestId));if(!logical)return null;
+    let logical=aliases.get(key(scope,requestId));
+    if(!logical&&derivedReceiptEnabled===true&&book.previous(scope)?.requestId===requestId){
+     // Restored persisted latest turn; this path is invoked only by explicit
+     // shown operation and rechecks the current experiment and DB commit.
+     const row=await store.readTurn(proof,scope.thread,requestId);
+     if(row.status==='ready'&&row.turn_status==='committed')logical=requestId;
+    }
+    if(!logical)return null;
     const shown=book.acknowledge(scope,logical);
     // Record only after browser acknowledgement, not on the reply hot path.
     // Separate derived failure never changes the original chat acknowledgement.

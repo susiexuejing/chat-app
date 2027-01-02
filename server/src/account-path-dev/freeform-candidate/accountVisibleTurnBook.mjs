@@ -54,7 +54,11 @@ export function createAccountVisibleTurnBook({now=Date.now}={}) {
        new Set(prior.map(row=>row?.requestId)).size!==prior.length||
        prior.some(row=>!key(row?.requestId)||!clean(row.userText,1200)||!clean(row.reply,900)))return false;
      const e=use(scope,true);
-     if(!e||e.value.rows.some(row=>row.visibility==='pending'))return false;
+     if(!e)return false;
+     // A reply may have committed to history before its shown request was lost.
+     // Permit recovery only when every pending row is exactly in the persisted
+     // owner-scoped snapshot; never overwrite an actually uncommitted reply.
+     if(e.value.rows.some(row=>row.visibility==='pending'&&!prior.some(p=>p.requestId===row.requestId&&p.userText===row.userText&&p.reply===row.reply)))return false;
      e.value.rows=prior.map(row=>({owner:scope.owner,thread:scope.thread,requestId:row.requestId,
        userText:row.userText,reply:row.reply,sentAt:e.t,visibility:'shown',verdict:'complete-visible',captureConfirmed:false}));
      e.value.t=e.t;

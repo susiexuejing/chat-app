@@ -20,7 +20,7 @@ assert.deepEqual(acl,{table_insert:false,column_insert:true,history_update:false
 console.log('PASS legacy history column-only write, no table-level INSERT or history UPDATE');
 const transaction=f=>db.transaction(f),history=createChatHistoryPg({db,transaction});let ordinary=0,experiment=0,receipts=0,invalidPatch=false,sendWindowOpen=true,controlFixture=false;const derivedWakes=[],controlPayloads=[];
 const sender=async()=>{ordinary++;return{choices:[{finish_reason:'stop',message:{role:'assistant',content:'旧链路fixture'}}]}};
-Object.defineProperty(sender,'sendCognitionPlan',{value:async plan=>{assert.equal(sendWindowOpen,true);experiment++;assert.equal(plan.scope.owner,A);assert.equal(JSON.parse(plan.body).model,'qwen3.6-plus');if(controlFixture){controlPayloads.push(JSON.parse(plan.body));return {model:'qwen3.6-plus',id:'fixture-control-receipt',choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify({kind:'answer',answer_text:'确认新事实，尊重停止。',answer_source_refs:[],state_patch_proposal:null})}}]};}return {model:'qwen3.6-plus',id:'fixture-provider-id',choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify({kind:'answer',answer_text:'新链路fixture',answer_source_refs:[],state_patch_proposal:{base_revision:plan.state_revision,ops:[{op_id:'op1',op:'add_user_report',evidence_ref:'U1',scope:'current_conversation',value:{quote:invalidPatch?'我不是老师':'虚构A用户',text:invalidPatch?'老师':'虚构A用户'}}]}})}}]}}});
+Object.defineProperty(sender,'sendCognitionPlan',{value:async plan=>{assert.equal(sendWindowOpen,true);experiment++;assert.equal(plan.scope.owner,A);assert.equal(JSON.parse(plan.body).model,'qwen3.6-plus');if(controlFixture){const request=JSON.parse(plan.body);controlPayloads.push(request);const correction=request.messages.at(-1).content.includes('主管没有回应');return {model:'qwen3.6-plus',id:'fixture-control-receipt',choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify({kind:'answer',answer_text:correction?'明白，是主管没有回应。这个话题先放下。':'明白，我在听。',answer_source_refs:correction?['U1']:[],state_patch_proposal:correction?{base_revision:plan.state_revision,ops:[{op_id:'bad',op:'invented_op',evidence_ref:'U1'}]}:null})}}]};}return {model:'qwen3.6-plus',id:'fixture-provider-id',choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify({kind:'answer',answer_text:'新链路fixture',answer_source_refs:[],state_patch_proposal:{base_revision:plan.state_revision,ops:[{op_id:'op1',op:'add_user_report',evidence_ref:'U1',scope:'current_conversation',value:{quote:invalidPatch?'我不是老师':'虚构A用户',text:invalidPatch?'老师':'虚构A用户'}}]}})}}]}}});
 const factory=makeDevPilotCognitionFactory({enabled:true,derivedReceiptEnabled:true,onDerivedReceipt:async(_proof,wake)=>derivedWakes.push(wake),auditSyntheticReceipt:({receipts:r})=>{receipts+=r.length}});
 const baseStore={listPaths:async()=>({status:'signed-in',records:[]}),editNote:async()=>({status:'not-current'}),unlinkObservation:async()=>({status:'not-current'})};
 const candidate=composeGenericAccountConversation({enabled:true,environment:'DEV',db,transaction,history,verifyStorage:async()=>true,enableCognition:true,cognitionFactory:factory,sendWithSharedBudget:sender});
@@ -82,15 +82,42 @@ console.log('PASS pilot literal validation and actual existing composition, real
 controlFixture=true;invalidPatch=false;
 const c=await account(pa,'start',{previous:a.conversation});assert.equal(c.cognitionContract,'cognition-v02');
 const c1=randomUUID(),c2=randomUUID();
-assert.equal((await account(pa,'send',{conversation:c.conversation,requestId:c1,text:'我知道这些道理，但现在不想听建议，也不要分析我。就是有点累。',consent:false})).status,'complete');
+assert.equal((await account(pa,'send',{conversation:c.conversation,requestId:c1,text:'我不是来找解决办法的。我今天不想听建议，也不要分析我。',consent:false})).status,'complete');
 assert.equal((await account(pa,'send',{conversation:c.conversation,requestId:c2,text:'刚才说错了，不是同事一句话没说，是主管没有回应。这个话题先别聊了。',consent:false})).status,'complete');
 const controlState=(await db.query('SELECT context FROM '+S+'.chat_context_state WHERE conversation_id=$1',[c.conversation])).rows[0].context;
 assert.deepEqual(controlState.facts.map(f=>f.text),['主管没有回应']);
 assert.deepEqual(controlState.constraints.map(f=>f.kind).sort(),['avoid_analysis','avoid_suggestion','correction','stop_topic']);
-assert.equal(controlPayloads.length,2);assert.match(controlPayloads[1].messages[0].content,/主管没有回应/);assert.match(controlPayloads[1].messages[0].content,/停止旧话题/);
+assert.equal(controlPayloads.length,2);assert.match(controlPayloads[1].messages[0].content,/主管没有回应/);assert.match(controlPayloads[1].messages[0].content,/停止旧话题/);assert.match(controlPayloads[1].messages[0].content,/state_patch_proposal必须为null/);
 const cDup=await account(pa,'send',{conversation:c.conversation,requestId:c2,text:'刚才说错了，不是同事一句话没说，是主管没有回应。这个话题先别聊了。',consent:false});
 assert.equal(cDup.status,'complete');assert.equal(controlPayloads.length,2);
-console.log('PASS current explicit controls are stored before model send even when response patch=null; corrected literal and stop context supplied, no duplicate paid dispatch');
+const newTopic=await account(pa,'send',{conversation:c.conversation,requestId:randomUUID(),text:'我刚给窗边的植物浇了水。',consent:false});assert.equal(newTopic.status,'complete');assert.doesNotMatch(controlPayloads[2].messages[0].content,/state_patch_proposal必须为null/);
+console.log('PASS current controls stored before model send; malformed duplicate patch discarded, verified answer committed, new unrelated topic uses normal envelope, no duplicate dispatch');
+const lost=await account(pa,'start',{previous:c.conversation}),lostRequest=randomUUID();
+assert.equal((await account(pa,'send',{conversation:lost.conversation,requestId:lostRequest,text:'虚构断网恢复测试',consent:false})).status,'complete');
+const lostCount=experiment,oldWakes=derivedWakes.length;
+const countReceipts=async()=>Number((await db.query('SELECT count(*)::int n FROM '+S+'.cognition_shown_receipt WHERE conversation_id=$1',[lost.conversation])).rows[0].n);
+assert.equal(await countReceipts(),0); // provider returned but no browser shown
+const readOnlyPrefetch=await account(pa,'read',{conversation:lost.conversation,after:null});assert.equal(readOnlyPrefetch.status,'transcript');assert.equal(await countReceipts(),0);
+assert.equal((await account(pa,'resume',{conversation:lost.conversation,through:lostRequest})).status,'ready');assert.equal(await countReceipts(),0);
+const afterRestart=composeGenericAccountConversation({enabled:true,environment:'DEV',db,transaction,history,verifyStorage:async()=>true,enableCognition:true,cognitionFactory:factory,sendWithSharedBudget:sender});
+assert.equal((await afterRestart.bindGenericStanding({baseStore,dispatchStanding:old,bindStore:async()=>old,resolveExistingSession:async()=>pa})).ready,true);
+const restored=await afterRestart.accountConversation(pa,'resume',{conversation:lost.conversation,through:lostRequest});
+assert.equal(restored.status,'ready');assert.equal(restored.derivedReceiptContract,'shown-recovery-v1');assert.equal(await countReceipts(),0);
+assert.equal((await afterRestart.accountConversation(pa,'shown',{conversation:lost.conversation,requestId:lostRequest})).status,'shown');
+assert.equal(await countReceipts(),1);assert.equal(derivedWakes.length,oldWakes+1);
+assert.equal((await afterRestart.accountConversation(pa,'shown',{conversation:lost.conversation,requestId:lostRequest})).status,'shown');
+assert.equal(await countReceipts(),1);assert.equal(derivedWakes.length,oldWakes+1);assert.equal(experiment,lostCount);
+console.log('PASS lost shown request: exact committed reply recoverable across fresh server composition; prefetch/resume no admission, one re-ack and wake, lost ACK replay idempotent, no provider resend');
+const revoke=await account(pa,'start',{previous:lost.conversation}),revokeRequest=randomUUID();
+assert.equal((await account(pa,'send',{conversation:revoke.conversation,requestId:revokeRequest,text:'虚构授权撤回前回复',consent:false})).status,'complete');
+const countBefore=experiment,wakeBefore=derivedWakes.length;
+await db.exec('RESET ROLE');await db.query('UPDATE '+S+'.cognition_enrollment SET enabled=false,current_context_enabled=false,epoch=epoch+1 WHERE account_id=$1',[A]);await db.exec('SET ROLE ef_quiz_account_qa_runtime');
+await account(pa,'shown',{conversation:revoke.conversation,requestId:revokeRequest});
+assert.equal((await db.query('SELECT count(*)::int n FROM '+S+'.cognition_shown_receipt WHERE conversation_id=$1',[revoke.conversation])).rows[0].n,0);
+assert.equal(derivedWakes.length,wakeBefore);assert.equal(experiment,countBefore);
+console.log('PASS late shown after real enrollment revocation cannot admit background work or resend provider');
+
+
 sendWindowOpen=false;
 const before=[ordinary,experiment];
 let t=await account(pa,'read',{conversation:a.conversation,after:null});

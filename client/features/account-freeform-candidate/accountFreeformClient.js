@@ -20,7 +20,7 @@ const failure=new Map([[401,'login-required'],[403,'not-permitted'],[404,'not-av
 
 function createAccountFreeformClient({enabled=false,environment,origin,request,threadAware=false,previewsEnabled=false,cognitionRetryEnabled=false}={}) {
  const active=enabled===true&&environment==='DEV'&&origin===ORIGIN&&typeof request==='function';
- let conversation=null,generation=0,opening=false,activePreview=null,sendSequence=0,cognitionNegotiated=false;
+ let conversation=null,generation=0,opening=false,activePreview=null,sendSequence=0,cognitionNegotiated=false,recoveryNegotiated=false;
  async function startConversationStatus(signal) {
    if(!active||threadAware!==true)return 'not-available';
    if(signal?.aborted)return 'cancelled';
@@ -32,13 +32,13 @@ function createAccountFreeformClient({enabled=false,environment,origin,request,t
        body:JSON.stringify({operation:'start',previous:opened})});
      if(signal?.aborted||openingRevision!==generation||!res?.ok) {
        if(!signal?.aborted&&openingRevision===generation&&res?.status===409)conversation=null;
-       if(!conversation)cognitionNegotiated=false;
+       if(!conversation){cognitionNegotiated=false;recoveryNegotiated=false;}
        return signal?.aborted||openingRevision!==generation?'cancelled':failure.get(res?.status)??'try-again';
      }
      const data=await res.json();
      if(signal?.aborted||openingRevision!==generation)return 'cancelled';
      if(data?.status!=='ready'||typeof data.conversation!=='string'||!UUID.test(data.conversation))return 'try-again';
-     conversation=data.conversation;cognitionNegotiated=cognitionRetryEnabled===true&&data.cognitionContract==='cognition-v02';return 'ready';
+     conversation=data.conversation;recoveryNegotiated=false;cognitionNegotiated=cognitionRetryEnabled===true&&data.cognitionContract==='cognition-v02';return 'ready';
    }catch{return signal?.aborted||openingRevision!==generation?'cancelled':'try-again';}finally{if(openingRevision===generation)opening=false;}
  }
  const startConversation=async signal=>await startConversationStatus(signal)==='ready';
@@ -165,7 +165,7 @@ function createAccountFreeformClient({enabled=false,environment,origin,request,t
      const data=await res.json();
      if(signal?.aborted||openingRevision!==generation)return {status:'cancelled'};
      if(data?.status!=='ready'||data.conversation!==conversationId)return {status:'try-again'};
-     conversation=conversationId;cognitionNegotiated=cognitionRetryEnabled===true&&data.cognitionContract==='cognition-v02';
+     conversation=conversationId;cognitionNegotiated=cognitionRetryEnabled===true&&data.cognitionContract==='cognition-v02';recoveryNegotiated=cognitionNegotiated&&data.derivedReceiptContract==='shown-recovery-v1';
      return {status:'ready'};
    }catch{return {status:signal?.aborted?'cancelled':'try-again'};}finally{
      if(openingRevision===generation)opening=false;
@@ -181,7 +181,7 @@ function createAccountFreeformClient({enabled=false,environment,origin,request,t
    rename:(conversation,title,signal)=>UUID.test(conversation??'')&&clean(title,80)?
       historyOperation('rename',{conversation,title:title.trim()},signal):Promise.resolve({status:'invalid-request'}),
  };
- if(cognitionRetryEnabled===true&&threadAware===true)Object.defineProperty(send,'cognitionRetryEnabled',{get:()=>cognitionNegotiated,enumerable:false});
+ if(cognitionRetryEnabled===true&&threadAware===true){Object.defineProperty(send,'cognitionRetryEnabled',{get:()=>cognitionNegotiated,enumerable:false});Object.defineProperty(send,'derivedReceiptRecoveryEnabled',{get:()=>recoveryNegotiated,enumerable:false});}
  return Object.assign(send,{...(threadAware===true?{startConversation,startConversationStatus,history}:{}),acknowledgeShown,
    ...(previewsEnabled===true&&threadAware===true?{acknowledgePreview:async(id,signal)=>await previewOperation('preview-shown',id,signal)==='preview-shown',
      confirmPreview:(id,signal)=>previewOperation('accept-preview',id,signal),skipPreview}:{}),

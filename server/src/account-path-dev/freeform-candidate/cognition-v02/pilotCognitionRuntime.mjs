@@ -6,11 +6,11 @@ import {makeRuntimeCognitionFactory} from './cognitionRuntimeFactory.mjs';
 import {directUserControls} from './explicitUserControls.mjs';
 const nonempty=(x,n)=>typeof x==='string'&&x.trim()&&[...x].length<=n;
 const factsFor=state=>(state.facts??[]).filter(f=>f.status==='active'&&['user_report','verified'].includes(f.origin)).slice(-4);
-const constraintText={stop_topic:'用户明确停止旧话题',avoid_analysis:'用户明确要求不分析',avoid_suggestion:'用户明确要求不建议',correction:'用户明确更正了旧事实；如当前回合同时有停止要求，简短确认新事实并停止旧话题，不展开解释',other:'用户明确提出限制'};
-function select({revision,state}){
+const constraintText={stop_topic:'用户明确停止旧话题；不要主动重开。用户另起话题时正常回应新意图',avoid_analysis:'用户明确要求不分析',avoid_suggestion:'用户明确要求不建议',correction:'用户明确更正了旧事实；如当前回合同时有停止要求，简短确认新事实并停止旧话题，不展开解释',other:'用户明确提出限制'};
+function select({revision,state,controlKinds=[]}){
  const ctx=state.context, facts=factsFor(ctx);
  return {context:{revision,current_user_ref:'U1',topic:ctx.topic_summary??null,goal:ctx.goal??null,
-  relevant_facts:facts.map((f,i)=>({ref_id:'F'+i,text:f.text,origin:f.origin})),
+  current_control_kinds:controlKinds,relevant_facts:facts.map((f,i)=>({ref_id:'F'+i,text:f.text,origin:f.origin})),
   constraints:(ctx.constraints??[]).filter(x=>x.active===true).slice(-4).map((x,i)=>({ref_id:'C'+i,kind:x.kind,text:constraintText[x.kind]??constraintText.other}))},
   initialEvidence:[],allowedRetrieval:[]};
 }

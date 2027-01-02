@@ -1,3 +1,4 @@
+import { CognitionPatternPanel } from '@/features/cognition-pattern/CognitionPatternPanel';
 import { ProductBrandMark, PRODUCT_BRAND } from '@/features/product-entry/ProductBrandMark';
 import { readProductSession, signOutProductSession, type ProductSession } from '@/features/product-entry/productSession';
 import { AccountFreeformPanel } from '@/features/account-freeform-candidate/AccountFreeformPanel';
@@ -123,12 +124,14 @@ export default function SyntheticDemoScreen({ visualOnly = false, productChat = 
 // In this explicit QA mode account rows never enter the browser demo repository.
 type DisplayAccountPathRow = AccountPathRow | AccountPendingPathRow;
 const EmbeddedModeUiPreview = React.lazy(() => import('@/features/mode-ui-preview/ModeUiPreview'));
+function isExplicitModeExample(){
+  if(typeof window==='undefined'||process.env.EXPO_PUBLIC_APP_ENV!=='DEV'||window.location.pathname!=='/')return false;
+  const qa=new URLSearchParams(window.location.search).getAll('qa');return qa.length===1&&qa[0]==='ef404';
+}
 
 function AccountPathPanel({back, freeform, backLabel='返回我的', product=false, allowModeExample=false}: {back: () => void; freeform: boolean; backLabel?: string; product?: boolean; allowModeExample?: boolean}) {
   const [showModeExample]=useState(() => {
-    if (!product || !allowModeExample || typeof window==='undefined' || process.env.EXPO_PUBLIC_APP_ENV!=='DEV' || window.location.pathname!=='/') return false;
-    const qa=new URLSearchParams(window.location.search).getAll('qa');
-    return qa.length===1 && qa[0]==='ef404';
+    return product && allowModeExample && isExplicitModeExample();
   });
   const [rows,setRows]=useState<readonly DisplayAccountPathRow[]>([]);
   const [partial,setPartial]=useState(false);
@@ -244,7 +247,7 @@ function AccountPathPanel({back, freeform, backLabel='返回我的', product=fal
     {(status==='not-available'||status==='not-permitted')&&<Text>{product?'暂时无法读取模式。':'当前未开启账号路径演练，或此账号不在测试范围内。'}</Text>}
     {status==='try-again'&&<Text>暂时无法读取。没有用演示数据替代，你可以重试。</Text>}
     {status==='signed-in'&&<Card>
-      {linkedRows.length===0&&pendingRows.length===0&&<Text testID="account-qa-empty">{product?'你现在还没有产生任何模式哦，尝试去聊天，看看你的模式吧。':'还没有路径记录。'}</Text>}
+      {linkedRows.length===0&&pendingRows.length===0&&<Text testID="account-qa-empty">{product?'暂时还没有可显示的模式。':'还没有路径记录。'}</Text>}
       {linkedRows.length>0&&<Button testID="account-qa-mode-open" title={linkedTitle} secondary onPress={()=>setModeDetail("pattern")} />}
       {pendingRows.length>0&&<Button testID="account-qa-pending-open" title={freeform&&!partial?`待观察（${pendingRows.length} 条）`:'待观察'} secondary onPress={()=>setModeDetail("pending")} />}
       {partial&&<Text className="text-sm text-stone-600">这里先显示最近的记录，其他记录仍保留。</Text>}
@@ -1048,7 +1051,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, pro
         }} /></Card>
     </>;
     if (page === 'patterns' && productChat) return productSession === 'signed-in'
-      ? <AccountPathPanel back={() => navigate('me')} freeform={accountFreeformEnabled} product allowModeExample />
+      ? (accountFreeformEnabled && process.env.EXPO_PUBLIC_EF427_PATTERNS === '1' && !isExplicitModeExample() ? <CognitionPatternPanel back={() => navigate('me')} /> : <AccountPathPanel back={() => navigate('me')} freeform={accountFreeformEnabled} product allowModeExample />)
       : <>
           <DemoTop id="account-qa-patterns-back" title="我的模式" backLabel="返回我的" back={() => navigate('me')} />
           {productSession === 'signed-out' && <Text>先去登录／注册，然后才能看到你的模式。</Text>}
