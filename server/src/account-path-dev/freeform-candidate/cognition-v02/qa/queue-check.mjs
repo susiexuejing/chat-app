@@ -35,8 +35,18 @@ assert.equal(await sourceScope(db,{...auth,experiment_id:'different-experiment'}
 assert.equal(await sourceScope(db,{...auth,account_id:B},'memory_extract',ref(first,id(12))),false);
 assert.equal(await sourceScope(db,auth,'memory_extract',{...other,user_message_id:id(42)}),false);
 const scopeAcl=(await db.query("SELECT has_table_privilege(current_user,'"+S+".derived_fictional_scope','SELECT,INSERT,UPDATE,DELETE') reg,has_table_privilege(current_user,'"+S+".derived_authorized_fictional_source','SELECT') view")).rows[0];assert.deepEqual(scopeAcl,{reg:false,view:true});
+// PostgreSQL 13 rejects the implicit reserved output alias `position` even
+// though the newer PGlite parser accepts it. Keep the actual SQL shape fenced.
+let checkedPositionProjections=0;
+const pg13Transaction=work=>db.transaction(tx=>work({query:(query,params)=>{
+ if(/\b(?:r|h)\.position::text/.test(query)){
+  assert.doesNotMatch(query,/\b(?:r|h)\.position::text\s+position\b/i);
+  if(/\b(?:r|h)\.position::text AS "position"/.test(query))checkedPositionProjections++;
+ }
+ return tx.query(query,params);
+}}));
 let sourceAllowed=true,epoch=1;
-const worker=createDerivedQueueAdmission({enabled:true,environment:'DEV',transaction:f=>db.transaction(f),authorize:async(_tx,p,c)=>p==='trusted-A'&&c===C?{account_id:A,conversation_id:C,permission_epoch:epoch,experiment_id:'fixture-run'}:null,authorizeSource:async(tx,a,p,s)=>sourceAllowed&&await sourceScope(tx,a,p,s),verifyStorage:async()=>true,minNewTurns:2});
+const worker=createDerivedQueueAdmission({enabled:true,environment:'DEV',transaction:pg13Transaction,authorize:async(_tx,p,c)=>p==='trusted-A'&&c===C?{account_id:A,conversation_id:C,permission_epoch:epoch,experiment_id:'fixture-run'}:null,authorizeSource:async(tx,a,p,s)=>sourceAllowed&&await sourceScope(tx,a,p,s),verifyStorage:async()=>true,minNewTurns:2});
 assert.deepEqual(await worker('trusted-A',notShown),{memory:{status:'skipped'},pattern:{status:'skipped'}});
 assert.deepEqual(await worker('trusted-A',other),{memory:{status:'skipped'},pattern:{status:'skipped'}});
 const sweep=createDerivedAdmissionSweep({enabled:true,environment:'DEV',transaction:f=>db.transaction(f),authorizeSweep:async(_tx,p)=>p==='trusted-A'?{account_id:A,permission_epoch:epoch,experiment_id:'fixture-run'}:null,verifyStorage:async()=>true,admit:worker,maxBatch:1});
@@ -86,4 +96,5 @@ await db.exec('RESET ROLE');await db.query("UPDATE "+S+".derived_fictional_scope
 await db.exec('RESET ROLE');await db.query("UPDATE "+S+".memory_grant SET status='revoked' WHERE account_id=$1",[A]);await db.query("UPDATE "+S+".pattern_analysis_state SET analysis_enabled=false WHERE account_id=$1",[A]);await db.exec('SET ROLE ef_derived_queue_qa');
 assert.deepEqual(await worker('trusted-A',second),{memory:{status:'skipped'},pattern:{status:'skipped'}});
 console.log('PASS actual isolated queue admission: exact shown committed sources, independent purposes, min threshold, replay dedup, source revocation, permission epoch, no memory/pattern mutation; exact SHA256 per purpose, wrong hash/ID/epoch, expiry, revoke and not-shown blocked; durable single claim, no retry when running, dispatch role cannot read raw or write derived; model reader receives verified synthetic quotes only and revoked span invalidates issued receipt.');
+assert.ok(checkedPositionProjections>=2);
 await db.close();
