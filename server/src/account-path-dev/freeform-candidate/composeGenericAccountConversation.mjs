@@ -76,7 +76,7 @@ export function composeGenericAccountConversation({
    compare:async()=>null,store:{recordObservation:async()=>({status:'path-disabled'})},
  }));
  const cognition=enrollment&&typeof sender.sendCognitionPlan==='function'?cognitionFactory({
-   db,transaction,history,enrollment,resolveRegistry,context,book,sendPlan:sender.sendCognitionPlan,now
+   db,transaction,history,enrollment,resolveRegistry,context,book,sendPlan:sender.sendCognitionPlan,getDraftTitle:(scope,thread)=>registry.draftTitle(scope,thread),now
  }):undefined;
  const cognitionReady=cognition?.ready===true&&typeof cognition.turn==='function'&&typeof cognition.resolveExperiment==='function';
  const contract=async(verified,conversation)=>cognitionReady&&(await cognition.resolveExperiment(flatten(verified,conversation),conversation))?'cognition-v02':null;
