@@ -12,7 +12,7 @@ export function createDerivedAdmissionPlanner({enabled=false,environment,transac
  if(enabled!==true||environment!=='DEV')return Object.freeze({resolveCommittedScope:async()=>null,readAuthorizedPlan:async()=>null});
  if(![transaction,authorize,authorizeSource].every(f=>typeof f==='function'))throw TypeError('trusted scope and source checks required');
  const from=verifiedSourceView===true?'FROM '+S+'.derived_verified_shown_source r WHERE true':receiptJoin;
- const projection=verifiedSourceView===true?'r.account_id,r.conversation_id,r.turn_id,r.user_message_id,r.position::text position':'r.account_id,r.conversation_id,r.turn_id,t.user_message_id,h.position::text position';
+ const projection=verifiedSourceView===true?'r.account_id,r.conversation_id,r.turn_id,r.user_message_id,r.position::text AS "position"':'r.account_id,r.conversation_id,r.turn_id,t.user_message_id,h.position::text AS "position"';
  const position=verifiedSourceView===true?'r.position':'h.position';
  async function resolve(tx,proof,trigger){
   if(!uuid(trigger?.conversation_id)||!uuid(trigger?.turn_id))return null;
@@ -46,7 +46,7 @@ export function createDerivedAdmissionPlanner({enabled=false,environment,transac
     const state=(await tx.query(`SELECT revision::text,permission_epoch::text,watermark::text FROM ${S}.pattern_analysis_state WHERE account_id=$1 AND analysis_enabled=true`,[a])).rows[0];
     if(!state||![state.revision,state.permission_epoch,state.watermark].every(x=>safe(Number(x))))return null;
     const fromWatermark=Number(state.watermark);if(Number(row.position)<=fromWatermark)return null;
-    const found=approvedSourceView===true?(await tx.query(`SELECT r.account_id,r.conversation_id,r.turn_id,r.user_message_id,r.position::text position
+    const found=approvedSourceView===true?(await tx.query(`SELECT r.account_id,r.conversation_id,r.turn_id,r.user_message_id,r.position::text AS "position"
        FROM ${S}.derived_authorized_fictional_source q JOIN ${S}.derived_verified_shown_source r USING(account_id,conversation_id,turn_id,user_message_id,permission_epoch)
        WHERE q.account_id=$1 AND r.position>$2 AND r.position<=$3 AND q.purpose='mode_path_analysis' AND q.permission_epoch=$4 AND q.experiment_id=$5 ORDER BY r.position LIMIT 51`,[a,fromWatermark,Number(row.position),auth.permission_epoch,auth.experiment_id])).rows:
      (await tx.query(`SELECT ${projection}
