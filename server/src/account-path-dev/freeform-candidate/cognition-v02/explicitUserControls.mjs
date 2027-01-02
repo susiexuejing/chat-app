@@ -16,8 +16,8 @@ export function directUserControls({auth,turn,context,newId=randomUUID}={}){
  // Explicit first-person/current-instruction phrases at clause boundaries,
  // not mention of a word in an indirect report.
  const patterns=[
-  ['avoid_suggestion',/(?:^|[，。；！？,;])\s*(?:(?:但|不过|也)?(?:我)?(?:现在|这会儿)?(?:不想听建议|不要给我建议|别给我建议|不用给我建议))(?=$|[，。；！？,;])/u],
-  ['avoid_analysis',/(?:^|[，。；！？,;])\s*(?:(?:但|不过|也)?(?:我)?(?:现在|这会儿)?(?:不要分析我|别分析我|不想被分析|不用分析我))(?=$|[，。；！？,;])/u],
+  ['avoid_suggestion',/(?:^|[，。；！？,;])\s*(?:(?:但|不过|也)?(?:我)?(?:现在|这会儿|今天|今晚|这阵子)?(?:不想听建议|不要给我建议|别给我建议|不用给我建议))(?=$|[，。；！？,;])/u],
+  ['avoid_analysis',/(?:^|[，。；！？,;])\s*(?:(?:但|不过|也)?(?:我)?(?:现在|这会儿|今天|今晚|这阵子)?(?:不要分析我|别分析我|不想被分析|不用分析我))(?=$|[，。；！？,;])/u],
   ['stop_topic',/(?:^|[，。；！？,;])\s*(?:这个话题(?:先)?(?:别聊了|不聊了|停止讨论)|先别聊这个了|我不想继续聊这个)(?=$|[，。；！？,;])/u]
  ];
  // Direct correction of one stated fact. Never infer why it happened.
