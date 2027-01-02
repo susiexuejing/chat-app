@@ -4,7 +4,7 @@
 // A fresh request still passes every server admission gate; no automatic retry.
 const canRetryAccountSend=status=>['failed','timed-out','not-permitted','not-available'].includes(status);
 // UI state for the authenticated branch. One attempt per user click.
-function createAccountComposer({send,newId,update,timeoutMs=25000}) {
+function createAccountComposer({send,newId,update,timeoutMs=25000,cognitionRetryEnabled=false}) {
   if (![send,newId,update].every(x=>typeof x==='function')) throw new TypeError('missing UI dependencies');
   const initial=()=>({draft:'',messages:[],outgoing:null,status:'idle'});
   let state=initial(),pending=null,parking=null;
@@ -37,7 +37,7 @@ function createAccountComposer({send,newId,update,timeoutMs=25000}) {
       timer=setTimeout(()=>{timedOut=true;attempt.abort();},timeoutMs);
     });
     let result;
-    try{result=await Promise.race([send({text:outgoing.text,requestId,consent:outgoing.consent},attempt.signal),stopped]);}catch{}
+    try{result=await Promise.race([send({text:outgoing.text,requestId,consent:outgoing.consent,...((typeof cognitionRetryEnabled==='function'?cognitionRetryEnabled()===true:cognitionRetryEnabled===true)&&requestId!==outgoing.id?{retryOfRequestId:outgoing.id}:{})},attempt.signal),stopped]);}catch{}
     finally{clearTimeout(timer);attempt.signal.removeEventListener('abort',onAbort);}
     if(pending!==attempt)return;
     pending=null;

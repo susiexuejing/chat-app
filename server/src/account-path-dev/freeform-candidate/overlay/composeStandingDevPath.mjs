@@ -10,7 +10,7 @@ import {verifyFreeformSchema} from '../freeformSchemaReady.mjs';
 import {createDevPathTransport} from './pathTransport.mjs';
 
 export async function composeStandingDevPath({
-  enabled=false, environment, db, dispatchQuiz, resolveExistingSession, sendSyntheticTurn, accountTurn, acknowledgeShown, accountConversation, freeformEnabled=false, genericRequested=false, bindGenericStanding
+  enabled=false, environment, db, dispatchQuiz, resolveExistingSession, sendSyntheticTurn, accountTurn, acknowledgeShown, accountConversation, freeformEnabled=false, genericRequested=false, bindGenericStanding,enableCognitionRetry=false
 }={}) {
   const closed=()=>composeQuizAndPath({dispatchQuiz});
   if (enabled!==true||environment!=='DEV') return closed();
@@ -25,7 +25,7 @@ export async function composeStandingDevPath({
     const baseStore=createDevPathStore(db);
     const capturePreference=createAccountCapturePreference({enabled:true,environment,db});
     const bindStore=store=>createDevPathTransport({enabled:true,resolveExistingSession,authorizeFixtureAccount,
-       store,enableAccountTurn:true,accountConversation,capturePreference});
+       store,enableAccountTurn:true,accountConversation,capturePreference,enableCognitionRetry});
     try{
       const prepared=await bindGenericStanding({baseStore,bindStore,
         dispatchStanding:bindStore(baseStore),resolveExistingSession,authorizeFixtureAccount});
@@ -43,7 +43,7 @@ export async function composeStandingDevPath({
   const store=enableAccountTurn?{...baseStore,listPaths:createListCorrectedPathsPg(db)}:baseStore;
   const capturePreference=createAccountCapturePreference({enabled:enableAccountTurn,environment,db});
   const dispatchPath=createDevPathTransport({enabled:true,resolveExistingSession,authorizeFixtureAccount,
-    store,enableAccountTurn,accountTurn,acknowledgeShown,capturePreference,
+    store,enableAccountTurn,accountTurn,acknowledgeShown,capturePreference,enableCognitionRetry,
     ...(scoped?{accountConversation}:{}),
     ...(enableSyntheticTurn?{syntheticTurn:{enabled:true,environment,
       isSyntheticAccount:authorizeFixtureAccount,send:sendSyntheticTurn}}:{}),

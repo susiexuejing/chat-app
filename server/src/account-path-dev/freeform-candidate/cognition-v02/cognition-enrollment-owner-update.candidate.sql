@@ -1,0 +1,10 @@
+-- Template ONLY for an independently authorized enrollment writer.
+-- Never run from account runtime, and never auto-enroll a user.
+-- Parameters: verified owner-selected account, expected epoch, new flags and expiry;
+-- acquire matching exclusive transaction lock before write. Revoke changes epoch.
+-- BEGIN;
+-- SELECT pg_advisory_xact_lock(hashtextextended($1,424));
+-- UPDATE ef_quiz_account_dev.cognition_enrollment
+-- SET enabled=$2,current_context_enabled=$3,epoch=epoch+1,expires_at=$4
+-- WHERE account_id=$1::uuid AND epoch=$5;
+-- COMMIT;

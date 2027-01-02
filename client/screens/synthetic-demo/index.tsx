@@ -405,6 +405,7 @@ function DemoWorkspace({ temporary, temporaryStorage, onChangeSpace, visual, pro
   const accountFreeformClient = useMemo(() => createBrowserAccountFreeform({
     enabled: accountFreeformEnabled, environment: process.env.EXPO_PUBLIC_APP_ENV, threadAware:true,
     previewsEnabled: accountFreeformEnabled,
+    cognitionRetryEnabled: accountFreeformEnabled && process.env.EXPO_PUBLIC_EF421_COGNITION === '1',
     browser: typeof window === 'undefined' ? undefined : window,
   }), [accountFreeformEnabled]);
   useEffect(() => {

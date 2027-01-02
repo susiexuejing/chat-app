@@ -10,13 +10,14 @@ import {createDevAccountTurn} from './overlay/accountTurn.mjs';
 import {createStandingGenericPathService} from './standing-generic-path-service.mjs';
 import {pendingPathsPg} from './pending-pg.mjs';
 import {bindAccountHistoryBoundary} from './accountHistoryBoundary.mjs';
+import {makeCognitionEnrollGate} from './cognition-v02/cognitionEnrollment.mjs';
 
 const same=(a,b)=> Boolean(a&&b&&a.owner===b.owner&&a.thread===b.thread&&a.session===b.session);
 
 // DEV composition only. The existing app must supply the sole budget-owning
 // sender; there is intentionally no fallback sender, key, listener or ledger.
 export function composeGenericAccountConversation({
- enabled=false,environment,db,transaction,verifyStorage,sendWithSharedBudget,connectBudgetHandoff,history,onUsage=()=>{},now=Date.now,
+ enabled=false,environment,db,transaction,verifyStorage,sendWithSharedBudget,connectBudgetHandoff,history,onUsage=()=>{},now=Date.now,enableCognition=false,cognitionFactory,
 }={}){
  if(enabled!==true||environment!=='DEV'||typeof db?.query!=='function'||
     ![transaction,verifyStorage,onUsage,now].every(f=>typeof f==='function')||
@@ -33,7 +34,11 @@ export function composeGenericAccountConversation({
    const account=await resolveAccount(proof,target);
    return account?registry.resolve(account,proof.conversation):null;
  };
- const sender=typeof connectBudgetHandoff==='function'?connectBudgetHandoff({resolveScope:resolveRegistry}):sendWithSharedBudget;
+ const enrollment=enableCognition===true&&history&&typeof cognitionFactory==='function'?makeCognitionEnrollGate({
+   enabled:true,environment,resolveRegistry:(account,conversation)=>registry.resolve(account,conversation),transaction
+ }):undefined;
+ const sender=typeof connectBudgetHandoff==='function'?connectBudgetHandoff({resolveScope:resolveRegistry,
+   ...(enrollment?{verifyRuntimePlan:enrollment.verifyPendingPlan}:{})}):sendWithSharedBudget;
  if(typeof sender!=='function')return undefined;
  const resolveThread=async(proof,target=db)=>{
    const first=await resolveRegistry(proof,target);
@@ -70,9 +75,20 @@ export function composeGenericAccountConversation({
    reserve:async proof=>generic?.ready&&(await resolveRegistry(proof))?'admitted':'login-required',
    compare:async()=>null,store:{recordObservation:async()=>({status:'path-disabled'})},
  }));
- const conversationTurn=createAccountConversationBoundary({enabled:true,registry,resolveAccount,
+ const cognition=enrollment&&typeof sender.sendCognitionPlan==='function'?cognitionFactory({
+   db,transaction,history,enrollment,resolveRegistry,context,book,sendPlan:sender.sendCognitionPlan,getDraftTitle:(scope,thread)=>registry.draftTitle(scope,thread),now
+ }):undefined;
+ const cognitionReady=cognition?.ready===true&&typeof cognition.turn==='function'&&typeof cognition.resolveExperiment==='function';
+ const contract=async(verified,conversation)=>cognitionReady&&(await cognition.resolveExperiment(flatten(verified,conversation),conversation))?'cognition-v02':null;
+ const conversationTurn=createAccountConversationBoundary({enabled:true,registry,resolveAccount,enableCognitionRetry:cognitionReady,resolveCognitionContract:contract,
    async turn(p,input,signal){
      const proof=flatten(p.verified,p.conversation);
+     if(cognitionReady&&await cognition.resolveExperiment(proof,p.conversation)){
+       // This branch owns new logical turns and history projection; never fall back
+       // to ordinary provider on a failed experimental request.
+       return cognition.turn(proof,p.conversation,input,signal);
+     }
+     if(input.retryOfRequestId!==undefined)return {status:'invalid-request'};
      if(!history)return turn(proof,input,signal);
      const original=await resolveRegistry(proof);
      if(!original||signal?.aborted)return {status:'cancelled'};
@@ -94,7 +110,7 @@ export function composeGenericAccountConversation({
        return {...result,historyStatus:'not-saved'};
      }finally{inFlight.delete(key);}
    },
-   acknowledge:(p,id,signal)=>context.acknowledgeShown(flatten(p.verified,p.conversation),id,signal),
+   acknowledge:async(p,id,signal)=>{const proof=flatten(p.verified,p.conversation);if(cognitionReady&&typeof cognition.acknowledgeShown==='function'){const shown=await cognition.acknowledgeShown(proof,id,signal);if(shown!==null)return shown===true;}return context.acknowledgeShown(proof,id,signal);},
  });
  const accountConversation=bindAccountHistoryBoundary({delegate:conversationTurn,history,resolveAccount,
    async renameDraft(verified,account,thread,title,signal){
@@ -119,7 +135,7 @@ export function composeGenericAccountConversation({
      if(!registry.resume(live,thread))return {status:'try-again'};
      const scope=registry.resolve(live,thread);
      if(!scope||!book.restore(scope,prior.rows))return {status:'try-again'};
-     return {status:'ready',conversation:thread};
+     return {status:'ready',conversation:thread,...(await contract(verified,thread)==='cognition-v02'?{cognitionContract:'cognition-v02'}:{})};
    },
  });
  const bindGenericStanding=async({baseStore,bindStore,dispatchStanding,resolveExistingSession}={})=>{
@@ -146,5 +162,5 @@ export function composeGenericAccountConversation({
    });
    return generic;
  };
- return Object.freeze({accountConversation,bindGenericStanding});
+ return Object.freeze({accountConversation,bindGenericStanding,cognitionReady});
 }

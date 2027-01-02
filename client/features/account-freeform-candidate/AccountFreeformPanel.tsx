@@ -19,9 +19,9 @@ const openingNotices: Partial<Record<ChatOpenResult,string>>={
   'not-current':'这段对话已失效，可以重试开启。',
   'try-again':'暂时没能开启对话，可以稍后重试。',
 };
-export type AccountFreeformSend=((input:{text:string;requestId:string;consent:boolean},signal:AbortSignal)=>
+export type AccountFreeformSend=((input:{text:string;requestId:string;consent:boolean;retryOfRequestId?:string},signal:AbortSignal)=>
   Promise<{status:string;requestId?:string;reply?:string;pathStatus?:string;historyStatus?:'not-saved';hint?:{anchor:string}|null;pathPreview?:PathPreview}>)
-  & {history?:ChatHistoryClient;
+  & {history?:ChatHistoryClient; cognitionRetryEnabled?:boolean;
     startConversation?:(signal:AbortSignal)=>Promise<boolean>;
     startConversationStatus?:(signal:AbortSignal)=>Promise<ChatOpenResult>;
     acknowledgeShown?:(requestId:string,signal:AbortSignal)=>Promise<boolean>;
@@ -48,7 +48,7 @@ export function AccountFreeformPanel({send,newId,renderOwnPaths,foxLayout=false,
   const closePaths=()=>setPathsOpen(false);
   const [startRetry,setStartRetry]=useState(0);
   const [conversationGeneration,setConversationGeneration]=useState(0);
-  const composer=useMemo(()=>createAccountComposer({send,newId,update:setState}),[send,newId,conversationGeneration]);
+  const composer=useMemo(()=>createAccountComposer({send,newId,update:setState,cognitionRetryEnabled:()=>send.cognitionRetryEnabled===true}),[send,newId,conversationGeneration]);
   const parked=useRef(new Map<typeof composer,string>());
   useEffect(()=>()=>{if(!parked.current.has(composer))composer.dispose();},[composer]);
   // Parked work belongs to this authenticated account/session only.

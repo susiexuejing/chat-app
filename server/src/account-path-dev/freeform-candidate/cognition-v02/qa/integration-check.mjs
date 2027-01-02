@@ -1,0 +1,120 @@
+import {PGlite} from '@electric-sql/pglite';
+import {readFile} from 'node:fs/promises';import {createHash} from 'node:crypto';import assert from 'node:assert/strict';
+import {createChatHistoryPg} from '../../chatHistoryPg.mjs';
+import {createCognitionStorePg} from '../cognitionStorePg.mjs';
+import {createPersonalMemoryStore} from '../personalMemoryStore.mjs';
+import {createPatternPathStore} from '../patternPathStore.mjs';
+import {createSourceGate} from '../sourceGate.mjs';
+import {createSourceCleanupWorker} from '../sourceCleanupWorker.mjs';
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),sha=x=>createHash('sha256').update(x).digest('hex');
+const A=id(1),B=id(2),C=id(3),D=id(4),db=new PGlite(),S='ef_quiz_account_dev';
+const q=(sql,args=[])=>db.query(sql,args),tx=fn=>db.transaction(fn);
+await db.exec('CREATE SCHEMA ef_quiz_account_dev; CREATE TABLE ef_quiz_account_dev.account(id uuid PRIMARY KEY)');await q('INSERT INTO ef_quiz_account_dev.account VALUES($1),($2)',[A,B]);
+for(const path of ['../../chat-history.postgres.candidate.sql','../cognition-state.candidate.sql','../personal-memory.candidate.sql','../pattern-path.candidate.sql','../cognition-source.candidate.sql'])await db.exec(await readFile(new URL(path,import.meta.url),'utf8'));
+const auth=(a)=>({account_id:a});
+const authorized=async(t,p)=>[A,B].includes(p)?auth(p):null;
+const convStore=createCognitionStorePg({transaction:tx,authorize:async(t,p,c)=> (p===A&&c===C||p===B&&c===D)?{...auth(p),conversation_id:c,permission_epoch:0,allow_create:true}:null,validatePatch:async()=>[],validateResponse:async({providerResult})=>({answer_text:providerResult}),validateControl:async()=>false,
+ appendHistoryTx:(t,a,c,p)=>createChatHistoryPg({db:t,transaction:fn=>fn(t)}).append(a,c,p)});
+let revisions={};async function turn(a,c,n,user,day,{fail=false}={}){
+ let r=await convStore.accept(a,c,{turn_id:id(n),request_id:id(n+100),user_message_id:id(n+200),user_text:user,expected_revision:revisions[a]??0});assert.equal(r.status,'accepted');
+ const k={turn_id:id(n),attempt_id:id(n+300),expected_revision:r.revision};assert.equal((await convStore.begin(a,c,{...k,manual_retry:false})).status,'started');
+ r=fail?await convStore.fail(a,c,k):await convStore.commit(a,c,{...k,assistant_message_id:id(n+400)},'本地fixture回复：收到。');
+ assert.equal(r.status,fail?'failed':'committed');revisions[a]=r.revision;
+ // Controlled fictional fixture timestamps, not actual user chronology.
+ await q(`UPDATE ${S}.chat_logical_turn SET created_at=$2::timestamptz WHERE account_id=$1 AND turn_id=$3`,[a,day,id(n)]);
+ return {account_id:a,conversation_id:c,turn_id:id(n),message_id:id(n+200),span_start:0,span_end:[...user].length,user};
+}
+const U1=await turn(A,C,11,'2018年评审未通过，后来我先问验收标准。','2027-01-01T06:00:00Z');
+const U2=await turn(A,C,12,'2022年新项目不明确，我先做小样、问团队标准。','2027-01-02T06:00:00Z');
+const U3=await turn(A,C,13,'我通常工作日有半小时到一小时。','2027-01-02T07:00:00Z');
+const F=await turn(A,C,14,'未成功的消息不成为后台证据。','2027-01-02T08:00:00Z',{fail:true});
+const UB=await turn(B,D,21,'我在图书馆整理书单。','2027-01-02T06:00:00Z');
+const grants=new Set([A+'/memory_extract',A+'/personalize_chat',A+'/mode_path_analysis',B+'/memory_extract',B+'/personalize_chat',B+'/mode_path_analysis']);
+const gate=createSourceGate({authorizePurpose:async(t,a,p)=>grants.has(a.account_id+'/'+p),authorizeWithdrawal:async(t,a,c)=>c?.explicit===true});
+const reg=(a,u,p)=>tx(t=>gate.register(t,auth(a),u,p));
+const S1=await reg(A,U1,'memory_extract'),S2=await reg(A,U2,'mode_path_analysis'),S3=await reg(A,U3,'memory_extract'),SB=await reg(B,UB,'memory_extract');
+assert.equal(S1.status,'registered');assert.equal((await reg(A,U1,'mode_path_analysis')).source_ref,S1.source_ref);
+assert.equal((await reg(A,F,'memory_extract')).status,'not_found');assert.equal((await reg(A,{...U1,message_id:id(411)},'memory_extract')).status,'not_found');
+assert.equal((await reg(B,U1,'memory_extract')).status,'not_found');
+console.log('PASS 1 actual EF425 committed turn + existing history source only; failed/assistant/other-account rejected');
+const claim=r=>({source_ref:r.source_ref,source_version:r.source_version,quote_hash:r.quote_hash});
+assert.equal(await tx(t=>gate.validate(t,auth(A),{...claim(S1),source_version:'invented'},'memory_extract')),null);
+assert.equal(await tx(t=>gate.validate(t,auth(A),{...claim(S1),quote_hash:sha('not quote')},'memory_extract')),null);
+assert.equal(await tx(t=>gate.validate(t,auth(B),claim(S1),'memory_extract')),null);
+console.log('PASS 2 server-owned registry ID/version/hash and owner verified');
+const allCats=['life_event','identity_context','role_relationship','communication_preference','value_goal','interest_resource','life_background'];
+const mem=createPersonalMemoryStore({transaction:tx,authorize:authorized,validateConsent:async(t,a,p)=>p.explicit?p:null,
+ validateSource:async(t,a,c)=>{const source=await gate.validate(t,a,c.claim,'memory_extract');return source?{...c,source}:null},
+ validateControl:async()=>true,validateJobSources:async(t,a,ids)=> (await t.query(`SELECT count(*)::int n FROM ${S}.chat_logical_turn WHERE account_id=$1 AND turn_id=ANY($2::uuid[]) AND status='committed'`,[a.account_id,ids])).rows[0].n===ids.length,
+ checkCurrentSources:(t,a,refs)=>gate.checkBundle(t,a,refs,'personalize_chat')});
+let ms={};async function memgrant(a,g,p){const r=await mem.grant(a,{explicit:true,grant_id:g,purpose:p,category_scope:allCats,sensitivity_scope:['ordinary'],consent_source_ref:id(Number(g.slice(-3))+8000)});assert.equal(r.status,'granted');ms[a]={expected_revision:r.revision,permission_epoch:r.permission_epoch}}
+const GA=id(1001),PA=id(1002),GB=id(1003),PB=id(1004);
+await memgrant(A,GA,'memory_extract');await memgrant(A,PA,'personalize_chat');await memgrant(B,GB,'memory_extract');await memgrant(B,PB,'personalize_chat');
+async function save(a,g,n,source,u,field,category){
+ const r=await mem.save(a,{grant_id:g,...ms[a]},{memory_id:id(n),memory_key:sha(a+field),category,value:{description:u.user},excerpt:u.user,origin:'user_report',observed_at:'2027-01-02T00:00:00Z',temporal_precision:'day',sensitivity:'ordinary',claim:claim(source)});
+ if(r.status==='created')ms[a]={expected_revision:r.revision,permission_epoch:r.permission_epoch};return r;
+}
+assert.equal((await save(A,GA,500,S1,U1,'work event','life_event')).status,'created');
+assert.equal((await save(A,GA,501,S3,U3,'time resource','interest_resource')).status,'created');
+assert.equal((await save(B,GB,502,SB,UB,'work','life_event')).status,'created');
+assert.equal((await save(B,GB,503,S1,U1,'foreign','life_event')).status,'denied');
+const get=(a,g,terms)=>mem.retrieve(a,{grant_id:g,terms,categories:allCats,max_items:2,max_utf8_bytes:1200,...ms[a]});
+assert.equal((await get(A,PA,['验收标准'])).items.length,1);assert.equal((await get(B,PB,['验收标准'])).items.length,0);console.log('PASS 3 actual shared original source supports independent memory, cross-account blocked');
+const patterns=createPatternPathStore({transaction:tx,authorize:authorized,validateConsent:async()=>true,
+ validateJob:async(t,a,i)=>(await t.query(`SELECT count(*)::int n FROM ${S}.chat_logical_turn WHERE account_id=$1 AND turn_id=ANY($2::uuid[]) AND status='committed'`,[a.account_id,i.source_turn_ids])).rows[0].n===i.source_turn_ids.length,
+ validateIncident:async(t,a,p)=>{const source=await gate.validate(t,a,p.claim,'mode_path_analysis');if(!source)return null;
+ const discussion_date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(source.created_at));
+ return {...p,source:{...source,discussion_date}};},
+ validatePattern:async(t,a,p)=>p?.fixture_semantic_review===true?p:null,checkTheory:async()=>false,checkSources:(t,a,refs)=>gate.checkBundle(t,a,refs,'mode_path_analysis'),
+ validateControl:async()=>false,validateCompletion:async()=>true});
+let pstate=await patterns.enable(A,{explicit:true});let ps={expected_revision:pstate.revision,permission_epoch:pstate.permission_epoch};const J=id(1005),P=id(1006);
+assert.equal((await patterns.enqueue(A,{...ps,job_id:J,dedup_key:sha('A-job'),from_watermark:0,to_watermark:2,source_turn_ids:[U1.turn_id,U2.turn_id]})).status,'queued');
+async function incident(n,source,u,event){
+ const r=await patterns.upsertIncident(A,{job_id:J,...ps},{incident_id:id(n),discussion_id:id(n+100),incident_key:sha(A+'incident'+n),event_date:event,temporal_precision:'day',description:u.user,excerpt:u.user,identity_assessment:'independent',claim:claim(source)});
+ if(r.revision!==undefined)ps={expected_revision:r.revision,permission_epoch:r.permission_epoch};return r;
+}
+assert.equal((await incident(600,S1,U1,'2018-05-01')).status,'incident_created');
+assert.equal((await incident(601,S2,U2,'2022-04-01')).status,'incident_created');
+let p=await patterns.commitPattern(A,{pattern_id:P,job_id:J,...ps},{fixture_semantic_review:true,name:'遇到不清楚的工作标准会先确认',description:'两次自述，候选观察',uncertainty:'不等于全部场景',support:[id(600),id(601)],counter:[],theories:[]});
+assert.equal(p.status,'stored');const path=await patterns.path(A,P);assert.equal(path.items.length,2);assert.equal(path.items[0].discussion_date,'2027-01-01');assert.equal(path.items[1].discussion_date,'2027-01-02');assert.equal(path.items[0].event_date,'2018-05-01');
+console.log('PASS 4 actual persisted turn sources, database-derived discussion dates → candidate pattern and paths (semantic fixture only)');
+const overlap=await reg(A,{...U1,span_start:1,span_end:5},'memory_extract');assert.equal(overlap.status,'registered');
+assert.equal((await tx(t=>gate.withdraw(t,auth(A),S1.source_ref,{explicit:true,mode:'suppress'}))).status,'withdrawn');
+assert.equal((await reg(A,{...U1,span_start:2,span_end:4},'memory_extract')).status,'denied');
+assert.equal(await tx(t=>gate.validate(t,auth(A),claim(overlap),'memory_extract')),null);
+assert.equal((await get(A,PA,['验收标准'])).items.length,0);assert.deepEqual((await patterns.list(A)).items,[]);
+assert.equal((await patterns.path(A,P)).status,'not_found');
+assert.equal((await get(A,PA,['工作日'])).items.length,1);assert.equal((await get(B,PB,['图书馆'])).items.length,1);
+assert.equal((await q(`SELECT count(*)::int n FROM ${S}.chat_history_turn WHERE account_id=$1 AND request_id=$2`,[A,id(111)])).rows[0].n,1);
+const cleanupRows=(await q(`SELECT source_ref,target,action,state FROM ${S}.cognition_source_cleanup WHERE account_id=$1`,[A])).rows;
+assert.equal(cleanupRows.length,4);assert.ok(cleanupRows.every(x=>x.action==='suppress'&&x.state==='pending'));
+assert.equal((await tx(t=>gate.withdraw(t,auth(A),S1.source_ref,{explicit:true,mode:'suppress'}))).pending_jobs,4);
+assert.equal((await tx(t=>gate.withdraw(t,auth(B),S1.source_ref,{explicit:true,mode:'delete_derived'}))).status,'not_found');
+console.log('PASS 5 shared source revocation immediately blocks overlapping references, memory and pattern; original chat and unrelated records preserved; durable jobs created');
+const worker=createSourceCleanupWorker({transaction:tx,authorizeWorker:async(t,p)=>p==='worker-A'?{account_id:A,authorized_cleanup:true}:p==='worker-B'?{account_id:B,authorized_cleanup:true}:null});
+assert.equal((await worker(A)).status,'denied');
+assert.equal((await worker('worker-B')).status,'empty');
+const failedWorker=createSourceCleanupWorker({transaction:work=>tx(t=>work({query:(sql,args)=>{if(sql.startsWith('UPDATE '+S+'.cognition_source_cleanup SET'))throw Error('fixture completion failure');return t.query(sql,args);}})),authorizeWorker:async()=>({account_id:A,authorized_cleanup:true})});
+assert.equal((await failedWorker('fixture')).status,'retryable_failure');
+assert.equal((await q(`SELECT count(*)::int n FROM ${S}.cognition_source_cleanup WHERE account_id=$1 AND state='pending'`,[A])).rows[0].n,4);
+assert.equal((await q(`SELECT status FROM ${S}.personal_memory WHERE account_id=$1 AND memory_id=$2`,[A,id(500)])).rows[0].status,'active');
+
+for(let i=0;i<4;i++)assert.equal((await worker('worker-A')).status,'completed');
+assert.equal((await worker('worker-A')).status,'empty');
+assert.equal((await q(`SELECT status FROM ${S}.personal_memory WHERE account_id=$1 AND memory_id=$2`,[A,id(500)])).rows[0].status,'suppressed');
+assert.equal((await q(`SELECT count(*)::int n FROM ${S}.memory_index WHERE account_id=$1 AND memory_id=$2`,[A,id(500)])).rows[0].n,0);
+assert.equal((await q(`SELECT visibility FROM ${S}.personal_pattern WHERE account_id=$1 AND pattern_id=$2`,[A,P])).rows[0].visibility,'hidden');
+assert.equal((await q(`SELECT count(*)::int n FROM ${S}.pattern_discussion WHERE account_id=$1 AND source_ref=$2`,[A,S1.source_ref])).rows[0].n,0);
+assert.equal((await tx(t=>gate.withdraw(t,auth(A),S1.source_ref,{explicit:true,mode:'delete_derived'}))).status,'withdrawn');
+for(let i=0;i<4;i++)assert.equal((await worker('worker-A')).status,'completed');
+assert.equal((await worker('worker-A')).status,'empty');
+assert.equal((await q(`SELECT count(*)::int n FROM ${S}.personal_memory WHERE account_id=$1 AND memory_id=$2`,[A,id(500)])).rows[0].n,0);
+assert.equal((await q(`SELECT count(*)::int n FROM ${S}.chat_history_turn WHERE account_id=$1 AND request_id=$2`,[A,id(111)])).rows[0].n,1);
+const ma=await mem.readback(A);ms[A]={expected_revision:ma.revision,permission_epoch:ma.permission_epoch};
+assert.equal((await get(A,PA,['工作日'])).items.length,1);assert.equal((await get(B,PB,['图书馆'])).items.length,1);
+console.log('PASS 5B durable cleanup actually suppresses and then deletes revoked derived data; original history, unrelated memory, B preserved; idempotent retry');
+grants.delete(A+'/personalize_chat');assert.equal((await get(A,PA,['工作日'])).items.length,0);assert.equal((await get(B,PB,['图书馆'])).items.length,1);grants.add(A+'/personalize_chat');console.log('PASS 6 revoked purpose blocks disclosure, unrelated account remains');
+await q(`DELETE FROM ${S}.chat_history_turn WHERE account_id=$1 AND request_id=$2`,[A,id(113)]);
+assert.equal(await tx(t=>gate.validate(t,auth(A),claim(S3),'memory_extract')),null);assert.equal((await get(A,PA,['工作日'])).items.length,0);
+console.log('PASS 7 actual underlying history removed, prior source cannot be used');
+await db.close();

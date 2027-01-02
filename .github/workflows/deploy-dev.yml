@@ -11,6 +11,11 @@ on:
         type: boolean
         required: false
         default: false
+      ef421_cognition_qa:
+        description: 'Build the DEV-only cognition retry UI; server-side verified enrollment remains required'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -66,6 +71,7 @@ jobs:
           EXPO_PUBLIC_APP_ENV: DEV
           # Only an explicit manual DEV run includes the QA control.
           EXPO_PUBLIC_EF399_FREEFORM_QA: ${{ (github.event_name == 'workflow_dispatch' && inputs.ef399_freeform_qa) && '1' || '0' }}
+          EXPO_PUBLIC_EF421_COGNITION: ${{ (github.event_name == 'workflow_dispatch' && inputs.ef421_cognition_qa) && '1' || '0' }}
         run: pnpm --dir client exec expo export --platform web --output-dir dist
 
       - name: Build dev backend

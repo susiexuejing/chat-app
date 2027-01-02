@@ -13,6 +13,7 @@ export type ChatHistoryClient={
 };
 export type AccountFreeformClient = ((input:ComposerInput,signal?:AbortSignal)=>Promise<ComposerResult>) & {
   history?:ChatHistoryClient;
+  cognitionRetryEnabled?:boolean;
   startConversation?:(signal?:AbortSignal)=>Promise<boolean>;
   startConversationStatus?:(signal?:AbortSignal)=>Promise<'ready'|'login-required'|'not-permitted'|'not-available'|'not-current'|'try-again'|'cancelled'>;
   readCapturePreference:(signal?:AbortSignal)=>Promise<boolean|null>;
@@ -26,6 +27,7 @@ export function createAccountFreeformClient(config?:{
   enabled?:boolean;
   threadAware?:boolean;
   previewsEnabled?:boolean;
+  cognitionRetryEnabled?:boolean;
   environment?:string;
   origin?:string;
   request?:(url:string,init:RequestInit)=>Promise<Pick<Response,'ok'|'status'|'json'>>;
@@ -35,6 +37,7 @@ export function createBrowserAccountFreeform(config?:{
   enabled?:boolean;
   threadAware?:boolean;
   previewsEnabled?:boolean;
+  cognitionRetryEnabled?:boolean;
   environment?:string;
   browser?:Pick<Window,'location'|'fetch'>;
 }): AccountFreeformClient;

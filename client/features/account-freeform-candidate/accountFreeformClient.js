@@ -18,9 +18,9 @@ const transcriptRow=r=>['user','assistant'].includes(r?.role)&&UUID.test(r?.requ
    cursor(r.position)&&clean(r.content,r.role==='user'?1200:900);
 const failure=new Map([[401,'login-required'],[403,'not-permitted'],[404,'not-available'],[409,'not-current']]);
 
-function createAccountFreeformClient({enabled=false,environment,origin,request,threadAware=false,previewsEnabled=false}={}) {
+function createAccountFreeformClient({enabled=false,environment,origin,request,threadAware=false,previewsEnabled=false,cognitionRetryEnabled=false}={}) {
  const active=enabled===true&&environment==='DEV'&&origin===ORIGIN&&typeof request==='function';
- let conversation=null,generation=0,opening=false,activePreview=null,sendSequence=0;
+ let conversation=null,generation=0,opening=false,activePreview=null,sendSequence=0,cognitionNegotiated=false;
  async function startConversationStatus(signal) {
    if(!active||threadAware!==true)return 'not-available';
    if(signal?.aborted)return 'cancelled';
@@ -32,18 +32,19 @@ function createAccountFreeformClient({enabled=false,environment,origin,request,t
        body:JSON.stringify({operation:'start',previous:opened})});
      if(signal?.aborted||openingRevision!==generation||!res?.ok) {
        if(!signal?.aborted&&openingRevision===generation&&res?.status===409)conversation=null;
+       if(!conversation)cognitionNegotiated=false;
        return signal?.aborted||openingRevision!==generation?'cancelled':failure.get(res?.status)??'try-again';
      }
      const data=await res.json();
      if(signal?.aborted||openingRevision!==generation)return 'cancelled';
      if(data?.status!=='ready'||typeof data.conversation!=='string'||!UUID.test(data.conversation))return 'try-again';
-     conversation=data.conversation;return 'ready';
+     conversation=data.conversation;cognitionNegotiated=cognitionRetryEnabled===true&&data.cognitionContract==='cognition-v02';return 'ready';
    }catch{return signal?.aborted||openingRevision!==generation?'cancelled':'try-again';}finally{if(openingRevision===generation)opening=false;}
  }
  const startConversation=async signal=>await startConversationStatus(signal)==='ready';
- const send=async function send({text,requestId,consent}={},signal) {
+ const send=async function send({text,requestId,consent,retryOfRequestId}={},signal) {
    if(!active)return {status:'not-available'};
-   if(!clean(text,1200)||typeof requestId!=='string'||!UUID.test(requestId)||typeof consent!=='boolean')
+   if(!clean(text,1200)||typeof requestId!=='string'||!UUID.test(requestId)||typeof consent!=='boolean'||retryOfRequestId!==undefined&&(!cognitionNegotiated||threadAware!==true||!UUID.test(retryOfRequestId)||retryOfRequestId===requestId))
      return {status:'invalid-request'};
    if(signal?.aborted)return {status:'cancelled'};
    if(threadAware===true&&(!conversation||opening))return {status:'not-current'};
@@ -52,7 +53,7 @@ function createAccountFreeformClient({enabled=false,environment,origin,request,t
    try{
      const res=await request(PATH,{method:'POST',credentials:'same-origin',cache:'no-store',
        redirect:'error',signal,headers:{'Content-Type':'application/json'},
-       body:JSON.stringify({text:text.trim(),requestId,consent,...(threadAware===true?{conversation:thread}:{})})});
+       body:JSON.stringify({text:text.trim(),requestId,consent,...(threadAware===true?{conversation:thread}:{}),...(retryOfRequestId?{retryOfRequestId}:{})})});
      if(res?.status===409){
        const data=await res.json().catch(()=>null);
        return {status:data?.status==='limited'?'limited':'not-current'};
@@ -164,7 +165,7 @@ function createAccountFreeformClient({enabled=false,environment,origin,request,t
      const data=await res.json();
      if(signal?.aborted||openingRevision!==generation)return {status:'cancelled'};
      if(data?.status!=='ready'||data.conversation!==conversationId)return {status:'try-again'};
-     conversation=conversationId;
+     conversation=conversationId;cognitionNegotiated=cognitionRetryEnabled===true&&data.cognitionContract==='cognition-v02';
      return {status:'ready'};
    }catch{return {status:signal?.aborted?'cancelled':'try-again'};}finally{
      if(openingRevision===generation)opening=false;
@@ -180,6 +181,7 @@ function createAccountFreeformClient({enabled=false,environment,origin,request,t
    rename:(conversation,title,signal)=>UUID.test(conversation??'')&&clean(title,80)?
       historyOperation('rename',{conversation,title:title.trim()},signal):Promise.resolve({status:'invalid-request'}),
  };
+ if(cognitionRetryEnabled===true&&threadAware===true)Object.defineProperty(send,'cognitionRetryEnabled',{get:()=>cognitionNegotiated,enumerable:false});
  return Object.assign(send,{...(threadAware===true?{startConversation,startConversationStatus,history}:{}),acknowledgeShown,
    ...(previewsEnabled===true&&threadAware===true?{acknowledgePreview:async(id,signal)=>await previewOperation('preview-shown',id,signal)==='preview-shown',
      confirmPreview:(id,signal)=>previewOperation('accept-preview',id,signal),skipPreview}:{}),
@@ -189,8 +191,8 @@ function createAccountFreeformClient({enabled=false,environment,origin,request,t
 }
 
 // Networking belongs in the existing browser-client boundary, not the screen.
-function createBrowserAccountFreeform({enabled=false,environment,browser,threadAware=false,previewsEnabled=false}={}) {
-  return createAccountFreeformClient({enabled,environment,threadAware,previewsEnabled,origin:browser?.location?.origin,
+function createBrowserAccountFreeform({enabled=false,environment,browser,threadAware=false,previewsEnabled=false,cognitionRetryEnabled=false}={}) {
+  return createAccountFreeformClient({enabled,environment,threadAware,previewsEnabled,cognitionRetryEnabled,origin:browser?.location?.origin,
     request:typeof browser?.fetch==='function'?(path,options)=>browser.fetch(path,options):undefined});
 }
 

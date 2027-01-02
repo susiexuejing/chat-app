@@ -1,0 +1,58 @@
+// Compose only when actual DB permissions, owner experimental readiness and
+// independent validators are supplied by the existing DEV runtime. No fallback
+// validator, direct sender, automatic enrollment, or separate budget path.
+import {createCognitionStorePg} from './cognitionStorePg.mjs';
+import {createCognitionConversationTurn} from './cognitionConversationTurn.mjs';
+import {createExperimentalOrchestrator} from './experimentalOrchestrator.mjs';
+import {createChatHistoryPg} from '../chatHistoryPg.mjs';
+import {buildVisibleProviderHistory} from '../visibleProviderHistory.mjs';
+export function makeRuntimeCognitionFactory({selectContext,validatePatch,validateResponse,validateControl,validateVisibleAndPatch,authorizeRetrieval,retrieveEvidence,onProviderReceipts}={}){
+ if(![selectContext,validatePatch,validateResponse,validateControl,validateVisibleAndPatch,authorizeRetrieval,retrieveEvidence,onProviderReceipts].every(f=>typeof f==='function'))return undefined;
+ return ({db,transaction,history,enrollment,resolveRegistry,context,book,sendPlan,getDraftTitle,now=Date.now})=>{
+  if(!history||!enrollment||![transaction,resolveRegistry,sendPlan,now].every(f=>typeof f==='function'))return Object.freeze({ready:false});
+  const scoped=(proof,conversation)=>resolveRegistry({...proof,conversation});
+  const store=createCognitionStorePg({transaction,authorize:enrollment.authorize,validatePatch,validateResponse,validateControl,
+   appendHistoryTx:(tx,a,c,p,proof)=>{
+    const defaultTitle=typeof getDraftTitle==='function'?getDraftTitle({owner:a,thread:c,session:proof?.sessionDigest},c):null;
+    return createChatHistoryPg({db:tx,transaction:f=>f(tx)}).append(a,c,{...p,...(defaultTitle?{defaultTitle}:{})});
+   }});
+  const verifyLiveScope=async(proof,turn)=>{
+   const scope=await scoped(proof,turn.conversation_id);if(!scope)return false;
+   return await enrollment.verifyPendingPlan(proof,scope,{owner:scope.owner,conversation_id:scope.thread,attempt_id:turn.attempt_id,state_revision:turn.base_revision,permission_epoch:turn.permission_epoch})===true;
+  };
+  const orchestrateBase=createExperimentalOrchestrator({enabled:true,environment:'DEV',verifyLiveScope,authorizeRetrieval,retrieveEvidence,validateVisibleAndPatch,now,
+   sendApproved:async({proof,turn,provider_request_id,body,body_sha256,signal})=>{
+    const scope=await scoped(proof,turn.conversation_id);if(!scope)return {choices:[]};
+    return sendPlan({verifiedSession:proof,scope,provider_request_id,attempt_id:turn.attempt_id,state_revision:turn.base_revision,permission_epoch:turn.permission_epoch,body,body_sha256,signal});
+   }});
+  const aliases=new Map();const key=(s,r)=>JSON.stringify([s.owner,s.thread,s.session,r]);
+  const bound=()=>{while(aliases.size>128)aliases.delete(aliases.keys().next().value);};
+  const turnBase=createCognitionConversationTurn({enabled:true,environment:'DEV',store,resolveExperiment:enrollment.resolveExperiment,
+    assembleContext:async({proof,conversation,logicalTurn,revision,text,variant,signal})=>{
+     const scope=await scoped(proof,conversation);if(!scope||signal?.aborted)return null;
+     const state=await store.read(proof,conversation);if(state.status!=='ready'||state.revision!==revision)return null;
+     const recent=await context.readOwnedTurnContext(proof);if(!recent||recent.owner!==scope.owner||recent.thread!==scope.thread)return null;
+     const history=buildVisibleProviderHistory(recent.rows,{owner:scope.owner,thread:scope.thread});
+     const selected=variant==='A'?{context:null,initialEvidence:[],allowedRetrieval:[]}:await selectContext({proof,conversation,logicalTurn,revision,text,state,signal});
+     if(!selected||signal?.aborted)return null;
+     return {...selected,history};
+    },
+    orchestrate:async(args)=>{
+     const experiment=await enrollment.resolveExperiment(args.proof,args.proof.conversation);if(!experiment)return {status:'denied',receipts:[]};
+     return orchestrateBase({...args,turn:{...args.turn,conversation_id:args.proof.conversation,permission_epoch:experiment.epoch}});
+    },
+    onProviderReceipts,onCommitted:async({proof,conversation,requestId,logicalRequestId,userText,reply})=>{
+      const scope=await scoped(proof,conversation);if(!scope)return;
+      const prior=book.read(scope).find(x=>x.requestId===logicalRequestId);
+      if(!prior&&book.latestCompleted(scope)!==logicalRequestId)book.stage(scope,{requestId:logicalRequestId,userText,reply,captureConfirmed:false,verdict:'complete-visible'});
+      aliases.set(key(scope,requestId),logicalRequestId);bound();
+    },now});
+  return Object.freeze({ready:true,resolveExperiment:enrollment.resolveExperiment,turn:turnBase,
+   async acknowledgeShown(proof,requestId,signal){
+    if(signal?.aborted)return null;
+    const scope=await resolveRegistry(proof);if(!scope)return null;
+    const logical=aliases.get(key(scope,requestId));if(!logical)return null;
+    return book.acknowledge(scope,logical); // no legacy preview or model-triggered write
+   }});
+ };
+}

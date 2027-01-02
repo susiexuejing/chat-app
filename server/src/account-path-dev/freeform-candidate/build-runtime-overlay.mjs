@@ -7,7 +7,11 @@ const injection=`    if (standing && env.EF399_STANDING_GENERIC==='1' && typeof 
         const {bindStandingAccountToOwner}=await import('../account-path-dev/freeform-candidate/paired-owner-bindings.mjs');
         const {preparePairedStandingDispatcher}=await import('../account-path-dev/freeform-candidate/preparePairedStandingDispatcher.mjs');
         const validUid=v=>typeof v==='string'&&/^[0-9]{1,9}$/.test(v)?Number(v):undefined;
-        const owner=bindStandingAccountToOwner({enabled:true,environment:'DEV',
+        const enableCognition=env.EF421_DEV_COGNITION_ACCOUNT==='1';
+        const cognitionFactory=enableCognition?(await import('../account-path-dev/freeform-candidate/cognition-v02/pilotCognitionRuntime.mjs')).makeDevPilotCognitionFactory({enabled:true,auditSyntheticReceipt:({receipts})=>{
+          for(const receipt of receipts)console.info(JSON.stringify({event:'ef421.dev.cognition.receipt',...receipt}));
+        }}):undefined;
+        const owner=bindStandingAccountToOwner({enabled:true,environment:'DEV',enableCognition,
           ownerUid:validUid(env.EF399_STANDING_BUDGET_OWNER_UID),accountUid:process.getuid?.(),accountGid:process.getgid?.()});
         if(owner) {
           const transaction=async work=>{
@@ -25,7 +29,7 @@ const injection=`    if (standing && env.EF399_STANDING_GENERIC==='1' && typeof 
           };
           const candidate=await preparePairedStandingDispatcher({enabled:true,environment:'DEV',db,transaction,
             dispatchQuiz:dispatch,resolveExistingSession:raw=>resolvePathCredentials(readDevAccountCredentials(raw)??{}),now,
-            connectBudgetHandoff:owner.connectBudgetHandoff,verifyBudgetChannel:owner.verifyBudgetChannel,historyEnabled:env.EF403_CHAT_HISTORY==='1'});
+            connectBudgetHandoff:owner.connectBudgetHandoff,verifyBudgetChannel:owner.verifyBudgetChannel,enableCognition,cognitionFactory,verifyCognitionBudgetChannel:owner.verifyCognitionBudgetChannel,historyEnabled:env.EF403_CHAT_HISTORY==='1'});
           if(candidate.ready===true)accountDispatch=candidate.dispatch;
         }
       } catch { /* Keep the current signed dispatcher and leave generic chat inactive. */ }
