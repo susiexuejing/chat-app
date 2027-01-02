@@ -10,6 +10,8 @@ type Config = {
   verifiedWorstMicroYuan: (serializedBytes: number, maxOutput: number) => number | undefined;
   reserve: (arg: { day: string; requestId: string; worstMicroYuan: number }) => Promise<boolean>;
   now: () => number;
+  // Set only by the independently approved private cognition plan gate.
+  experimentalCognitionJson?: true;
 };
 const chinaDay = (ts: number) => new Date(ts + 8*60*60_000).toISOString().slice(0,10);
 export async function guardedDispatch(meta: Meta, url: string, body: string, config: Config | undefined,
@@ -26,7 +28,9 @@ export async function guardedDispatch(meta: Meta, url: string, body: string, con
     const bytes = Buffer.byteLength(body,'utf8');
     if (bytes<1 || bytes>8192) return 'not_available';
     const payload = JSON.parse(body);
-    if (!payload || Object.keys(payload).some(k=>!['model','messages','max_tokens','temperature','stream','enable_thinking'].includes(k))
+    const allowedKeys=['model','messages','max_tokens','temperature','stream','enable_thinking'];
+    if(config.experimentalCognitionJson===true)allowedKeys.push('response_format');
+    if (!payload || Object.keys(payload).some(k=>!allowedKeys.includes(k))
       || payload.model!=='qwen3.6-plus' || payload.enable_thinking!==false || payload.stream!==true
       || !Number.isSafeInteger(payload.max_tokens) || payload.max_tokens<1 || payload.max_tokens>1200
       || !Array.isArray(payload.messages) || !payload.messages.every((m:unknown)=>{
@@ -34,6 +38,13 @@ export async function guardedDispatch(meta: Meta, url: string, body: string, con
         const item=m as {role?:string;content?:unknown};
         return ['system','user','assistant'].includes(item.role??'') && typeof item.content==='string';
       })) return 'not_available';
+    if(Object.hasOwn(payload,'response_format')){
+      const format=payload.response_format;
+      if(config.experimentalCognitionJson!==true || !format || typeof format!=='object' ||
+        Array.isArray(format) || Object.keys(format).length!==1 || format.type!=='json_object' ||
+        payload.max_tokens!==500 || payload.temperature!==0.35 || payload.messages[0]?.role!=='system' ||
+        !/json/i.test(payload.messages[0].content))return 'not_available';
+    }
     const worst=config.verifiedWorstMicroYuan(bytes,payload.max_tokens);
     if (!Number.isSafeInteger(worst) || worst===undefined || worst<1 || worst>10_000_000) return 'not_available';
     const day=chinaDay(now);

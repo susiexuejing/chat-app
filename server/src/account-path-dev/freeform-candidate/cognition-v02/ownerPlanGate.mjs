@@ -11,7 +11,7 @@ function validPlan(p,rid){
     typeof p.body!=='string'||Buffer.byteLength(p.body)>8192||hex(p.body)!==p.body_sha256)return false;
  let x;try{x=JSON.parse(p.body);}catch{return false;}
  return x?.model==='qwen3.6-plus'&&x.stream===true&&x.enable_thinking===false&&x.max_tokens===500&&
-  x.temperature===0.35&&Array.isArray(x.messages)&&x.messages.length>=2&&x.messages[0]?.role==='system'&&x.messages.at(-1)?.role==='user';
+  x.temperature===0.35&&(!Object.hasOwn(x,'response_format')||(x.response_format?.type==='json_object'&&Object.keys(x.response_format).length===1))&&Array.isArray(x.messages)&&x.messages.length>=2&&x.messages[0]?.role==='system'&&x.messages.at(-1)?.role==='user';
 }
 const same=(a,b,rid)=>validPlan(b,rid)&&['owner','session','conversation_id','attempt_id','body_sha256','body','state_revision','permission_epoch'].every(k=>a[k]===b[k]);
 export function createExperimentalOwnerPlanGate({enabled=false,environment,isVerifiedPrivatePeer,resolvePendingPlan,resolveApproval,guardedDispatch,dispatchProvider}={}){
@@ -28,7 +28,10 @@ export function createExperimentalOwnerPlanGate({enabled=false,environment,isVer
    const live=async()=>!signal?.aborted&&await isVerifiedPrivatePeer(peer)===true&&same(first,await resolvePendingPlan(peer,provider_request_id,signal),provider_request_id)&&!signal?.aborted;
    if(!await live())return closed();
    const cap=AbortSignal.timeout(18000),active=signal?AbortSignal.any([cap,signal]):cap;
-   const response=await guardedDispatch({owner:first.owner,approvedUntil:approval.config.approvedUntil,requestId:provider_request_id,signal:active},endpoint,first.body,approval.config,async(url,init)=>{
+   // Only this verified private experiment can widen the shared sender by the exact JSON object switch.
+   const structured=JSON.parse(first.body).response_format?.type==='json_object';
+   const config={...approval.config,...(structured?{experimentalCognitionJson:true}:{})};
+   const response=await guardedDispatch({owner:first.owner,approvedUntil:approval.config.approvedUntil,requestId:provider_request_id,signal:active},endpoint,first.body,config,async(url,init)=>{
     if(active.aborted||!await live())throw Error('expired cognition scope');
     return dispatchProvider(url,init);
    });

@@ -45,3 +45,16 @@ test('main and account route share one cumulative budget for both action orders'
    }finally{await rm(dir,{recursive:true,force:true});}
  }
 });
+
+test('only private cognition opt-in permits exact JSON object mode; legacy and invalid requests spend nothing',async()=>{
+ const payload={model:'qwen3.6-plus',stream:true,enable_thinking:false,max_tokens:500,temperature:0.35,messages:[{role:'system',content:'仅返回 JSON 对象'},{role:'user',content:'虚构对话'}],response_format:{type:'json_object'}};
+ let reserves=0,sends=0;const config={enabled:true,environment:'development',owner:'account',now:()=>now,approvedUntil:now+30000,dedicatedCredential:'dedicated-fixture',ordinaryCredential:'ordinary-fixture',verifiedWorstMicroYuan:()=>100000,reserve:async()=>{reserves++;return true}};
+ const invoke=(body,options)=>guardedDispatch({signal,owner:'account',approvedUntil:now+30000,requestId:'json-turn'},endpoint,JSON.stringify(body),options,async(_url,init)=>{sends++;assert.equal(JSON.parse(init.body).response_format.type,'json_object');return fake()});
+ assert.equal(await invoke(payload,config),'not_available');
+ const approved={...config,experimentalCognitionJson:true};
+ for(const forged of [{...payload,response_format:{type:'json_schema'}},{...payload,response_format:{type:'json_object',extra:true}},{...payload,response_format:null},{...payload,max_tokens:1200},{...payload,messages:[{role:'system',content:'只回答'},{role:'user',content:'hi'}]},{...payload,enable_thinking:true},{...payload,unknown:true}])
+   assert.equal(await invoke(forged,approved),'not_available');
+ assert.equal(reserves,0);assert.equal(sends,0);
+ assert.equal((await invoke(payload,approved)).status,200);
+ assert.equal(reserves,1);assert.equal(sends,1);
+});
