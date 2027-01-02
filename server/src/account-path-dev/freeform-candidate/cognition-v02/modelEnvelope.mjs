@@ -7,6 +7,8 @@ const SYSTEM='先依据当下表达和相关上下文理解用户；不强行套
 const short=x=>typeof x==='string'&&/^[a-zA-Z][a-zA-Z0-9_-]{0,23}$/.test(x);
 const validText=(x,n)=>typeof x==='string'&&x.trim()&&[...x].length<=n&&!/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(x);
 const safeInt=x=>Number.isSafeInteger(x)&&x>=0;
+const controlKinds=new Set(['stop_topic','avoid_analysis','avoid_suggestion','correction']);
+const CONTROL='本轮用户的明确控制动作已由服务端依据当前原话完成状态更新。请只生成自然可见回复，state_patch_proposal必须为null，不再重复生成任何状态操作，也不请求检索。有correction时准确简短确认用户更正后的事实；有stop_topic时停止旧话题、不追问、不解释；同时有两者时两者都完成。不建议、不分析的要求照做。若有未知，不补全。';
 const targets=new Set(['general_knowledge','approved_personal_memory']);
 const keysOnly=(obj,allowed)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).every(k=>allowed.includes(k));
 const bytes=x=>Buffer.byteLength(x,'utf8');
@@ -23,11 +25,15 @@ export function buildExperimentalPayload({variant,model='qwen3.6-plus',maxTokens
    refs.add(e.ref_id);
  }
  if(bytes(JSON.stringify(selectedEvidence))>1600)return null;
- let supply=null;
+ let supply=null,controlOnly=false;
  const priorRefs=skip=>Array.from({length:(history.length-skip)/2},(_,i)=>({pair_position:i+1,user_ref:"H"+(i+1+skip/2)+"U",assistant_ref:"H"+(i+1+skip/2)+"A"}));
  if(variant==='B'){
   if(!context||!safeInt(context.revision)||!short(context.current_user_ref)||refs.has(context.current_user_ref)||
      !Array.isArray(context.relevant_facts)||context.relevant_facts.length>4||!Array.isArray(context.constraints)||context.constraints.length>4)return null;
+  const currentControls=context.current_control_kinds??[];
+  if(!Array.isArray(currentControls)||currentControls.length>4||new Set(currentControls).size!==currentControls.length||!currentControls.every(c=>controlKinds.has(c)&&context.constraints.some(x=>x.kind===c)))return null;
+  controlOnly=currentControls.length>0;
+  if(controlOnly&&(selectedEvidence.length||allowedRetrieval.length))return null;
   refs.add(context.current_user_ref);
   const facts=[];
   for(const f of context.relevant_facts){
@@ -39,13 +45,13 @@ export function buildExperimentalPayload({variant,model='qwen3.6-plus',maxTokens
    if(!keysOnly(c,['kind','text','ref_id'])||!short(c.ref_id)||refs.has(c.ref_id)||!validText(c.text,160)||!['stop_topic','avoid_analysis','avoid_suggestion','correction','other'].includes(c.kind))return null;
    refs.add(c.ref_id);constraints.push(c);
   }
-  supply={revision:context.revision,current_user_ref:context.current_user_ref,topic:validText(context.topic,120)?context.topic:null,
+  supply={revision:context.revision,current_user_ref:context.current_user_ref,...(controlOnly?{current_control_kinds:currentControls}:{}),topic:validText(context.topic,120)?context.topic:null,
    goal:validText(context.goal,120)?context.goal:null,facts,constraints,retrieval_scope:allowedRetrieval,evidence:selectedEvidence.map(({ref_id,excerpt,kind})=>({ref_id,excerpt,kind}))};
   if(priorRefs(0).some(x=>refs.has(x.user_ref)||refs.has(x.assistant_ref)))return null;
  }else if(selectedEvidence.length||allowedRetrieval.length)return null;
- const body=skip=>JSON.stringify({model,stream:true,enable_thinking:false,max_tokens:maxTokens,temperature:0.35,...(variant==='B'?{response_format:{type:'json_object'}}:{}),messages:[{role:'system',content:variant==='B'?BASE+'\n'+SYSTEM+'\n本轮已验证/允许的最小上下文：'+JSON.stringify({...supply,recent_history_ref_index:priorRefs(skip)}):BASE},...history.slice(skip).map(({role,content})=>({role,content})),{role:'user',content:text}]});
+ const body=skip=>JSON.stringify({model,stream:true,enable_thinking:false,max_tokens:maxTokens,temperature:0.35,...(variant==='B'?{response_format:{type:'json_object'}}:{}),messages:[{role:'system',content:variant==='B'?BASE+'\n'+SYSTEM+(controlOnly?'\n'+CONTROL:'')+'\n本轮已验证/允许的最小上下文：'+JSON.stringify({...supply,recent_history_ref_index:priorRefs(skip)}):BASE},...history.slice(skip).map(({role,content})=>({role,content})),{role:'user',content:text}]});
  let skip=0,serialized=body(skip);while(bytes(serialized)>8192&&skip<history.length){skip+=2;serialized=body(skip);}if(bytes(serialized)>8192)return null;
- return Object.freeze({body:serialized,body_sha256:sha(serialized),model,maxTokens,variant,baseRevision:variant==='B'?context.revision:null,currentUserRef:variant==='B'?context.current_user_ref:null,refs:variant==='B'?[...refs,...priorRefs(skip).flatMap(x=>[x.user_ref,x.assistant_ref])]:[],allowedRetrieval:variant==='B'?[...allowedRetrieval]:[],dropped_pairs:skip/2});
+ return Object.freeze({body:serialized,body_sha256:sha(serialized),model,maxTokens,variant,controlOnly,baseRevision:variant==='B'?context.revision:null,currentUserRef:variant==='B'?context.current_user_ref:null,refs:variant==='B'?[...refs,...priorRefs(skip).flatMap(x=>[x.user_ref,x.assistant_ref])]:[],allowedRetrieval:variant==='B'?[...allowedRetrieval]:[],dropped_pairs:skip/2});
 }
 // Accept a single well-delimited JSON fence, but never surrounding prose,
 // truncated objects, loose fields or unverified references.
@@ -95,4 +101,18 @@ export function parseExperimentalReply(provider,plan){
   return x;
  }
  return null;
+}
+
+// On a verified current control turn state is already owned by the backend.
+// Keep the strict regular parser, but allow an independently valid answer to
+// survive a bad optional patch; the entire model patch is discarded, never applied.
+export function parseVerifiedControlReply(provider,plan){
+ if(plan?.controlOnly!==true||plan.variant!=='B')return null;
+ const diagnosis=diagnoseExperimentalReply(provider,plan);
+ if(!['valid','invalid_patch_op','invalid_patch_shape_or_revision'].includes(diagnosis))return null;
+ const c=provider.choices[0],m=c.message;let x;try{x=JSON.parse(normalizeJsonEnvelope(m.content));}catch{return null;}
+ if(x.kind!=='answer')return null;
+ const ignored=x.state_patch_proposal!==null;
+ const output=parseExperimentalReply({...provider,choices:[{...c,message:{...m,content:JSON.stringify({...x,state_patch_proposal:null})}}]},plan);
+ return output?{output,ignored}:null;
 }
