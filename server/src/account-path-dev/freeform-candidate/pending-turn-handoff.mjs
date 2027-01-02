@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 const requestId=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const match=(a,b)=>a?.owner===b?.owner&&a?.thread===b?.thread&&a?.session===b?.session;
 const closed=()=>({choices:[]});
@@ -5,10 +6,10 @@ const closed=()=>({choices:[]});
 // Only an injected, authenticated local transport can resolve in-flight work.
 // This queue is never exposed as HTTP and keeps no dialogue after the call ends.
 export function composePendingTurnHandoff({
- enabled=false,environment,resolveScope,requestFromBudgetOwner,maxActive=4,
+ enabled=false,environment,resolveScope,requestFromBudgetOwner,maxActive=4,enableCognition=false,verifyCognitionPlan,
 }={}){
  if(enabled!==true||environment!=='DEV'||![resolveScope,requestFromBudgetOwner].every(f=>typeof f==='function')||
-    !Number.isSafeInteger(maxActive)||maxActive<1||maxActive>8)return undefined;
+    !Number.isSafeInteger(maxActive)||maxActive<1||maxActive>8||enableCognition===true&&typeof verifyCognitionPlan!=='function')return undefined;
  const active=new Map();
  function copyHistory(rows){
    if(!Array.isArray(rows)||rows.length>12)return null;
@@ -25,6 +26,7 @@ export function composePendingTurnHandoff({
    if(!row||signal?.aborted||row.signal.aborted)return null;
    const live=await resolveScope(row.proof);
    if(!live||!match(row.scope,live)||active.get(id)!==row||signal?.aborted||row.signal.aborted)return null;
+   if(row.cognition===true&&await verifyCognitionPlan(row.proof,row.scope,row.turn,signal)!==true)return null;
    return row.turn;
  }
  async function sendWithSharedBudget(payload){
@@ -51,6 +53,26 @@ export function composePendingTurnHandoff({
    }catch{return closed();}
    finally{signal.removeEventListener('abort',clear);clear();}
  }
- return Object.freeze({resolvePending,sendWithSharedBudget});
+ async function sendCognitionPlan(payload){
+   if(enableCognition!==true||!payload||payload.signal?.aborted)return closed();
+   const id=payload.provider_request_id;
+   if(!requestId.test(id??'')||!requestId.test(payload.attempt_id??'')||typeof payload.body!=='string'||Buffer.byteLength(payload.body)>8192||
+      createHash('sha256').update(payload.body,'utf8').digest('hex')!==payload.body_sha256||
+      !Number.isSafeInteger(payload.state_revision)||!Number.isSafeInteger(payload.permission_epoch)||active.has(id)||active.size>=maxActive)return closed();
+   const scope=await resolveScope(payload.verifiedSession);
+   if(!scope||!match(scope,payload.scope)||!requestId.test(scope.thread??'')||payload.signal?.aborted||active.has(id)||active.size>=maxActive)return closed();
+   // Plan is immutable, associated with the same verified owner/session/thread.
+   // verifyCognitionPlan is trusted DB-based caller validation, not a body flag.
+   const turn=Object.freeze({provider_request_id:id,owner:scope.owner,session:scope.session,conversation_id:scope.thread,
+     attempt_id:payload.attempt_id,state_revision:payload.state_revision,permission_epoch:payload.permission_epoch,body:payload.body,body_sha256:payload.body_sha256});
+   const window=AbortSignal.timeout(20000);
+   const signal=payload.signal?AbortSignal.any([payload.signal,window]):window;
+   if(await verifyCognitionPlan(payload.verifiedSession,scope,turn,signal)!==true||signal.aborted||active.has(id)||active.size>=maxActive)return closed();
+   const row=Object.freeze({scope,proof:payload.verifiedSession,turn,signal,cognition:true});
+   active.set(id,row);const clear=()=>{if(active.get(id)===row)active.delete(id);};signal.addEventListener('abort',clear,{once:true});
+   try{const result=await requestFromBudgetOwner({requestId:id,cognition:true},signal);return signal.aborted?closed():result;}
+   catch{return closed();}finally{signal.removeEventListener('abort',clear);clear();}
+ }
+ return Object.freeze({resolvePending,sendWithSharedBudget,...(enableCognition===true?{sendCognitionPlan}:{})});
 }
 

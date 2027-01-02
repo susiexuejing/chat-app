@@ -8,10 +8,12 @@ type StandingAccountBindings = {
     resolveScope: (proof: unknown) => Promise<{ owner: string; thread: string; session: string } | null>;
   }) => ((payload: unknown) => Promise<unknown>) | undefined;
   verifyBudgetChannel: () => Promise<boolean>;
+  verifyCognitionBudgetChannel?: () => Promise<boolean>;
 };
 
 export function bindStandingAccountToOwner(options: {
   enabled?: boolean;
+  enableCognition?: boolean;
   environment?: string;
   ownerUid?: number;
   accountUid?: number;
@@ -20,6 +22,7 @@ export function bindStandingAccountToOwner(options: {
 
 export function bindStandingBudgetOwner(options: {
   enabled?: boolean;
+  enableCognition?: boolean;
   environment?: string;
   ownerUid?: number;
   accountUid?: number;
@@ -33,4 +36,6 @@ export function bindStandingBudgetOwner(options: {
     elapsedMs:number;firstSegmentMs:number|null;
   }>)=>void;
   verifyBudgetReadiness: () => boolean | Promise<boolean>;
+  getApprovedCognitionConfig?: (owner: string, session: string) => {owner:string;config:ProviderConfig;experimentalCognitionApproved:boolean;approvedModel:string;approvedOutputCap:number} | undefined;
+  verifyCognitionReadiness?: () => boolean | Promise<boolean>;
 }): Readonly<{ ready: true }> | undefined;
