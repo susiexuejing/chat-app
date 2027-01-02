@@ -1,0 +1,5 @@
+# Insert BEFORE general local rules in the actual DEV cluster ONLY.
+# Exact database and credentials; do not replace existing account peer rules.
+local ef_quiz_qa_dev ef_derived_queue_qa,ef_derived_dispatch_qa,ef_derived_model_reader_qa,ef_derived_result_writer_qa peer map=ef427_worker_map
+local ef_quiz_qa_dev ef_derived_scope_operator_qa peer
+local all ef_derived_queue_qa,ef_derived_dispatch_qa,ef_derived_model_reader_qa,ef_derived_result_writer_qa,ef_derived_scope_operator_qa reject

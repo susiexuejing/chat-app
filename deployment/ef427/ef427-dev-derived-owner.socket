@@ -1,0 +1,16 @@
+[Unit]
+Description=EF427 private DEV background budget-owner socket
+ConditionPathIsDirectory=/run/ef399-dev-derived-owner
+
+[Socket]
+ListenStream=/run/ef399-dev-derived-owner/owner.sock
+SocketUser=root
+SocketGroup=ef427_dev_worker
+SocketMode=0660
+DirectoryMode=0710
+FileDescriptorName=ef427-derived-owner
+Service=ef399-dev-owner.service
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
