@@ -13,7 +13,7 @@ export function createCognitionConversationTurn({enabled=false,environment,store
   let experiment;try{experiment=await resolveExperiment(proof,conversation);}catch{return out('try-again');} // trusted per-account gate
   if(!experiment||!['A','B'].includes(experiment.variant))return out('not-found');
   const logicalId=input.retryOfRequestId??input.requestId;
-  let stage='read_turn';const codes=new Set(['invalid_plan','invalid_provider_envelope','invalid_json','invalid_top_level_fields','invalid_observation','invalid_answer_fields','unverified_answer_ref','invalid_patch_shape_or_revision','invalid_patch_op','invalid_retrieval_scope','unknown_kind','denied','invalid_response','invalid_or_stale','stale','unknown_attempt','limited','model_mismatch','retrieval_exhausted','retrieval_denied','retrieval_failed','retrieval_budget_denied','invalid_patch','invalid_op','invalid_state','state_limit','not_current','not_saved','invalid_response','conflict','in_flight','invalid','try_again','failed','exception','missing_context']);
+  let stage='read_turn';const codes=new Set(['invalid_plan','invalid_provider_envelope','invalid_json','invalid_top_level_fields','invalid_observation','invalid_answer_fields','unverified_answer_ref','invalid_patch_shape_or_revision','invalid_patch_op','control_patch_ignored','invalid_retrieval_scope','unknown_kind','denied','invalid_response','invalid_or_stale','stale','unknown_attempt','limited','model_mismatch','retrieval_exhausted','retrieval_denied','retrieval_failed','retrieval_budget_denied','invalid_patch','invalid_op','invalid_state','state_limit','not_current','not_saved','invalid_response','conflict','in_flight','invalid','try_again','failed','exception','missing_context']);
   const note=(where,code)=>{try{onDiagnostic({stage:where,code:codes.has(code)?code:'other'});}catch{/* diagnostic never changes user result */}};
   let existing;try{existing=await store.readTurn(proof,conversation,logicalId);}catch{return out('try-again');}
   let logicalTurn,revision,manual=false;
@@ -39,18 +39,20 @@ export function createCognitionConversationTurn({enabled=false,environment,store
    const attemptId=newId();
    const k={turn_id:logicalTurn,attempt_id:attemptId,expected_revision:revision};
    stage='begin';const started=await store.begin(proof,conversation,{...k,manual_retry:manual});if(started.status!=='started')return out('try-again');
+   let controlKinds=[];
    if(experiment.variant==='B'&&typeof store.patchExplicitControls==='function'){
     stage='explicit_control';const control=await store.patchExplicitControls(proof,conversation,k);
     if(!['applied','no_change'].includes(control.status)){note('explicit_control',control.status);await store.fail(proof,conversation,k);return out('try-again');}
-    revision=control.revision??revision;k.expected_revision=revision;
+    revision=control.revision??revision;k.expected_revision=revision;controlKinds=control.verified_control_kinds??[];
    }
-   stage='context';const context=await assembleContext({proof,conversation,logicalTurn,revision,text:input.text,variant:experiment.variant,signal});
+   stage='context';const context=await assembleContext({proof,conversation,logicalTurn,revision,controlKinds,text:input.text,variant:experiment.variant,signal});
    if(!context){note('context','missing_context');await store.fail(proof,conversation,k);return out('try-again');}
    // The caller must bind the experiment to this actual current registered UI turn.
    stage='orchestrate';const generated=await orchestrate({proof,turn:{turn_id:logicalTurn,attempt_id:attemptId,base_revision:revision},variant:experiment.variant,text:input.text,history:context.history,context:context.context,initialEvidence:context.initialEvidence,allowedRetrieval:context.allowedRetrieval,signal});
    await onProviderReceipts({proof,conversation,logicalTurn,attemptId,receipts:generated?.receipts??[]});
    if(signal?.aborted||generated?.status==='unknown_attempt'||generated?.status==='stale'){if(!signal?.aborted)note('orchestrate',generated?.status);return out(signal?.aborted?'cancelled':'try-again');} // retain pending until verified recovery
    if(generated?.status!=='validated_candidate'){note('orchestrate',generated?.failure_code??generated?.status);await store.fail(proof,conversation,k);return out(generated?.status==='limited'?'limited':'try-again');}
+   if(generated.control_patch_ignored===true)note('orchestrate','control_patch_ignored');
    const v=generated.validated;
    if(v.patch_proposal!=null){
     stage='patch';const patch=await store.patch(proof,conversation,k,v.patch_proposal);
